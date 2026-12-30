@@ -66,12 +66,14 @@ impl App {
                 (Command::Say(s), _) => self.toast = Some((s, ctx.input(|i| i.time))),
                 (Command::CloseBook, _) => self.session = None,
                 (Command::Undo, Some(s)) => {
-                    if s.history.undo(&mut s.book, None).is_some() {
+                    if let Some(place) = s.history.undo(&mut s.book, self.views.write.editor.place()) {
+                        self.views.write.editor.restore(place);
                         s.revision += 1;
                     }
                 }
                 (Command::Redo, Some(s)) => {
-                    if s.history.redo(&mut s.book, None).is_some() {
+                    if let Some(place) = s.history.redo(&mut s.book, self.views.write.editor.place()) {
+                        self.views.write.editor.restore(place);
                         s.revision += 1;
                     }
                 }

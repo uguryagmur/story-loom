@@ -230,14 +230,14 @@ pub fn install_fonts(ctx: &egui::Context) {
     use epaint::text::{FontData, FontDefinitions};
     let mut d = FontDefinitions::empty();
     for (name, bytes) in [
-        ("inter", &include_bytes!("../assets/fonts/Inter.ttf")[..]),
-        ("literata", include_bytes!("../assets/fonts/Literata.ttf")),
-        ("literata-italic", include_bytes!("../assets/fonts/Literata-Italic.ttf")),
+        ("inter", &include_bytes!("../../../assets/fonts/Inter.ttf")[..]),
+        ("literata", include_bytes!("../../../assets/fonts/Literata.ttf")),
+        ("literata-italic", include_bytes!("../../../assets/fonts/Literata-Italic.ttf")),
     ] {
         d.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     }
     // Icons sit a little low on the text line without this.
-    let icons = FontData::from_static(include_bytes!("../assets/fonts/Lucide.ttf"))
+    let icons = FontData::from_static(include_bytes!("../../../assets/fonts/Lucide.ttf"))
         .tweak(epaint::text::FontTweak { y_offset_factor: 0.07, ..Default::default() });
     d.font_data.insert("icons".into(), Arc::new(icons));
     for (family, fonts) in [

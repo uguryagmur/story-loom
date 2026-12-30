@@ -16,7 +16,7 @@ use eframe::egui::Ui;
 
 #[derive(Default)]
 pub struct Views {
-    write: write::WriteView,
+    pub write: write::WriteView,
     board: board::BoardView,
     timeline: timeline::TimelineView,
     world: world::WorldView,

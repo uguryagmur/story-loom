@@ -1,10 +1,13 @@
 //! Binder, editor and inspector.
 
-use crate::{cx::Cx, i18n::tr, icons, widgets};
+use crate::{cx::Cx, editor::Editor, i18n::tr, icons, widgets};
 use eframe::egui::Ui;
 
 #[derive(Default)]
-pub struct WriteView {}
+pub struct WriteView {
+    /// The main editor; the app asks it for the cursor when undoing.
+    pub editor: Editor,
+}
 
 impl WriteView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {

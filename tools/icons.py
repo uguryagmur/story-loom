@@ -22,7 +22,7 @@ options = subset.Options(hinting=False, notdef_outline=True)
 cut = subset.Subsetter(options)
 cut.populate(unicodes=[codes[n] for n in names])
 cut.subset(font)
-font.save(root / "crates/app/assets/fonts/Lucide.ttf")
+font.save(root / "assets/fonts/Lucide.ttf")
 
 lines = ["//! Icons from Lucide (ISC license), as characters of the bundled icon font.",
          "//! Written by `tools/icons.py` from `tools/icons.txt`.", ""]

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod cx;
+pub mod editor;
 pub mod guard;
 pub mod i18n;
 pub mod icons;
