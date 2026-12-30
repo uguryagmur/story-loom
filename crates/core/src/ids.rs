@@ -1,0 +1,29 @@
+use serde::{Deserialize, Serialize};
+
+macro_rules! ids {
+    ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub u64);
+        impl From<u64> for $name { fn from(n: u64) -> Self { Self(n) } }
+    )*};
+}
+
+ids!(
+    /// A part, chapter or scene.
+    NodeId,
+    /// A character, place or note sheet.
+    SheetId,
+    PlotlineId,
+    LabelId,
+    /// An image stored in the book.
+    AssetId,
+    CommentId,
+    RelationId,
+    MapId,
+    PinId,
+    LinkId,
+    FilterId,
+    SnapshotId,
+);

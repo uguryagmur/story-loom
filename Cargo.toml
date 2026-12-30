@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/io", "crates/spell", "crates/app"]
+default-members = ["crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.95"
+publish = false
+
+[workspace.dependencies]
+loom-core = { path = "crates/core" }
+loom-io = { path = "crates/io" }
+loom-spell = { path = "crates/spell" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+unicode-segmentation = "1.14"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+tempfile = "3"
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+todo = "warn"
+dbg_macro = "warn"
+
+# Dependencies are optimised in debug builds too: tests and screenshots stay fast.
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev]
+debug = "line-tables-only"
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

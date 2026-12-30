@@ -1,0 +1,16 @@
+pen-line book-open layout-grid table-2 users map-pin map notebook-pen chart-gantt share-2 
+chart-column-big book-up settings search plus x check chevron-right chevron-down chevron-left 
+chevron-up chevrons-left chevrons-right ellipsis ellipsis-vertical grip-vertical trash-2 undo-2 
+redo-2 bold italic underline strikethrough quote list list-ordered heading heading-1 heading-2 
+heading-3 text-align-start text-align-center text-align-end image image-plus separator-horizontal 
+message-square message-square-plus highlighter maximize-2 minimize-2 columns-2 panel-left 
+panel-right play pause skip-back skip-forward repeat lock lock-open key-round eye eye-off sun moon 
+scroll palette type folder folder-open file-text file-plus file-up file-down import download save 
+history rotate-ccw camera git-compare-arrows target flame calendar clock tag tags filter bookmark 
+star user user-plus landmark house arrow-right arrow-left arrow-up arrow-down arrow-up-down move 
+link link-2 unlink zoom-in zoom-out maximize focus route flag heart swords shield handshake crown 
+circle circle-dot circle-check circle-alert triangle-alert info copy clipboard scissors spell-check 
+whole-word replace replace-all regex case-sensitive layers library feather sparkles command 
+keyboard log-out external-link printer tablet-smartphone file-spreadsheet file-type square 
+square-check pencil sliders-horizontal align-justify pilcrow sticky-note milestone waypoints 
+network drama wand-sparkles archive archive-restore hard-drive timer trending-up award 

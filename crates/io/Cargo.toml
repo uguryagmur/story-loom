@@ -1,0 +1,15 @@
+[package]
+name = "loom-io"
+description = "Import from Word, Excel, Markdown and text; export to Word, EPUB, PDF, Markdown and text."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+loom-core.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
