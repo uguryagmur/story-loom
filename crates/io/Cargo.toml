@@ -16,7 +16,7 @@ quick-xml = "0.43"
 calamine = { version = "0.41", default-features = false }
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 hypher = "0.1"
-harfrust = "0.6"
+harfrust = "0.15"
 
 [lints]
 workspace = true
