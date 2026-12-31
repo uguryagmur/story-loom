@@ -64,7 +64,7 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 
 - Small modules by topic, under 650 lines ✓. Few abstractions: a trait needs three users, an option needs somebody who wants it. No dead code.
 - Names in plain words from the author's world (`scene`, `thread`, `stretch`), no abbreviations. Doc comments say what something is for or what surprises; no comments that repeat the code.
-- No `unwrap`, `expect` or index on anything that comes from a file or the author. `expect("why it holds")` for what the code itself guarantees. `unsafe` only in `guard.rs`.
+- No `unwrap`, `expect` or index on anything that comes from a file or the author. `expect("why it holds")` for what the code itself guarantees. `unsafe` only in `guard.rs` and `mac_open.rs`.
 - Rich text changes only through `Text::replace`, `insert`, `delete`, `format`, `para_mut`. Positions are `Pos { para, byte }`.
 - A new dependency needs a reason in the commit, must be pure Rust (it has to cross-compile), MIT-like, and without network. Prefer what is in `Cargo.lock`.
 - `cargo fmt`, and clippy without warnings.

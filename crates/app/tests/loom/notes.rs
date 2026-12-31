@@ -10,7 +10,8 @@ use storyloom::{sample, views::loom::layer::Target};
 
 /// With the scenes as read, so that they can be counted.
 fn open(book: Book) -> Ui {
-    let mut h = super::common::open(book);
+    let mut h =
+        super::common::open_with(super::common::only(&["notes"]), book, eframe::egui::vec2(1280.0, 800.0));
     app(&mut h).session.as_mut().unwrap().nav.playhead.order = Order::Reading;
     h.run_steps(3);
     h

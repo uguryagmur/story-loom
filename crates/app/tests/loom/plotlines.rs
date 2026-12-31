@@ -3,11 +3,18 @@
 use super::common::*;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, NodeId, PlotlineId, story::ThreadId};
+use loom_core::{Book, NodeId, PlotlineId, moment::Order, story::ThreadId};
 use storyloom::{
     app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind, views::loom::layer::Target,
 };
 
+/// The loom with this layer alone.
+fn open_at(book: Book, size: Vec2) -> Ui {
+    open_with(only(&["plotlines"]), book, size)
+}
+fn open(book: Book) -> Ui {
+    open_at(book, vec2(1280.0, 800.0))
+}
 fn line(h: &mut Ui, name: &str) -> PlotlineId {
     let mut lines = book(h).plotlines.iter();
     *lines.find(|(_, p)| p.name == name).unwrap_or_else(|| panic!("no plotline {name}")).0
@@ -210,12 +217,13 @@ fn many_plotlines_can_all_be_shown() {
 #[test]
 fn it_works_as_read_and_in_a_small_window() {
     let mut h = open_at(sample::series(), vec2(820.0, 560.0));
-    click(&mut h, "As read");
+    sort(&mut h, Order::Reading);
     let (sisters, scene) = (line(&mut h, "The sisters"), book(&mut h).scenes()[8]);
     assert!(!holds(&mut h, scene, sisters));
     let pos = crossing(&mut h, sisters, scene);
     click_at(&mut h, pos);
     assert!(holds(&mut h, scene, sisters), "the scene under the mouse in this order");
+    click(&mut h, "Books to show");
     click(&mut h, "The Salt Road");
     assert!(app(&mut h).views.loom.find(Target::Thread(ThreadId::Plotline(sisters))).is_some());
     book(&mut h).trash_node(scene);
@@ -331,7 +339,7 @@ fn pictures_of_plotlines() {
         let (nil, scenes) = (line(&mut h, "Nil and Kerem"), book(&mut h).scenes());
         app(&mut h).prefs.loom.by_length = true;
         h.run_steps(3);
-        click(&mut h, "As read");
+        sort(&mut h, Order::Reading);
         let way = [26, 31].map(|i: usize| crossing(&mut h, nil, scenes[i]));
         pull(&mut h, &way);
         save(&mut h, &format!("threads-pull-{name}"));

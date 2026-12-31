@@ -4,11 +4,18 @@ use super::{
     common::*,
     plotlines::{THEMES, added_time, button, canvas, pull, right_click, save, undo, zoom_in},
 };
-use eframe::egui::{Event, Key, PointerButton, Pos2, pos2, vec2};
+use eframe::egui::{Event, Key, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use loom_core::{Link, LinkId, NodeId};
+use loom_core::{Book, Link, LinkId, NodeId};
 use storyloom::{sample, theme::ThemeKind, views::loom::layer::Target};
 
+/// The loom with this layer alone.
+fn open_at(book: Book, size: Vec2) -> Ui {
+    open_with(only(&["links"]), book, size)
+}
+fn open(book: Book) -> Ui {
+    open_at(book, vec2(1280.0, 800.0))
+}
 /// The dot of a scene, on the line at the foot of the layer.
 fn dot(h: &mut Ui, scene: NodeId) -> Pos2 {
     let x = at(h, Target::Node(scene)).x;
@@ -18,7 +25,7 @@ fn dot(h: &mut Ui, scene: NodeId) -> Pos2 {
 fn ends(h: &mut Ui) -> Vec<(NodeId, NodeId)> {
     book(h).links.iter().map(|l| (l.from, l.to)).collect()
 }
-fn add(b: &mut loom_core::Book, from: usize, to: usize, note: &str) -> LinkId {
+fn add(b: &mut Book, from: usize, to: usize, note: &str) -> LinkId {
     let (id, s) = (b.new_id(), b.scenes());
     b.links.push(Link { id, from: s[from], to: s[to], note: note.into() });
     id
@@ -90,7 +97,9 @@ fn an_effect_before_its_cause_is_explained_and_turned_around() {
     let top = at(&mut h, Target::Link(id));
     right_click(&mut h, top);
     assert!(sees(&h, "The effect happens before its cause."));
-    click(&mut h, "Turn around");
+    // The panel offers it, too; the menu is on top.
+    h.query_all_by_label("Turn around").last().unwrap().click();
+    h.run_steps(10);
     assert!(ends(&mut h).contains(&(s[20], s[48])));
     assert!(!sees(&h, "out of order"));
 }

@@ -8,6 +8,13 @@ use storyloom::{
     app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind, views::loom::layer::Target,
 };
 
+/// The loom with this layer alone.
+fn open_at(book: Book, size: Vec2) -> Ui {
+    open_with(only(&["places"]), book, size)
+}
+fn open(book: Book) -> Ui {
+    open_at(book, vec2(1280.0, 800.0))
+}
 pub fn button(h: &mut Ui, pos: Pos2, button: PointerButton, pressed: bool) {
     h.event(Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE });
     h.step();

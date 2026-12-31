@@ -3,7 +3,7 @@
 use super::common::*;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, NodeId, SheetId, SheetKind, story::ThreadId};
+use loom_core::{Book, NodeId, SheetId, SheetKind, moment::Order, story::ThreadId};
 use storyloom::{
     app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind, views::loom::layer::Target,
 };
@@ -13,6 +13,13 @@ const OTHERS: [&str; 5] = ["notes", "plotlines", "places", "links", "rhythm"];
 /// What a picture shows: name, series, size, how often to zoom in, and what to do then.
 type Picture = (&'static str, fn() -> Book, Vec2, usize, fn(&mut Ui));
 
+/// The loom with this layer alone.
+fn open_at(book: Book, size: Vec2) -> Ui {
+    open_with(only(&["characters"]), book, size)
+}
+fn open(book: Book) -> Ui {
+    open_at(book, vec2(1280.0, 800.0))
+}
 fn who(h: &mut Ui, name: &str) -> SheetId {
     *book(h).sheets.iter().find(|s| s.1.name == name).unwrap().0
 }
@@ -23,6 +30,7 @@ fn select(h: &mut Ui, name: &str) {
     let target = thread(h, name);
     let pos = at(h, target);
     click_at(h, pos);
+    h.run_steps(40); // until the panel has slid in or out
 }
 fn right_click_at(h: &mut Ui, pos: Pos2) {
     h.event(Event::PointerMoved(pos));
@@ -197,8 +205,8 @@ fn works_without_characters_and_when_one_is_deleted() {
 #[test]
 fn every_zoom_shows_every_thread_in_both_orders() {
     let mut h = open_at(sample::series(), vec2(820.0, 560.0));
-    for order in ["As read", "As it happens"] {
-        click(&mut h, order);
+    for order in [Order::Reading, Order::Story] {
+        sort(&mut h, order);
         click(&mut h, "Show everything");
         let first = thread(&mut h, "Ela Tuna");
         for _ in 0..9 {

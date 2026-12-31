@@ -2,7 +2,7 @@
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, NodeId};
+use loom_core::{Book, NodeId, moment::Order};
 use storyloom::{
     app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind, views::loom::layer::Target,
 };
@@ -14,13 +14,23 @@ pub fn huge() -> Book {
     static HUGE: std::sync::OnceLock<Book> = std::sync::OnceLock::new();
     HUGE.get_or_init(|| sample::huge(5)).clone()
 }
+/// Settings with these layers switched on and no others.
+pub fn only(layers: &[&str]) -> Prefs {
+    let mut prefs = Prefs::default();
+    let all = ["notes", "plotlines", "characters", "places", "links", "rhythm"];
+    prefs.loom.hidden = all.iter().filter(|l| !layers.contains(l)).map(|l| (*l).into()).collect();
+    prefs
+}
 pub fn open_at(book: Book, size: Vec2) -> Ui {
+    open_with(Prefs::default(), book, size)
+}
+pub fn open_with(prefs: Prefs, book: Book, size: Vec2) -> Ui {
     let mut s = Session::new(book, None, None);
     s.nav.view = View::Loom;
     let mut s = Some(s);
     let mut h = Harness::builder().with_size(size).with_step_dt(1.0 / 60.0).build_ui_state(
         move |ui, app: &mut Option<App>| {
-            app.get_or_insert_with(|| App::new(ui.ctx(), Prefs::default(), s.take())).ui(ui);
+            app.get_or_insert_with(|| App::new(ui.ctx(), prefs.clone(), s.take())).ui(ui);
         },
         None,
     );
@@ -57,6 +67,11 @@ pub fn click_at(h: &mut Ui, pos: Pos2) {
 }
 pub fn press(h: &mut Ui, key: Key) {
     h.key_press(key);
+    h.run_steps(40);
+}
+/// As read or as it happens, whichever way the toolbar offers it at this size.
+pub fn sort(h: &mut Ui, order: Order) {
+    app(h).session.as_mut().unwrap().nav.playhead.order = order;
     h.run_steps(40);
 }
 pub fn selected(h: &mut Ui) -> Option<NodeId> {

@@ -155,7 +155,7 @@ fn a_scene_is_changed_in_the_panel() {
 
 #[test]
 fn people_are_added_and_someone_else_tells_it() {
-    let mut h = open(sample::series());
+    let mut h = open_with(only(&["rhythm"]), sample::series(), vec2(1280.0, 800.0));
     let scene = book(&mut h).scenes()[4];
     let id = |h: &mut Ui, name: &str| {
         *book(h).sheets.iter().find(|(_, s)| s.name == name).unwrap_or_else(|| panic!("no {name}")).0
@@ -397,6 +397,8 @@ fn layers_are_switched_directly_and_fold() {
     h.run_steps(40);
     assert!(hidden(&mut h).is_empty());
 
+    let prefs = only(&["notes", "plotlines", "places", "links", "rhythm"]);
+    let mut h = open_with(prefs, sample::series(), vec2(1280.0, 800.0));
     let pos = h.get_by_label("Layer: Rhythm").rect().center();
     click_at(&mut h, pos);
     assert!(app(&mut h).views.loom.find(voice).is_none());
