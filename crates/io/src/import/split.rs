@@ -3,6 +3,9 @@
 //! Every word arrives in the title, a part or chapter title or a scene. Only numbers that the
 //! app writes itself ("Chapter 3") and scene marks ("***") are left out.
 
+mod looks;
+mod scenes;
+
 use super::words::{self, Kind};
 use super::{Chapter, Manuscript};
 use loom_core::{Align, CommentId, Para, ParaKind, Style};
@@ -36,12 +39,19 @@ impl Line {
     }
     /// Centred, bold or in capitals, the way people make headings without styles.
     fn stands_out(&self) -> bool {
+        let text = &self.para.text;
+        let capitals = || !text.chars().any(char::is_lowercase) && text.chars().any(char::is_uppercase);
+        self.is_centred() || capitals() || self.is_all(Style::BOLD)
+    }
+    fn is_centred(&self) -> bool {
+        self.para.align == Align::Center
+    }
+    fn is_all(&self, style: Style) -> bool {
         let p = &self.para;
-        let bold = || {
-            p.segments().iter().all(|(r, f)| f.style.has(Style::BOLD) || p.text[r.clone()].trim().is_empty())
-        };
-        let capitals = || !p.text.chars().any(char::is_lowercase) && p.text.chars().any(char::is_uppercase);
-        p.align == Align::Center || capitals() || bold()
+        p.segments().iter().all(|(r, f)| f.style.has(style) || p.text[r.clone()].trim().is_empty())
+    }
+    fn words(&self) -> usize {
+        self.para.text.split_whitespace().count()
     }
     /// Short, standing out and not a sentence.
     fn like_a_title(&self) -> bool {
@@ -79,6 +89,9 @@ enum Mark {
     Heading(u8),
 }
 
+/// Fewer words than this before the first chapter are its front, such as a title page.
+const SHORT_FRONT: usize = 150;
+
 pub fn split(mut lines: Vec<Line>) -> Manuscript {
     let mut new_page = false;
     for l in &mut lines {
@@ -110,20 +123,60 @@ pub fn split(mut lines: Vec<Line>) -> Manuscript {
             marks[i] = mark;
         }
     }
-    let mut short_front = 150;
-    let has_chapters = marks.iter().any(|m| matches!(m, Mark::Chapter { .. }));
-    if !mark_numbers(&lines, &mut marks, has_chapters) && !has_chapters {
+    let mut short_front = SHORT_FRONT;
+    if !mark_chapters(&lines, &mut marks) {
         short_front = 30;
         mark_pages(&lines, &mut marks, short_front);
     }
     mark_titles_below(&lines, &mut marks);
-    let scene_starts = find_scenes(&lines, &marks, &mut out.notes);
+    let scene_starts = scenes::find(&lines, &marks, &mut out.notes);
     build(lines, marks, &scene_starts, short_front, &mut out);
     out
 }
 
+/// Chapters that have no heading by style or by the word "chapter": by a number, or by the look
+/// of the line. Returns whether the book has chapters now.
+fn mark_chapters(lines: &[Line], marks: &mut Vec<Mark>) -> bool {
+    let is_chapter = |i: &usize| matches!(marks[*i], Mark::Chapter { .. });
+    let all: Vec<usize> = (0..marks.len()).filter(is_chapter).collect();
+    // A prologue says nothing about how the other chapters look.
+    let named = |i: &usize| words::heading(&lines[*i].para.text).is_some_and(|h| h.kind == Kind::Named);
+    if !all.iter().all(named) {
+        mark_numbers(lines, marks, true);
+        return true;
+    }
+    let mut numbered = marks.clone();
+    let found = mark_numbers(lines, &mut numbered, false);
+    let first = |i: &usize| {
+        numbered[*i] != marks[*i] && words::numbered(&lines[*i].para.text).is_some_and(|n| n.0 == 1)
+    };
+    // Numbers that start again count the scenes of chapters with names.
+    let again = (0..marks.len()).filter(first).count() > 1;
+    let titles = if !found || again { looks::titles(lines, marks) } else { vec![] };
+    if !titles.is_empty() {
+        for i in titles {
+            marks[i] = Mark::Chapter { title: words::squeeze(&lines[i].para.text), counted: true };
+        }
+        mark_numbers(lines, marks, true);
+    } else if found {
+        *marks = numbered;
+    }
+    marks.iter().any(|m| matches!(m, Mark::Chapter { .. }))
+}
+
 fn next_filled(marks: &[Mark], after: usize) -> Option<usize> {
     (after + 1..marks.len()).find(|i| marks[*i] != Mark::Blank)
+}
+
+/// Somebody talks or writes about a chapter: "— Birinci bölüm, dedi.", "Chapter 3, as he knew, …"
+fn is_spoken(line: &str, heading: &words::Heading) -> bool {
+    let line = line.trim();
+    let dash = |c: char| matches!(c, '-' | '–' | '—');
+    let last = line.split_whitespace().next_back().unwrap_or_default();
+    let sentence = line.ends_with(['.', ',', '!', '?', '…'])
+        && !line.contains(':')
+        && last.starts_with(char::is_lowercase);
+    heading.comma || sentence || (line.starts_with(dash) && !line.ends_with(dash))
 }
 
 /// "Chapter 3" and the like in ordinary paragraphs.
@@ -134,7 +187,7 @@ fn typed_headings(lines: &[Line], marks: &[Mark]) -> Vec<(usize, Mark)> {
             continue;
         }
         let Some(h) = words::heading(&l.para.text) else { continue };
-        if h.loose && !l.stands_out() && !l.new_page {
+        if (h.loose || is_spoken(&l.para.text, &h)) && !l.stands_out() && !l.new_page {
             continue;
         }
         let mark = match h.kind {
@@ -364,48 +417,6 @@ fn mark_titles_below(lines: &[Line], marks: &mut [Mark]) {
     }
 }
 
-/// Scenes that start after a page break or after more empty lines than usual.
-fn find_scenes(lines: &[Line], marks: &[Mark], notes: &mut Vec<String>) -> Vec<bool> {
-    // Every paragraph that follows another one in the same chapter, with the empty lines between.
-    let mut gaps: Vec<(usize, usize)> = vec![];
-    let mut empty = None;
-    for (i, mark) in marks.iter().enumerate() {
-        match mark {
-            Mark::Blank => empty = empty.map(|n: usize| n + 1),
-            Mark::Text | Mark::Heading(_) | Mark::Opening => {
-                if let Some(n) = empty
-                    && *mark != Mark::Opening
-                {
-                    gaps.push((i, n));
-                }
-                empty = Some(0);
-            }
-            _ => empty = None,
-        }
-    }
-    let dense = gaps.iter().filter(|g| g.1 == 0).count() * 2 >= gaps.len();
-    let limit = if dense { 2 } else { 3 };
-    let mut starts = vec![false; lines.len()];
-    let mut page = 0;
-    let mut single = 0;
-    for (i, empty) in gaps {
-        let new_page = lines[i].new_page;
-        page += usize::from(new_page);
-        starts[i] = new_page || empty >= limit;
-        single += usize::from(dense && empty == 1 && !new_page);
-    }
-    if page > 0 {
-        notes.push(format!("{} inside a chapter became new scenes", count(page, "page break")));
-    }
-    if single > 0 {
-        notes.push(format!(
-            "{} left out; if they separated scenes, split the scenes there",
-            if single == 1 { "1 empty line was".into() } else { format!("{single} single empty lines were") }
-        ));
-    }
-    starts
-}
-
 pub fn count(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
@@ -523,181 +534,4 @@ fn build(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text(s: &str) -> Line {
-        Line { para: Para::plain(s), ..Line::default() }
-    }
-    fn styled(level: u8, s: &str) -> Line {
-        Line { role: Role::Heading(level), ..text(s) }
-    }
-    fn centred(s: &str) -> Line {
-        let mut l = text(s);
-        l.para.align = Align::Center;
-        l
-    }
-    fn page(l: Line) -> Line {
-        Line { new_page: true, ..l }
-    }
-    /// `part/title[scene|scene]` for every chapter; paragraphs are joined with a space.
-    fn shape(lines: Vec<Line>) -> String {
-        let m = split(lines);
-        let chapters: Vec<String> = m
-            .chapters
-            .iter()
-            .map(|c| {
-                let part = c.part.as_ref().map_or(String::new(), |p| format!("{p}/"));
-                let scenes: Vec<String> = c.scenes.iter().map(|s| s.plain().replace('\n', " ")).collect();
-                format!("{part}{}[{}]", c.title, scenes.join("|"))
-            })
-            .collect();
-        let title = if m.title.is_empty() { String::new() } else { format!("{}: ", m.title) };
-        title + &chapters.join(" ")
-    }
-    fn typed(s: &str) -> String {
-        shape(s.lines().map(text).collect())
-    }
-
-    #[test]
-    fn one_level_of_headings_makes_chapters() {
-        let lines = vec![
-            styled(2, "Chapter 1: The Sea"),
-            text("a"),
-            styled(2, "Bölüm 2"),
-            text("b"),
-            styled(3, "x"),
-            text("c"),
-        ];
-        assert_eq!(shape(lines), "The Sea[a] [b x c]");
-        let lines = vec![
-            styled(1, "1. The Sea"),
-            text("a"),
-            styled(1, "10. Yıl"),
-            text("b"),
-            styled(1, "III"),
-            text("c"),
-        ];
-        assert_eq!(shape(lines), "The Sea[a] 10. Yıl[b] [c]");
-    }
-
-    #[test]
-    fn two_levels_make_parts_and_chapters() {
-        let lines = |last: &str| {
-            vec![
-                styled(1, "Prologue"),
-                text("p"),
-                styled(1, "Winter"),
-                styled(2, "One"),
-                text("a"),
-                styled(2, "Snow"),
-                text("b"),
-                styled(1, "Part 2: Spring"),
-                text("Epigraph."),
-                styled(2, last),
-                text("c"),
-            ]
-        };
-        assert_eq!(shape(lines("Sun")), "Prologue[p] Winter/[a] Snow[b] Spring/Sun[Epigraph.|c]");
-        // Headings below only some chapters stay in the text.
-        let lines = vec![
-            styled(1, "A"),
-            styled(2, "x"),
-            text("a"),
-            styled(2, "y"),
-            text("b"),
-            styled(1, "B"),
-            text("c"),
-        ];
-        assert_eq!(shape(lines), "A[x a y b] B[c]");
-        let lines =
-            vec![styled(1, "Chapter 1"), styled(2, "The Sea"), text("a"), styled(1, "Chapter 2"), text("b")];
-        assert_eq!(shape(lines), "The Sea[a] [b]");
-    }
-
-    #[test]
-    fn a_single_highest_heading_is_the_title() {
-        let lines = |t| vec![styled(1, t), styled(2, "A"), text("a"), styled(2, "B"), text("b")];
-        assert_eq!(shape(lines("Salt")), "Salt: A[a] B[b]");
-        assert_eq!(shape(lines("Part One")), "/A[a] B[b]");
-    }
-
-    #[test]
-    fn title_style() {
-        let title = |s| Line { role: Role::Title, ..text(s) };
-        assert_eq!(shape(vec![title("Tuz"), title("Yolu"), text("a")]), "Tuz Yolu: [a]");
-        let lines = vec![title("One"), text("a"), title("Sea"), text("b"), title("Sky"), text("c")];
-        assert_eq!(shape(lines), "[a] Sea[b] Sky[c]");
-    }
-
-    #[test]
-    fn typed_headings_without_styles() {
-        assert_eq!(
-            typed("Prolog\np\nBÖLÜM BİR\na\n2. Bölüm: Deniz\nb\nEpilog\ne"),
-            "Prolog[p] [a] Deniz[b] Epilog[e]"
-        );
-        assert_eq!(typed("Birinci Kısım\nBölüm 1\na\nBölüm 2\nb\nİkinci Kısım\nBölüm 3\nc"), "/[a] [b] /[c]");
-        assert_eq!(
-            typed("Chapter 1\nTHE SEA\nIt was cold.\nChapter 2\nHe said no."),
-            "THE SEA[It was cold.] [He said no.]"
-        );
-        assert_eq!(
-            typed("Chapter 1\na\nChapter two was hard to write.\nb"),
-            "[a Chapter two was hard to write. b]"
-        );
-    }
-
-    #[test]
-    fn contents_typed_by_hand_are_not_chapters() {
-        let list = "Bölüm 1\nBölüm 2\nBölüm 3\n\nBölüm 1\na\nBölüm 2\nb\nBölüm 3\nc";
-        assert_eq!(typed(list), "[Bölüm 1 Bölüm 2 Bölüm 3|a] [b] [c]");
-    }
-
-    #[test]
-    fn numbers_as_headings_or_scenes() {
-        assert_eq!(typed("1\na\n2\nb\n1984\nc"), "[a] [b 1984 c]");
-        assert_eq!(typed("IV\na\nV\nb"), "[a] [b]");
-        assert_eq!(typed("a\nOne.\nTwo.\nThree.\nb"), "[a One. Two. Three. b]");
-        assert_eq!(typed("Chapter 1\n1\na\n2\nb\nChapter 2\nc"), "[a|b] [c]");
-        assert_eq!(shape(vec![centred("1. Sea"), text("a"), centred("2. Sky"), text("b")]), "Sea[a] Sky[b]");
-        assert_eq!(typed("1. Buy milk\n2. Buy bread"), "[1. Buy milk 2. Buy bread]");
-    }
-
-    #[test]
-    fn pages_as_chapters() {
-        let long = "word ".repeat(40);
-        let long = long.trim();
-        let lines =
-            vec![centred("Salt"), text("by Ela"), page(centred("The Sea")), text(long), page(text(long))];
-        assert_eq!(shape(lines), format!("The Sea[Salt by Ela|{long}] [{long}]"));
-        assert_eq!(shape(vec![text(long), page(text("b"))]), format!("[{long}] [b]"));
-        let lines = vec![styled(1, "A"), text("a"), page(text("b")), page(styled(1, "B")), text("c")];
-        assert_eq!(shape(lines), "A[a|b] B[c]");
-    }
-
-    #[test]
-    fn scenes_by_marks_and_empty_lines() {
-        assert_eq!(typed("a\n***\n\n#\nb\nc\n* * *"), "[a|b c]");
-        assert_eq!(typed("a\nb\n\n\nc\nd\n\ne\nf"), "[a b|c d e f]");
-        assert_eq!(typed("a\n\nb\n\nc\n\nd\n\n\n\ne"), "[a b c d|e]");
-        assert_eq!(typed("\n\n\na\n\n\n"), "[a]");
-    }
-
-    #[test]
-    fn nothing_and_only_headings() {
-        assert_eq!(shape(vec![]), "");
-        assert_eq!(typed("\n\n***\n"), "");
-        assert_eq!(shape(vec![styled(1, "Part 1"), styled(1, "Part 2: End")]), "/[] End/[]");
-        assert_eq!(shape(vec![styled(1, "Chapter 1"), styled(1, "Chapter 2")]), "[] []");
-    }
-
-    #[test]
-    fn a_comment_on_a_heading_moves_to_the_text() {
-        let mut h = styled(1, "Chapter 1");
-        h.para.format_range(0..9, |f| f.comment = Some(CommentId(0)));
-        let m = split(vec![h, text("  First words.")]);
-        let p = m.chapters[0].scenes[0].para(0);
-        assert_eq!((p.text.as_str(), p.marks[0].end), ("First words.", 5));
-        assert_eq!(p.marks[0].format.comment, Some(CommentId(0)));
-    }
-}
+mod tests;

@@ -89,6 +89,16 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// Undoes [`set_aside`] when the new version could not take the place, so that every further
+/// try does not leave one more copy. Never touches a file that is different.
+pub fn put_back(other: &Path, path: &Path) {
+    match (fs::read(other), fs::read(path)) {
+        (Ok(a), Ok(b)) if a == b => _ = fs::remove_file(other),
+        (Ok(_), Err(e)) if e.kind() == ErrorKind::NotFound => _ = fs::rename(other, path),
+        _ => {}
+    }
+}
+
 /// Held while a book is open. The system releases it when the program ends in any way.
 pub struct Lock(File);
 

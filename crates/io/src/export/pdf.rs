@@ -7,6 +7,9 @@ mod hyphen;
 mod layout;
 mod para;
 mod picture;
+mod signs;
+
+pub use signs::{Spot, Unprintable, unprintable};
 
 use crate::{Edition, IoError};
 use loom_core::{Book, NodeId};

@@ -114,6 +114,9 @@ impl Book {
     pub fn get(&self, id: NodeId) -> Option<&Arc<Node>> {
         self.nodes.get(&id)
     }
+    pub(crate) fn nodes(&self) -> &BTreeMap<NodeId, Arc<Node>> {
+        &self.nodes
+    }
     /// Panics if the node does not exist; use [`Book::get`] for ids that may be stale.
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[&id]
@@ -589,6 +592,10 @@ mod tests {
         b.title = "Seri".into();
         assert_eq!((b.volumes(), b.name()), (&[first, second, third][..], "Seri"));
         assert_eq!(b.volume(second).info.author, "Author");
+        *b.title_mut(second) = "Kış".into();
+        let chapter = b.children(first)[0];
+        *b.title_mut(chapter) = "Mektup".into();
+        assert_eq!((b.title_of(second), b.title_of(chapter)), ("Kış", "Mektup"));
         assert_eq!(b.outline()[0], (0, first));
         let chapter = b.add_node(second, 0, NodeKind::Chapter, "").unwrap();
         let scene = b.add_node(chapter, 0, NodeKind::Scene, "").unwrap();

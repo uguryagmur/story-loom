@@ -146,6 +146,7 @@ pub fn decode(bytes: &[u8]) -> Result<Book, StoreError> {
     mend_numbers(&mut book);
     mend_texts(&mut book, hidden.nodes.keys());
 
+    book.drop_unused_pictures();
     let mut left = MAX_IMAGES.min(possible);
     for (id, asset) in &mut book.assets {
         let image = unpack(&mut zip, &image_name(*id, asset), left)?;
@@ -186,6 +187,7 @@ fn highest_id(book: &Book, hidden: &HiddenBook) -> u64 {
         .chain(book.links.iter().map(|l| l.id.0))
         .chain(book.chart.relations.iter().map(|r| r.id.0))
         .chain(maps)
+        .chain(book.notes.keys().map(|i| i.0))
         .chain(book.comments.keys().map(|i| i.0))
         .chain(book.snapshots.iter().map(|s| s.id.0))
         .chain(book.assets.keys().map(|i| i.0))

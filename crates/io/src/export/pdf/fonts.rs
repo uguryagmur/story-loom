@@ -101,6 +101,11 @@ pub struct Word {
 }
 
 impl Word {
+    /// The signs no font has, drawn as empty boxes.
+    pub fn boxes(&self) -> Vec<&str> {
+        let missing = self.runs.iter().filter(|r| r.face.is_none()).flat_map(|r| &r.glyphs);
+        missing.map(|g| &self.text[g.text.start as usize..g.text.end as usize]).collect()
+    }
     /// The width of the text before each of the given bytes, which must be in order. Ligatures
     /// count in proportion.
     pub fn widths_to(&self, bytes: impl Iterator<Item = usize>) -> Vec<f32> {

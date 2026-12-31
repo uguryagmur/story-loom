@@ -39,6 +39,8 @@ struct State {
     next: Option<Request>,
     key: Option<Option<Key>>,
     done: VecDeque<Saved>,
+    /// The newest revision that nobody has heard about yet.
+    waiting: Option<u64>,
     closing: bool,
 }
 
@@ -91,6 +93,7 @@ impl Saver {
     fn queue(&self, request: Request) {
         let mut state = self.shared.lock();
         let older = state.next.take();
+        state.waiting = Some(request.revision);
         state.next = Some(request.after(older));
         self.shared.wake.notify_one();
     }
@@ -100,7 +103,14 @@ impl Saver {
         self.shared.lock().key = Some(key);
     }
     pub fn poll(&self) -> Option<Saved> {
-        self.shared.lock().done.pop_front()
+        let mut state = self.shared.lock();
+        if let Some(saved) = state.done.pop_front() {
+            return Some(saved);
+        }
+        // Without its thread nothing is written any more, and she must not go on unaware.
+        let stopped = self.thread.as_ref().is_none_or(JoinHandle::is_finished);
+        let revision = state.waiting.take_if(|_| stopped)?;
+        Some(Saved { revision, result: Err(stopped_unexpectedly()), backup_error: None })
     }
 
     /// Waits until everything queued is on disk and closes the file. If the last save had
@@ -112,9 +122,12 @@ impl Saver {
     fn close(&mut self) -> Result<(), StoreError> {
         self.shared.lock().closing = true;
         self.shared.wake.notify_one();
-        let stopped = |_| Err(io::Error::other("saving stopped unexpectedly").into());
-        self.thread.take().map_or(Ok(()), |t| t.join().unwrap_or_else(stopped))
+        self.thread.take().map_or(Ok(()), |t| t.join().unwrap_or_else(|_| Err(stopped_unexpectedly())))
     }
+}
+
+fn stopped_unexpectedly() -> StoreError {
+    io::Error::other("saving stopped unexpectedly").into()
 }
 
 impl Drop for Saver {
@@ -161,7 +174,10 @@ impl Worker {
                 failed = Some(request);
             }
             let backup_error = opening_error.take().or(error);
-            self.shared.lock().done.push_back(Saved { revision, result, backup_error });
+            let mut state = self.shared.lock();
+            state.waiting.take_if(|r| *r == revision);
+            state.done.push_back(Saved { revision, result, backup_error });
+            drop(state);
             notify();
         }
     }

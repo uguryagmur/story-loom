@@ -81,6 +81,11 @@ impl Key {
         Ok(Self { cost, salt, check: field(&out[..], 32), secret })
     }
 
+    /// Whether this is the password the key was made from. As slow as [`Key::new`].
+    pub fn opens_with(&self, password: &str) -> bool {
+        Self::derive(password, self.salt, self.cost).is_ok_and(|k| k.secret == self.secret)
+    }
+
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new_from_slice(&self.secret).expect("the secret has 32 bytes")
     }
