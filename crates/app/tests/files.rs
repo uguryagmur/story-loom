@@ -888,6 +888,15 @@ fn a_text_file_dropped_on_the_window_is_offered_for_import() {
     d.until_sees("This is what was found");
 }
 
+#[test]
+fn a_screenplay_dropped_on_the_window_is_offered_for_import() {
+    let mut d = Desk::new();
+    let path = d.path("Film.fountain");
+    fs::write(&path, "İÇ. EV - GECE\n\nKar yağıyor.").unwrap();
+    d.drop_file(&path);
+    assert!(d.sees("A new book from your manuscript") && d.sees("Film.fountain"));
+}
+
 // --- never lose a word -----------------------------------------------------------------------
 
 /// A desk with an open book, and where its file is.

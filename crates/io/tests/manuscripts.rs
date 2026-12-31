@@ -4,7 +4,7 @@
 //! One line is one paragraph. In front of `|` stands how it looks: `b` bold, `c` centred, `r`
 //! right, `i` italic, `p` on a new page. `~5` stands for five paragraphs of prose.
 
-use loom_io::import::{Manuscript, read_docx, read_text};
+use loom_io::import::{Manuscript, Notice, read_docx, read_text};
 use std::io::{Cursor, Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -378,7 +378,7 @@ fn a_lone_empty_line_starts_a_scene() {
         ~6";
     let m = word(book, ENGLISH);
     assert_eq!(shape(&m), [("", 3), ("", 2)]);
-    assert_eq!(m.notes, ["New scenes start after 3 single empty lines"]);
+    assert_eq!(m.notes, [Notice::LinesAsScenes(3)]);
     let text = paragraphs(book, ENGLISH).iter().map(|p| p.1.clone()).collect::<Vec<_>>().join("\r\n");
     assert_eq!(shape(&read_text(text.as_bytes())), [("", 3), ("", 2)]);
 }
@@ -388,7 +388,7 @@ fn an_empty_line_means_nothing_where_scenes_have_marks_or_all_paragraphs_have_on
     let marked = "Bölüm 1\n~8\n\n~8\n***\n~8\nBölüm 2\n~8";
     let m = word(marked, TURKISH);
     assert_eq!(shape(&m), [("", 2), ("", 1)]);
-    assert!(m.notes[0].starts_with("1 empty line was left out"));
+    assert_eq!(m.notes, [Notice::LinesLeftOut(1)]);
     same(turkish("Bölüm 1\n~8\n\n~8\n\n\n~8\nBölüm 2\n~8"), &[("", 2), ("", 1)]);
     same(turkish(&format!("Bölüm 1\n{}Bölüm 2\n~3", "~1\n\n".repeat(20))), &[("", 1), ("", 1)]);
     // Pasted from here and there: half of the paragraphs have an empty line.

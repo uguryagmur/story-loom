@@ -1,0 +1,15 @@
+# Not part of the workspace: it needs a network, and StoryLoom's crates must not.
+[workspace]
+
+[package]
+name = "collation"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+icu_collator = { version = "=2.4.1", default-features = false, features = ["serde"] }
+icu_locale = "=2.4.1"
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["serde"] }
+icu_provider_export = { version = "=2.4.0", features = ["blob_exporter"] }
+icu_provider_source = { version = "=2.4.1", features = ["networking"] }
