@@ -1,8 +1,8 @@
-//! Shows a file in the file manager of the system.
+//! Folders as the system has them: shows a file in its file manager, and knows where documents are.
 
 use std::{
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command},
 };
 
@@ -60,9 +60,98 @@ fn address(path: &Path) -> String {
     address
 }
 
+/// The folder the author knows as "Documents", if the system names one.
+///
+/// macOS shows its folder in her language, but the name on the disk is always the same.
+#[cfg(target_os = "macos")]
+pub fn documents(_home: &Path) -> Option<PathBuf> {
+    None
+}
+
+/// With the backup of OneDrive it is not in the folder of the user.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn documents(_home: &Path) -> Option<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
+    use windows_sys::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{FOLDERID_Documents, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath},
+    };
+    let mut text = ptr::null_mut();
+    // To verify the folder could take long if it is on another computer.
+    let flags = KF_FLAG_DONT_VERIFY as u32;
+    // SAFETY: as documented, `text` is null or ends with a zero, and is ours to free in any case.
+    let path = unsafe {
+        let result = SHGetKnownFolderPath(&FOLDERID_Documents, flags, ptr::null_mut(), &mut text);
+        let path = (result >= 0 && !text.is_null()).then(|| {
+            let length = (0..).take_while(|&i| *text.add(i) != 0).count();
+            PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(text, length)))
+        });
+        CoTaskMemFree(text.cast());
+        path
+    };
+    path.filter(|p| p.is_absolute())
+}
+
+/// Desktops name it in the language of the author, "Belgeler" or "Dokumente", and write that down.
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn documents(home: &Path) -> Option<PathBuf> {
+    let settings = crate::prefs::folder_of("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    named_documents(&std::fs::read_to_string(settings.join("user-dirs.dirs")).ok()?, home)
+}
+
+/// Reads `XDG_DOCUMENTS_DIR="$HOME/Belgeler"`. The file is made for a shell, where the last line
+/// counts and a backslash stands before special signs.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn named_documents(settings: &str, home: &Path) -> Option<PathBuf> {
+    let named = settings.lines().filter_map(|l| l.trim().strip_prefix("XDG_DOCUMENTS_DIR=")).next_back()?;
+    let named = named.strip_prefix('"')?.strip_suffix('"')?;
+    let (in_home, rest) = match named.strip_prefix("$HOME") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => (true, rest.trim_start_matches('/')),
+        _ => (false, named),
+    };
+    let mut signs = rest.chars();
+    let path: String =
+        std::iter::from_fn(|| signs.next().and_then(|c| if c == '\\' { signs.next() } else { Some(c) }))
+            .collect();
+    let path = if in_home { home.join(path) } else { path.into() };
+    path.is_absolute().then_some(path)
+}
+
 #[cfg(all(test, not(any(target_os = "macos", windows))))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documents_have_the_name_the_desktop_gives_them() {
+        let home = Path::new("/home/ışıl");
+        let named = |settings: &str| named_documents(settings, home);
+        let turkish = "# This file is written by xdg-user-dirs-update\n\
+            XDG_DESKTOP_DIR=\"$HOME/Masaüstü\"\nXDG_DOCUMENTS_DIR=\"$HOME/Belgeler\"\n";
+        assert_eq!(named(turkish), Some(home.join("Belgeler")));
+        for (written, path) in [
+            ("$HOME/Meine Dokumente/", "/home/ışıl/Meine Dokumente"),
+            ("/data/Dokumente", "/data/Dokumente"),
+            (r#"$HOME/5\$ \"x\" \\"#, r#"/home/ışıl/5$ "x" \"#),
+            // So it says that there is no folder of its own.
+            ("$HOME/", "/home/ışıl"),
+            ("$HOME", "/home/ışıl"),
+        ] {
+            let line = format!("XDG_DOCUMENTS_DIR=\"/old\"\n  XDG_DOCUMENTS_DIR=\"{written}\"");
+            assert_eq!(named(&line), Some(path.into()), "{written}");
+        }
+        for nothing in [
+            "",
+            "XDG_MUSIC_DIR=\"$HOME/Müzik\"",
+            "#XDG_DOCUMENTS_DIR=\"/a\"",
+            "XDG_DOCUMENTS_DIR=",
+            "XDG_DOCUMENTS_DIR=\"",
+            "XDG_DOCUMENTS_DIR=\"Belgeler\"",
+            "XDG_DOCUMENTS_DIR=\"$HOMELAND/a\"",
+        ] {
+            assert_eq!(named(nothing), None, "{nothing}");
+        }
+    }
 
     #[test]
     fn a_path_becomes_one_address() {

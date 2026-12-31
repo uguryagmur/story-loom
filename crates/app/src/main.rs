@@ -133,7 +133,7 @@ impl eframe::App for Window {
     /// Also called while the window is minimised.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         if let Some(book) = self.inbox.take() {
-            self.app.open(ctx, book);
+            self.app.or_save(|app| app.open(ctx, book));
         }
     }
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
@@ -149,6 +149,15 @@ impl eframe::App for Window {
     }
 }
 
+impl Drop for Window {
+    /// What breaks outside of the screens, such as the graphics, takes the window down with it.
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.app.save_after_a_crash();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +165,7 @@ mod tests {
     use egui_kittest::Harness;
     use loom_core::{Book, store::BookFile};
     use std::time::{Duration, Instant};
+    use storyloom::session::Session;
 
     #[test]
     fn books_from_outside_open_before_and_after_the_window_is_there() {
@@ -191,6 +201,28 @@ mod tests {
         until_open(&first);
         inbox.deliver(second.clone());
         until_open(&second);
+    }
+
+    #[test]
+    fn a_crash_of_the_graphics_saves_what_was_typed_a_moment_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Kış.loom");
+        let mut book = Book::new("Kış", "", Language::Turkish);
+        let file = BookFile::create(&path, &mut book, None, false).unwrap();
+        let session = Session::open(book, file, None, || ());
+        let app = App::new(&Context::default(), Prefs::default(), Some(session));
+        let inbox: &'static Inbox = Box::leak(Box::new(Inbox::new()));
+        let mut window = Window { app, inbox };
+        let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let session = window.app.session.as_mut().unwrap();
+            let scene = session.book.scenes()[0];
+            session.book.node_mut(scene).text = "Kar yağdı.".into();
+            session.revision += 1;
+            panic!("the graphics are broken");
+        }));
+        assert!(crash.is_err());
+        let book = BookFile::open(&path, None).unwrap().1;
+        assert_eq!(book.node(book.scenes()[0]).text.plain(), "Kar yağdı.");
     }
 
     #[test]

@@ -139,3 +139,39 @@ impl Iterator for Edges<'_> {
         Some(Edge { label, word: head & 64 != 0, to: to as Node })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "ab", with an address of each length for the node of the b, as `tools/dict` writes them.
+    #[test]
+    fn addresses_of_every_length_lead_to_the_next_node() {
+        for (at, address) in [
+            (100, vec![100]),
+            (0x1234, vec![0x80 | 0x12, 0x34]),
+            (0x12_3456, vec![0xa0 + 0x12, 0x34, 0x56]),
+            (0x61_2345, vec![0xff, 0x61, 0x23, 0x45]),
+        ] {
+            let mut data = b"LDW1\x02".to_vec();
+            for number in ['a' as u32, 'b' as u32, 17] {
+                data.extend(number.to_le_bytes());
+            }
+            data.push(LAST);
+            data.extend(address);
+            data.resize(at, 0);
+            data.extend([1 | LAST | 64, 0]);
+            let dawg = Dawg::new(data).unwrap();
+            assert!(dawg.walk(dawg.root(), "ab".chars()).is_some_and(|e| e.word && e.to == END), "{at:x}");
+            assert!(dawg.walk(dawg.root(), "a".chars()).is_some_and(|e| !e.word));
+            assert!(dawg.walk(dawg.root(), "ba".chars()).is_none());
+        }
+    }
+
+    #[test]
+    fn a_file_that_ends_too_soon_has_no_words() {
+        assert!(Dawg::new(b"LDW".to_vec()).is_none() && Dawg::new(b"LDW1".to_vec()).is_none());
+        let short = Dawg::new(b"LDW1\x02a\0\0\0".to_vec()).unwrap();
+        assert!(!short.walk(short.root(), "a".chars()).is_some_and(|e| e.word));
+    }
+}

@@ -429,6 +429,37 @@ fn a_key_knows_its_password() {
     assert!(key.opens_with("") && !key.opens_with(" "));
 }
 
+/// The same words, typed on a keyboard and copied from a file name of macOS.
+#[test]
+fn a_password_opens_however_its_accents_are_written() {
+    let (joined, apart) = ("şifré Ğ 각", "s\u{327}ifre\u{301} G\u{306} \u{1100}\u{1161}\u{11a8}");
+    assert_eq!(crate::lang::composed(apart), joined);
+    // Half of each, as it is when a part is pasted.
+    let mixed = "s\u{327}ifré Ğ 각";
+    for (made, typed) in [(joined, apart), (apart, joined), (joined, mixed), (apart, mixed)] {
+        let (dir, path, file) = new_file(Some(Key::cheap(made)));
+        assert!(file.key.as_ref().unwrap().opens_with(typed), "the old password of a change");
+        drop(file);
+        let (mut file, book) = BookFile::open(&path, Some(typed)).unwrap();
+        // The file keeps the password it was made with, and so do its versions.
+        file.save(&book).unwrap();
+        let backups = Backups { dir: dir.path().join("backups") };
+        let now = jiff::civil::date(2027, 3, 4).at(9, 30, 0, 0);
+        let version = backups.keep_unsaved(&book, file.key.clone(), now).unwrap();
+        drop(file);
+        for path in [&path, &version] {
+            assert_eq!([made, typed].map(|p| title(path, Some(p))), ["Kış Güneşi"; 2]);
+            for wrong in ["sifre G 각", "ŞIFRÉ Ğ 각"] {
+                assert!(matches!(BookFile::open(path, Some(wrong)), Err(StoreError::WrongPassword)));
+            }
+        }
+    }
+    // Existing books: what was typed goes first, in whatever way it was written.
+    let (_dir, path, file) = new_file(Some(Key::cheap(mixed)));
+    drop(file);
+    assert_eq!(title(&path, Some(mixed)), "Kış Güneşi");
+}
+
 #[test]
 fn an_encrypted_file_shows_nothing_and_never_repeats() {
     let (_dir, path, mut file) = new_file(Some(Key::cheap("p")));

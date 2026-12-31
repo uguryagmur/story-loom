@@ -1,6 +1,6 @@
 //! Settings of the app on this computer. Nothing about the content of books is stored here.
 
-use crate::{cx::View, theme::ThemeKind};
+use crate::{cx::View, folder, theme::ThemeKind};
 use loom_core::{Language, NodeId, lang};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -147,7 +147,7 @@ impl Default for EditorPrefs {
     }
 }
 
-fn folder_of(name: &str) -> Option<PathBuf> {
+pub(crate) fn folder_of(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
 }
 fn home() -> PathBuf {
@@ -169,7 +169,7 @@ pub fn data_dir() -> PathBuf {
 }
 /// Where new books go unless the author chooses another folder.
 pub fn books_dir() -> PathBuf {
-    home().join("Documents").join("StoryLoom")
+    folder::documents(&home()).unwrap_or_else(|| home().join("Documents")).join("StoryLoom")
 }
 
 impl Prefs {

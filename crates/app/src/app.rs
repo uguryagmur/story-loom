@@ -119,6 +119,15 @@ impl App {
         }
     }
 
+    /// Some systems end the program at once when something in `work` breaks, and what was typed
+    /// since the last save would be gone.
+    pub fn or_save(&mut self, work: impl FnOnce(&mut Self)) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| work(self))) {
+            self.save_after_a_crash();
+            resume_unwind(panic);
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let t = Theme::of(self.prefs.theme);
@@ -382,12 +391,7 @@ fn look_at<'a>(s: &'a mut Session, prefs: &'a mut Prefs, commands: &'a mut Vec<C
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        // Some systems end the program at once when something breaks, and what was typed since
-        // the last save would be gone.
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| App::ui(self, ui))) {
-            self.save_after_a_crash();
-            resume_unwind(panic);
-        }
+        self.or_save(|app| App::ui(app, ui));
     }
     #[cfg(target_os = "linux")]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
