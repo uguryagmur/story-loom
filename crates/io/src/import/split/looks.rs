@@ -95,7 +95,9 @@ impl Looks<'_> {
             1 => Some(run[0]),
             2 if pairs => Some(run[0]),
             // The title page is followed by the first title.
-            n if self.words(0, run[0]) == 0 => Some(run[n - if pairs { 2 } else { 1 }]),
+            n if self.lines[..run[0]].iter().all(|l| l.words() == 0) => {
+                Some(run[n - if pairs { 2 } else { 1 }])
+            }
             _ => None,
         };
         let singles: Vec<usize> = runs.iter().filter_map(title_of).collect();

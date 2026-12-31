@@ -27,9 +27,11 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
     let mut out = Blocks { text: String::new(), last: ParaKind::Body };
     for s in &edition.sections {
         if s.kind == SectionKind::Title {
-            out.add(ParaKind::Body, &heading(1, line(&edition.info.title)), "\n\n");
-            out.add(ParaKind::Body, &line(&edition.info.subtitle), "\n\n");
-            out.add(ParaKind::Body, &line(&edition.info.author), "\n\n");
+            let info = &edition.info;
+            out.add(ParaKind::Body, &heading(1, line(&info.title)), "\n\n");
+            for own in [&info.subtitle, &info.series, &info.author, &info.publisher] {
+                out.add(ParaKind::Body, &line(own), "\n\n");
+            }
             continue;
         }
         let inner = has(SectionKind::Part) && s.kind == SectionKind::Chapter;

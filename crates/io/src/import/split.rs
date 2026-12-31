@@ -1,7 +1,8 @@
 //! Finds title, parts, chapters and scenes in a list of paragraphs. Shared by all readers.
 //!
 //! Every word arrives in the title, a part or chapter title or a scene. Only numbers that the
-//! app writes itself ("Chapter 3") and scene marks ("***") are left out.
+//! app writes itself ("Chapter 3") and scene marks ("***") are left out. A line that could also be
+//! a sentence or a name keeps its number.
 
 mod looks;
 mod scenes;
@@ -9,6 +10,7 @@ mod scenes;
 use super::words::{self, Kind};
 use super::{Chapter, Manuscript};
 use loom_core::{Align, CommentId, Para, ParaKind, Style};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Role {
@@ -66,7 +68,7 @@ impl Line {
 }
 
 /// What a line does to the book.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 enum Mark {
     #[default]
     Text,
@@ -148,7 +150,7 @@ fn mark_chapters(lines: &[Line], marks: &mut Vec<Mark>) -> bool {
     let mut numbered = marks.clone();
     let found = mark_numbers(lines, &mut numbered, false);
     let first = |i: &usize| {
-        numbered[*i] != marks[*i] && words::numbered(&lines[*i].para.text).is_some_and(|n| n.0 == 1)
+        numbered[*i] != marks[*i] && numbered_title(&lines[*i].para.text).is_some_and(|n| n.0 == 1)
     };
     // Numbers that start again count the scenes of chapters with names.
     let again = (0..marks.len()).filter(first).count() > 1;
@@ -175,8 +177,36 @@ fn is_spoken(line: &str, heading: &words::Heading) -> bool {
     let last = line.split_whitespace().next_back().unwrap_or_default();
     let sentence = line.ends_with(['.', ',', '!', '?', '…'])
         && !line.contains(':')
-        && last.starts_with(char::is_lowercase);
+        && (last.starts_with(char::is_lowercase) || !line.contains(char::is_lowercase));
     heading.comma || sentence || (line.starts_with(dash) && !line.ends_with(dash))
+}
+
+/// Whether a line is nothing but a heading, so that its number can go: "Chapter 3", "3. Bölüm",
+/// "Kısım II: Dönüş", but not "Part I Remember".
+fn is_clean(line: &str, heading: &words::Heading) -> bool {
+    // "Birinci bölüm." is the whole paragraph and no sentence about it.
+    let line = words::squeeze(line);
+    let bare = heading.title.is_empty() && !heading.comma && line.starts_with(char::is_alphanumeric);
+    // "BÖLÜM 3 – KİM GELDİ?"
+    let asks = line.ends_with(['?', '!'])
+        && before_title(&line, &heading.title).trim_end().ends_with(['-', '–', '—', '|']);
+    !heading.loose && (bare || asks || !is_spoken(&line, heading))
+}
+
+/// The title in a heading: without the number, or the whole line.
+fn title_of(line: &str, heading: &words::Heading) -> String {
+    if is_clean(line, heading) { heading.title.clone() } else { words::squeeze(line) }
+}
+
+fn before_title<'a>(line: &'a str, title: &str) -> &'a str {
+    &line[..line.rfind(title).unwrap_or(0)]
+}
+
+/// The number at the start of a line and the title after it. "I, Claudius" is a name.
+pub fn numbered_title(line: &str) -> Option<(u32, String)> {
+    let (number, title) = words::numbered(line)?;
+    let counts = !title.is_empty() && before_title(&words::squeeze(line), &title).contains(',');
+    (!counts).then_some((number, title))
 }
 
 /// "Chapter 3" and the like in ordinary paragraphs.
@@ -186,29 +216,36 @@ fn typed_headings(lines: &[Line], marks: &[Mark]) -> Vec<(usize, Mark)> {
         if marks[i] != Mark::Text || !l.is_text() {
             continue;
         }
-        let Some(h) = words::heading(&l.para.text) else { continue };
-        if (h.loose || is_spoken(&l.para.text, &h)) && !l.stands_out() && !l.new_page {
+        let line = &l.para.text;
+        let Some(h) = words::heading(line) else { continue };
+        let spoken = is_spoken(line, &h);
+        // A new page can start with a sentence, too.
+        let opens_page = || {
+            let ends = line.trim().ends_with(['.', ',', ';', ':', '!', '?', '…', '"', '”', '’', '»']);
+            l.new_page && (is_clean(line, &h) || !spoken && !ends)
+        };
+        if (h.loose || spoken) && !l.stands_out() && !opens_page() {
             continue;
         }
+        let title = title_of(line, &h);
         let mark = match h.kind {
-            Kind::Part => Mark::Part { title: h.title, counted: true },
-            _ => Mark::Chapter { title: h.title, counted: true },
+            Kind::Part => Mark::Part { title, counted: true },
+            _ => Mark::Chapter { title, counted: true },
         };
         found.push((i, mark));
     }
     // Three or more in a row are a table of contents typed by hand.
     let follows: Vec<bool> = found.windows(2).map(|w| next_filled(marks, w[0].0) == Some(w[1].0)).collect();
-    let in_list = |n: usize| {
-        let before = follows[..n].iter().rev().take_while(|f| **f).count();
-        let after = follows[n..].iter().take_while(|f| **f).count();
-        before + after >= 2
-    };
+    let next = |n: usize| follows.get(n) == Some(&true);
+    let before = |n: usize, steps: usize| n.checked_sub(steps).is_some_and(next);
+    let in_list = |n: usize| before(n, 1) && (next(n) || before(n, 2)) || next(n) && next(n + 1);
+    let mut seen = HashSet::new();
     // The last line of such a list can be the first real heading.
-    let real = |n: usize| {
-        let ends_list = follows.get(n) != Some(&true);
-        !in_list(n) || (ends_list && found[..n].iter().any(|(_, m)| *m == found[n].1))
+    let mut real = |n: usize| {
+        let again = !seen.insert(&found[n].1);
+        !in_list(n) || (again && !next(n))
     };
-    let keep: Vec<bool> = (0..found.len()).map(real).collect();
+    let keep: Vec<bool> = (0..found.len()).map(&mut real).collect();
     found.into_iter().zip(keep).filter_map(|(f, k)| k.then_some(f)).collect()
 }
 
@@ -227,15 +264,13 @@ fn find_title(lines: &mut [Line], marks: &mut [Mark], typed: usize) -> String {
         .collect();
     // Some authors use the style "Title" for every chapter.
     let as_chapters = titles.len() > 2 && headings.is_empty();
-    let mut end = 0;
     let mut title: Vec<String> = vec![];
     for i in titles {
         let start = title.is_empty() && headings.first().is_none_or(|h| i < h.0);
-        let goes_on = !title.is_empty() && marks[end + 1..i].iter().all(|m| *m == Mark::Blank);
+        let goes_on = marks[..i].iter().rev().find(|m| **m != Mark::Blank) == Some(&Mark::Used);
         if !as_chapters && (start || goes_on) {
             title.push(words::squeeze(&lines[i].para.text));
             marks[i] = Mark::Used;
-            end = i;
         } else {
             lines[i].role = Role::Heading(1);
         }
@@ -302,8 +337,8 @@ fn mark_styled(lines: &[Line], marks: &mut [Mark]) {
         }
         let text = words::squeeze(&lines[*i].para.text);
         let (title, number) = match heading {
-            Some(h) => (h.title.clone(), h.number),
-            None => match words::numbered(&text) {
+            Some(h) => (title_of(&text, h), h.number),
+            None => match numbered_title(&text) {
                 // "3. The Sea", but not "10. Yıl" as the title of chapter 2.
                 Some((v, title)) if title.is_empty() || v.abs_diff(last_number + 1) <= 1 => (title, Some(v)),
                 _ => (text, None),
@@ -327,7 +362,7 @@ fn mark_numbers(lines: &[Line], marks: &mut [Mark], as_scenes: bool) -> bool {
         .enumerate()
         .filter(|(i, l)| marks[*i] == Mark::Text && l.is_text() && l.para.text.len() <= 100)
         .filter_map(|(i, l)| {
-            let (n, title) = words::numbered(&l.para.text)?;
+            let (n, title) = numbered_title(&l.para.text)?;
             // "Three." is more likely somebody speaking.
             let spelled = l.para.text.trim().trim_end_matches('.').chars().any(char::is_lowercase);
             if title.is_empty() && spelled && l.para.text.trim().ends_with('.') {
@@ -502,7 +537,8 @@ fn build(
                     let front = open.take_if(|o| o.front && o.words() < short_front);
                     out.chapters.extend(open.take().map(Open::close));
                     moved_front |= front.is_some();
-                    open = Some(front.map_or_else(Open::default, |f| Open { front: false, ..f }));
+                    let next = || Open { part: part.take(), ..Open::default() };
+                    open = Some(front.map_or_else(next, |f| Open { front: false, ..f }));
                 }
                 let o =
                     open.get_or_insert_with(|| Open { part: part.take(), front: true, ..Open::default() });

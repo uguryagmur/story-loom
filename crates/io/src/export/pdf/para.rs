@@ -188,6 +188,9 @@ impl Setter<'_> {
         if word.glyphs == 0 {
             return;
         }
+        if matches!(self.items.last(), Some(Item::Box { .. })) {
+            self.push(Item::Seam, (0, 0..0));
+        }
         let em = kind.size;
         let hyphen = self.fonts.word(kind.face, "-");
         let hyphen = (hyphen.width - hyphen.hang.1 + kind.track) * em;
@@ -380,6 +383,62 @@ mod tests {
             assert!((l.end() - hang - 303.0).abs() < 0.2, "{}", l.end() - hang);
         }
         assert!((lines[0].spans[0].x - 14.0).abs() < 0.01);
+    }
+
+    /// Paragraphs of random words, spaces, dashes and formats at random widths.
+    #[test]
+    fn every_sign_of_any_paragraph_is_in_its_lines_once() {
+        const WORDS: [&str; 16] = [
+            "a",
+            "ve",
+            "İstanbul'da",
+            "“Kim",
+            "orada?”",
+            "yes,",
+            "extraordinary",
+            "çocukluğundan",
+            "—",
+            "–",
+            "well-known",
+            "1943",
+            "https://ornek.com/yol",
+            "Muvaffakiyetsizleştiricileştiriveremeyebileceklerimizdenmişsinizcesine",
+            "so\u{ad}fa",
+            "👩‍🚀",
+        ];
+        const SPACES: [&str; 8] = [" ", " ", " ", "\u{a0}", "\u{202f}", "", "\u{2028}", "\t"];
+        let signs = |s: &str| -> String {
+            s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '-' | '\u{ad}')).collect()
+        };
+        let mut seed = 1u64;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        for language in [Language::Turkish, Language::EnglishUs] {
+            let fonts = Fonts::new(language).unwrap();
+            for round in 0..3000 {
+                let mut para = Para::default();
+                // Some paragraphs have no place at all where a line may end.
+                let spaces = if round % 3 == 0 { &SPACES[3..6] } else { &SPACES[..] };
+                for _ in 0..=random(24) {
+                    let style = if random(4) == 0 { Marks(random(32) as u8) } else { Marks::default() };
+                    para.push(WORDS[random(WORDS.len())], Format { style, ..Format::default() });
+                    para.push(spaces[random(spaces.len())], Format::default());
+                }
+                let width = 30.0 + random(3000) as f32 / 10.0;
+                let goal = [Goal::Justify, Goal::Ragged, Goal::Balance][random(3)];
+                let lines = set(&fonts, &para, &setting(width, goal, Align::Left));
+                let got: String = lines.iter().flat_map(|l| &l.spans).map(|s| s.word.text.as_str()).collect();
+                assert_eq!(signs(&got), signs(&para.text), "{width} {goal:?} {:?}", para.text);
+                for l in &lines {
+                    let hang = l.spans.last().map_or(0.0, |s| s.word.hang.1 * BODY.size);
+                    let wide = l.end() - hang - width;
+                    // Letters that are kerned or joined count in proportion until the line is set.
+                    assert!(wide < 1.0, "{wide} too wide in {width} {goal:?}: {:?}", para.text);
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Turns the rows of a table into sheets and scenes.
 
 use super::dates;
+use super::split::numbered_title;
 use super::words::{self, Kind, key, squeeze};
 use super::xlsx::{Column, Mapping, Sheet, Target};
 use super::{add, clear_if_empty};
@@ -88,16 +89,20 @@ fn names(value: &str) -> impl Iterator<Item = String> {
     value.split([',', ';', '\n']).map(squeeze).filter(|n| !n.is_empty())
 }
 
-/// Adds words that are not there yet.
+/// Whether `new` is one of the entries, or some that follow each other. "4" is not in "42".
+fn has_entry(all: &str, new: &str, between: &str) -> bool {
+    format!("{between}{all}{between}").contains(&format!("{between}{new}{between}"))
+}
+/// Adds an entry that is not there yet.
 fn complete(old: &mut String, new: &str, between: &str) {
-    if !old.contains(new) {
+    if !new.is_empty() && !has_entry(old, new, between) {
         join(old, new, between);
     }
 }
 fn complete_notes(notes: &mut Text, new: &str) {
     if notes.is_empty() {
         *notes = new.into();
-    } else if !notes.plain().contains(new) {
+    } else if !has_entry(&notes.plain(), new, "\n") {
         let end = notes.end();
         notes.insert(end..end, &format!("\n{new}"), Default::default());
     }
@@ -264,8 +269,9 @@ fn add_scenes(book: &mut Book, volume: NodeId, rows: &[Row]) -> usize {
 
 impl Scenes {
     fn add(&mut self, book: &mut Book, chapter: NodeId, row: &Row) {
-        // "1" is a number for the author and no title.
-        let numbered = words::numbered(&row.name).is_some_and(|n| n.1.is_empty());
+        // "1" is a number for the author and no title. "On" and "Yedi" can be one.
+        let numbered = words::numbered(&row.name).is_some_and(|n| n.1.is_empty())
+            && !row.name.contains(char::is_alphabetic);
         let named = !row.name.is_empty() && (!numbered || row.text().is_empty());
         let title = if named { row.name.clone() } else { first_words(&row.text()) };
         let fits = |id: &&NodeId| {
@@ -336,7 +342,7 @@ fn find_chapter(book: &mut Book, volume: NodeId, name: &str) -> NodeId {
     let parsed = words::heading(name).filter(|h| h.kind == Kind::Chapter && !h.loose);
     let (number, title) = match parsed {
         Some(h) => (h.number, h.title),
-        None => words::numbered(name).map_or((None, name.into()), |(n, title)| (Some(n), title)),
+        None => numbered_title(name).map_or((None, name.into()), |(n, title)| (Some(n), title)),
     };
     if let Some(id) = with_title(book, &title) {
         return id;
@@ -491,6 +497,46 @@ mod tests {
         assert_eq!(run(&mut b, Target::Scenes, &[Chapter, Name, Summary], rows), 4);
         assert_eq!(shape(&b), ["[Dinner]", "[Lunch]", "[Lunch]"]);
         assert_eq!(b.node(first).synopsis, "Soup.\nFish.");
+    }
+
+    #[test]
+    fn entries_that_are_part_of_others_are_kept() {
+        use Column::*;
+        let mut b = new_book();
+        let rows: &[&[&str]] = &[
+            &["Ela", "42", "Anne of three"],
+            &["Ela", "4", "Anne"],
+            &["Ela", "2", "three"],
+            &["Ela", "42", "Anne"],
+        ];
+        run(&mut b, Target::Sheets(SheetKind::Character), &[Name, Field("Yaş".into()), Notes], rows);
+        let s = b.sheets.values().next().unwrap();
+        assert_eq!(s.fields[0].value, "42\n4\n2");
+        assert_eq!(s.notes.plain(), "Anne of three\nAnne\nthree");
+
+        let rows: &[&[&str]] = &[
+            &["Dinner", "May 13", "He waits."],
+            &["Dinner", "May 1", "He"],
+            &["Dinner", "May 1", "He waits."],
+        ];
+        run(&mut b, Target::Scenes, &[Name, When, Summary], rows);
+        let scene = b.node(b.scenes()[0]);
+        assert_eq!((scene.when.as_str(), scene.synopsis.as_str()), ("May 13, May 1", "He waits.\nHe"));
+    }
+
+    #[test]
+    fn only_digits_are_no_title() {
+        use Column::*;
+        let mut b = new_book();
+        let rows: &[&[&str]] = &[
+            &["1", "On", "She turns the light on."],
+            &["1", "Yedi", "Yedi kişi gelir."],
+            &["1", "I", "He speaks."],
+            &["1", "4.", "The storm."],
+            &["I, Claudius", "a", ""],
+        ];
+        run(&mut b, Target::Scenes, &[Chapter, Name, Summary], rows);
+        assert_eq!(shape(&b), ["[On|Yedi|I|The storm]", "I, Claudius[a]"]);
     }
 
     #[test]

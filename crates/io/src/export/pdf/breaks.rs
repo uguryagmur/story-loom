@@ -24,6 +24,9 @@ pub enum Item {
         /// Only for words that are wider than a line.
         emergency: bool,
     },
+    /// Where the format changes inside a word. A line ends here only if there is no other way, and
+    /// so it is with spaces that do not break.
+    Seam,
     /// The line ends here in any case.
     End,
 }
@@ -69,14 +72,25 @@ struct Pass {
     hyphens: bool,
     /// How far a line may be stretched, as a multiple of its stretch.
     tolerance: f32,
+    emergency: bool,
+    /// Lines end anywhere, and what is wider than a line sticks out. This always finds lines.
     last: bool,
 }
 
+/// Worse than any line that is only too loose.
+const STICKS_OUT: f64 = 1e24;
+
 /// The items at which the lines end. The last item must be [`Item::End`].
 pub fn break_lines(items: &[Item], room: &Room, goal: Goal) -> Vec<usize> {
-    let pass = |hyphens, tolerance, last| run(items, room, goal, &Pass { hyphens, tolerance, last });
-    let easy = if goal == Goal::Justify { pass(false, 1.2, false) } else { pass(false, f32::MAX, false) };
-    easy.or_else(|| pass(true, 2.5, false)).or_else(|| pass(true, f32::MAX, true)).unwrap_or_default()
+    let easy = if goal == Goal::Justify { 1.2 } else { f32::INFINITY };
+    let passes = [
+        Pass { hyphens: false, tolerance: easy, emergency: false, last: false },
+        Pass { hyphens: true, tolerance: 2.5, emergency: false, last: false },
+        Pass { hyphens: true, tolerance: f32::INFINITY, emergency: true, last: false },
+        Pass { hyphens: true, tolerance: f32::INFINITY, emergency: true, last: true },
+    ];
+    let found = passes.iter().find_map(|pass| run(items, room, goal, pass));
+    found.expect("the last pass always finds lines")
 }
 
 fn run(items: &[Item], room: &Room, goal: Goal, pass: &Pass) -> Option<Vec<usize>> {
@@ -99,7 +113,8 @@ fn run(items: &[Item], room: &Room, goal: Goal, pass: &Pass) -> Option<Vec<usize
     for (at, item) in items.iter().enumerate() {
         let (added, hyphen, cost) = match *item {
             Item::Space { breaks: true, .. } | Item::End => (0.0, false, 0.0),
-            Item::Cut { emergency: true, width, hyphen } if pass.last => (width, hyphen, 300.0),
+            Item::Space { .. } | Item::Seam if pass.last => (0.0, false, 10_000.0),
+            Item::Cut { emergency: true, width, hyphen } if pass.emergency => (width, hyphen, 300.0),
             Item::Cut { emergency: false, width, hyphen } if !hyphen || pass.hyphens => {
                 (width, hyphen, if hyphen { 50.0 } else { 0.0 })
             }
@@ -110,7 +125,8 @@ fn run(items: &[Item], room: &Room, goal: Goal, pass: &Pass) -> Option<Vec<usize
             Some(Item::Box { hang, .. }) if added == 0.0 => hang.1,
             _ => 0.0,
         };
-        let mut dropped = None;
+        // The start of the shortest line that is too wide.
+        let mut too_wide = None;
         active.retain(|&a| {
             let from = &nodes[a];
             let start = from.start.min(at);
@@ -125,12 +141,9 @@ fn run(items: &[Item], room: &Room, goal: Goal, pass: &Pass) -> Option<Vec<usize
             let spare = full - width;
             let tight = if goal == Goal::Justify { part(2) } else { 0.0 };
             if spare + tight < -0.01 {
+                too_wide = Some(a);
                 // Later breaks only make the line longer, apart from hyphens and hanging signs.
-                let hopeless = bare - part(2) > full * 1.05 + 0.01;
-                if hopeless {
-                    dropped = Some(a);
-                }
-                return !hopeless && !forced;
+                return bare - part(2) <= full * 1.05 + 0.01 && !forced;
             }
             let last = forced && at + 1 == items.len();
             let mut fit = 1;
@@ -175,11 +188,13 @@ fn run(items: &[Item], room: &Room, goal: Goal, pass: &Pass) -> Option<Vec<usize
             }
             !forced
         });
-        if active.is_empty() && found.is_empty() {
-            // Only a sign that is wider than the whole line gets here.
-            let a = dropped.filter(|_| pass.last)?;
+        if active.is_empty() && found.is_empty() && !pass.last {
+            return None;
+        }
+        // Only a sign that is wider than the whole line gets here.
+        if let Some(a) = too_wide.filter(|_| pass.last && found.is_empty()) {
             let line = nodes[a].line + 1;
-            let total = nodes[a].total + 1e9;
+            let total = nodes[a].total + STICKS_OUT;
             found.push(Node { start: at + 1, line, fit: 1, hyphen, total, prev: a });
         }
         for node in found.drain(..) {
@@ -300,6 +315,34 @@ mod tests {
         }
         assert_eq!(break_lines(&[Item::End], &room(5.0), Goal::Justify), [0]);
         assert_eq!(break_lines(&[Item::End], &room(-5.0), Goal::Justify).len(), 1);
+    }
+
+    #[test]
+    fn a_line_that_is_a_little_too_wide_is_no_loss() {
+        for more in 0..20 {
+            for goal in [Goal::Justify, Goal::Ragged, Goal::Balance] {
+                let width = 70.0 + more as f32 * 0.5;
+                let mut all = items("a");
+                all[0] = Item::Box { width, stretch: 0.0, shrink: 0.0, hang: (0.0, 0.0) };
+                assert_eq!(break_lines(&all, &room(70.0), goal), [1], "{width} {goal:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn words_that_belong_together_part_before_they_leave_the_page() {
+        let glue = Item::Space { width: 1.0, stretch: 0.5, shrink: 0.3, breaks: false };
+        let glued = |text: &str| -> Vec<Item> {
+            items(text).into_iter().map(|i| if matches!(i, Item::Space { .. }) { glue } else { i }).collect()
+        };
+        let long = glued("aaaa bbbb cccc dddd eeee");
+        for goal in [Goal::Justify, Goal::Ragged, Goal::Balance] {
+            assert!(widths(&long, &break_lines(&long, &room(9.0), goal)).iter().all(|w| *w <= 9.0));
+        }
+        // Not as long as there is another way.
+        let mut short = items("aaaa bbbb cccc");
+        short[3] = glue;
+        assert_eq!(break_lines(&short, &room(9.5), Goal::Ragged), [1, 5]);
     }
 
     #[test]
