@@ -291,8 +291,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timing, run with --release"]
-    fn searching_a_long_book_is_fast() {
+    #[ignore = "timing: tools/test.py --speed"]
+    fn speed_of_searching() {
         let line = "Işık, İstanbul'un üstünde ağır ağır sönerken Şule kıyıda bekliyordu. ".repeat(10);
         let t: Text = vec![Para::plain(line); 1700].into();
         assert!(t.word_count() >= 150_000);

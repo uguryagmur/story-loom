@@ -393,7 +393,7 @@ fn a_zip_bomb_is_refused() {
 
 /// `cargo test -p loom-io --release --test import -- --ignored speed --nocapture`
 #[test]
-#[ignore = "measures speed, only useful in release"]
+#[ignore = "timing: tools/test.py --speed"]
 fn speed_of_a_long_novel() {
     let mut body = String::new();
     for c in 1..=50 {

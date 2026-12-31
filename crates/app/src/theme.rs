@@ -8,6 +8,8 @@ use std::sync::Arc;
 /// The colours of the logo. The navigation rail uses them in every theme.
 pub const BRAND_GREEN: Color32 = Color32::from_rgb(0x0F, 0x2F, 0x24);
 pub const BRAND_GOLD: Color32 = Color32::from_rgb(0xD9, 0xB4, 0x5F);
+/// Quiet writing on the green.
+pub const BRAND_SAGE: Color32 = Color32::from_rgb(0xB9, 0xC7, 0xBD);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeKind {

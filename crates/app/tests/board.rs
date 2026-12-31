@@ -640,8 +640,8 @@ fn dragging_to_the_edge_scrolls_on() {
 // --- measuring and looking -----------------------------------------------------------------
 
 #[test]
-#[ignore = "timing, run with --release"]
-fn six_hundred_scenes_scroll_fast() {
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_the_board() {
     use eframe::egui::{Context, RawInput};
     for mode in ["Cards", "Outline"] {
         let ctx = Context::default();

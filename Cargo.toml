@@ -47,3 +47,9 @@ debug = "line-tables-only"
 lto = "thin"
 codegen-units = 4
 strip = true
+# For timing tests: as fast as a release, but linked in seconds. See `tools/test.py --speed`.
+[profile.speed]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

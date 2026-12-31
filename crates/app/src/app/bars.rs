@@ -6,7 +6,7 @@ use crate::{
     i18n::tr,
     icons,
     session::Session,
-    theme::{BRAND_GOLD, BRAND_GREEN, ThemeKind},
+    theme::{BRAND_GOLD, BRAND_GREEN, BRAND_SAGE, ThemeKind},
     widgets,
 };
 use eframe::egui::*;
@@ -92,7 +92,7 @@ fn hinted(r: Response, name: &str, shortcut: KeyboardShortcut) -> Response {
 
 fn rail_button(ui: &mut Ui, height: f32, icon: &str, label: &'static str, on: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(60.0, height), Sense::click());
-    let color = if on { BRAND_GOLD } else { Color32::from_rgb(0xB9, 0xC7, 0xBD) };
+    let color = if on { BRAND_GOLD } else { BRAND_SAGE };
     if on || r.hovered() || r.has_focus() {
         ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(if on { 26 } else { 12 }));
     }

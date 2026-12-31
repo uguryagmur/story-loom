@@ -69,8 +69,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timing, run with --release"]
-    fn asking_again_is_nearly_free() {
+    #[ignore = "timing: tools/test.py --speed"]
+    fn speed_of_counting() {
         let mut b = Book::new("", "", Language::Turkish);
         let first = b.scenes()[0];
         for _ in 0..500 {

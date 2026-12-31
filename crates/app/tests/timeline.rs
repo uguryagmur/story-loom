@@ -663,10 +663,9 @@ fn long_names_and_missing_things_do_no_harm() {
     }
 }
 
-/// `cargo test --release -p storyloom --test timeline -- --ignored speed --nocapture`
 #[test]
-#[ignore = "measures instead of checking anything"]
-fn speed() {
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_the_timeline() {
     let mut b = Book::new("", "", Language::Turkish);
     let people: Vec<_> = (0..60).map(|i| b.add_sheet(SheetKind::Character, &format!("Kişi {i}"))).collect();
     let mut scenes = b.scenes();

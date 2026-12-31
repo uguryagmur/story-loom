@@ -198,8 +198,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "timing, run with --release"]
-    fn comparing_never_takes_long() {
+    #[ignore = "timing: tools/test.py --speed"]
+    fn speed_of_comparing() {
         let text = |tag: &str, paras: usize, words: usize| -> Text {
             let para = |p| (0..words).map(|w| format!("{tag}{p}-{w} aynı ")).collect::<String>();
             (0..paras).map(para).collect::<Vec<_>>().join("\n").as_str().into()

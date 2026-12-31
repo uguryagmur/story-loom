@@ -381,8 +381,8 @@ fn a_long_book_lists_only_what_is_visible() {
 }
 
 #[test]
-#[ignore = "timing, run with --release"]
-fn typing_in_a_long_book_stays_quick() {
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_typing_while_find_is_open() {
     let mut h = open(long());
     let time = |h: &mut Ui, what: &str| {
         let slowest = (0..30)

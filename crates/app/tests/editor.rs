@@ -724,10 +724,9 @@ fn memory() -> f32 {
     line.and_then(|n| n.parse::<f32>().ok()).unwrap_or_default() / 1024.0
 }
 
-/// `cargo test --release -p storyloom --test editor big_book -- --ignored --nocapture`
 #[test]
-#[ignore = "measures time, which only makes sense in a release build"]
-fn big_book() {
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_the_editor() {
     let words = LONG.split(' ').collect::<Vec<_>>();
     let mut count = 0;
     let texts: Vec<Text> = (0..600)

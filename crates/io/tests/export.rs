@@ -405,7 +405,7 @@ fn write_examples() {
 
 /// Run with `--release`.
 #[test]
-#[ignore = "measures time"]
+#[ignore = "timing: tools/test.py --speed"]
 fn speed_of_150_000_words() {
     let book = long(600, 250);
     let words: usize = book.scenes().iter().map(|s| book.node(*s).text.word_count()).sum();
