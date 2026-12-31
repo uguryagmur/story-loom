@@ -58,8 +58,13 @@ fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
     let mut at = 0;
     for m in matches {
         out.push_from(p, at..m.start);
-        let mark = p.marks.iter().find(|k| k.start <= m.start && m.start < k.end);
-        out.push(with, mark.map_or(Format::default(), |k| k.format));
+        if p.text[m.clone()] == *with {
+            // Nothing to replace, so every letter keeps its own style.
+            out.push_from(p, m.clone());
+        } else {
+            let mark = p.marks.iter().find(|k| k.start <= m.start && m.start < k.end);
+            out.push(with, mark.map_or(Format::default(), |k| k.format));
+        }
         at = m.end;
     }
     out.push_from(p, at..p.text.len());
@@ -270,7 +275,12 @@ mod tests {
                 while i < old.len() {
                     let here = old[i..].iter().map(|c| low(c.0)).take(want.len());
                     if !want.is_empty() && here.eq(want.iter().copied()) {
-                        new.extend(with.chars().map(|c| (c, old[i].1)));
+                        let found = &old[i..i + want.len()];
+                        if found.iter().map(|c| c.0).eq(with.chars()) {
+                            new.extend(found);
+                        } else {
+                            new.extend(with.chars().map(|c| (c, old[i].1)));
+                        }
                         (i, count) = (i + want.len(), count + 1);
                     } else {
                         new.push(old[i]);
@@ -288,6 +298,17 @@ mod tests {
             let got: Vec<_> = b.node(id).text.paras().iter().map(|p| formatted(p)).collect();
             prop_assert_eq!(got, expect);
         }
+    }
+
+    #[test]
+    fn what_is_the_same_already_keeps_its_style() {
+        let mut t: Text = "salt and Salt".into();
+        t.format(Pos::new(0, 2)..Pos::new(0, 4), |f| f.style = Style(1));
+        let (mut b, id) = book_with(t.clone(), EnglishUs);
+        assert_eq!(replace_all(&mut b, &[id], &query("salt"), "salt"), 2);
+        let new = &b.node(id).text;
+        assert_eq!(new.paras()[0].text, "salt and salt");
+        assert_eq!(formatted(&new.paras()[0])[..4], formatted(&t.paras()[0])[..4]);
     }
 
     #[test]
