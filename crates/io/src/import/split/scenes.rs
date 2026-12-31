@@ -1,11 +1,12 @@
 //! Scenes that have no mark such as "***": after a page break, after more empty lines than
 //! usual, or after a single one where an empty line is something special.
 
-use super::{Line, Mark, count};
+use super::{Line, Mark};
+use crate::import::{Notice, words};
 use loom_core::{Align, ParaKind, Style};
 
 /// Whether a new scene starts at each line.
-pub fn find(lines: &[Line], marks: &[Mark], notes: &mut Vec<String>) -> Vec<bool> {
+pub fn find(lines: &[Line], marks: &[Mark], notes: &mut Vec<Notice>) -> Vec<bool> {
     let gaps = gaps(marks);
     let close = gaps.iter().filter(|g| g.empty == 0).count();
     let dense = close * 2 >= gaps.len();
@@ -18,25 +19,18 @@ pub fn find(lines: &[Line], marks: &[Mark], notes: &mut Vec<String>) -> Vec<bool
     for g in &gaps {
         let new_page = lines[g.after].new_page;
         page += usize::from(new_page);
-        starts[g.after] = new_page || g.empty >= limit;
-        single += usize::from(dense && g.empty == 1 && !new_page);
+        // "Szene 3" stays as words of the author.
+        let named = lines[g.after].is_scene_heading();
+        starts[g.after] = new_page || named || g.empty >= limit;
+        single += usize::from(dense && g.empty == 1 && !new_page && !named);
     }
-    single -= lone.len();
-    if page > 0 {
-        notes.push(format!("{} inside a chapter became new scenes", count(page, "page break")));
-    }
-    if !lone.is_empty() {
-        notes.push(match lone.len() {
-            1 => "A new scene starts after a single empty line".into(),
-            n => format!("New scenes start after {n} single empty lines"),
-        });
-    }
-    if single > 0 {
-        notes.push(format!(
-            "{} left out; if they separated scenes, split the scenes there",
-            if single == 1 { "1 empty line was".into() } else { format!("{single} single empty lines were") }
-        ));
-    }
+    single = single.saturating_sub(lone.len());
+    let found = [
+        (page, Notice::PagesAsScenes as fn(usize) -> Notice),
+        (lone.len(), Notice::LinesAsScenes),
+        (single, Notice::LinesLeftOut),
+    ];
+    notes.extend(found.into_iter().filter(|f| f.0 > 0).map(|(n, notice)| notice(n)));
     lone.into_iter().for_each(|i| starts[i] = true);
     starts
 }
@@ -78,8 +72,7 @@ fn lone_lines(lines: &[Line], gaps: &[Gap]) -> Vec<usize> {
         let ends_letter = letter
             .take()
             .is_some_and(|from| lines[from..g.after].iter().map(Line::words).sum::<usize>() < LETTER);
-        let opens_letter =
-            lines[g.before].para.text.trim_end().ends_with(':') || is_greeting(&lines[g.after]);
+        let opens_letter = lines[g.before].text().trim_end().ends_with(':') || is_greeting(&lines[g.after]);
         if opens_letter {
             letter = Some(g.after);
         } else if !ends_letter && !is_set_off(lines, g.before, false) && !is_set_off(lines, g.after, true) {
@@ -91,7 +84,7 @@ fn lone_lines(lines: &[Line], gaps: &[Gap]) -> Vec<usize> {
 
 /// "Dear John," and "Sevgili Elif,"
 fn is_greeting(line: &Line) -> bool {
-    line.words() <= 5 && line.para.text.trim_end().ends_with(',')
+    line.words() <= 5 && line.text().trim_end().ends_with(',')
 }
 
 /// Something inside a scene that stands apart from the story: a poem, a letter, a sign, a picture.
@@ -105,8 +98,9 @@ fn is_set_off(lines: &[Line], at: usize, down: bool) -> bool {
     }
     // A signature or a line of a poem ends without a full stop.
     let unfinished = |l: &Line| {
-        const ENDS: [char; 11] = ['.', '!', '?', '…', '"', '”', '’', '»', '—', '–', ')'];
-        l.words() <= 10 && !l.para.text.trim_end().ends_with(ENDS)
+        let text = l.text();
+        let text = text.trim_end();
+        l.words() <= 10 && !text.ends_with(words::ENDS) && !text.ends_with(['—', '–', ')'])
     };
     let verse: Vec<&Line> = if down {
         lines[at..].iter().take_while(|l| !l.is_blank()).take(4).collect()

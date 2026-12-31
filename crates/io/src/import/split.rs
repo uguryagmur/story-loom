@@ -7,10 +7,12 @@
 mod looks;
 mod scenes;
 
-use super::words::{self, Kind};
-use super::{Chapter, Manuscript};
-use loom_core::{Align, CommentId, Para, ParaKind, Style};
-use std::collections::HashSet;
+use super::pieces::{first_word, last_word, trimmed};
+use super::remarks::{On, Remarks};
+use super::words::{self, Apart, Kind};
+use super::{Chapter, Manuscript, Notice};
+use loom_core::{Align, Format, NOTE, Para, ParaKind, Screen, Style, Text};
+use std::{borrow::Cow, collections::HashSet, ops::Range, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Role {
@@ -33,36 +35,51 @@ pub struct Line {
 }
 
 impl Line {
+    /// The words without the signs of footnotes.
+    fn text(&self) -> Cow<'_, str> {
+        let text = &self.para.text;
+        if self.para.notes.is_empty() { text.into() } else { text.replace(NOTE, "").into() }
+    }
     fn is_blank(&self) -> bool {
         self.para.text.trim().is_empty() && !self.para.is_block() && !self.numbered
     }
     fn is_text(&self) -> bool {
-        self.role == Role::Text && !self.para.is_block() && !self.is_blank()
+        let screen = matches!(self.para.kind, ParaKind::Screen(_));
+        self.role == Role::Text && !screen && !self.para.is_block() && !self.is_blank()
     }
     /// Centred, bold or in capitals, the way people make headings without styles.
     fn stands_out(&self) -> bool {
-        let text = &self.para.text;
+        let text = self.text();
         let capitals = || !text.chars().any(char::is_lowercase) && text.chars().any(char::is_uppercase);
         self.is_centred() || capitals() || self.is_all(Style::BOLD)
+    }
+    /// The first line of a scene: of a screenplay, or "Szene 3".
+    fn is_scene_heading(&self) -> bool {
+        match self.para.kind {
+            ParaKind::Screen(kind) => kind == Screen::Scene,
+            _ => self.is_text() && words::is_scene(&self.text()),
+        }
     }
     fn is_centred(&self) -> bool {
         self.para.align == Align::Center
     }
-    fn is_all(&self, style: Style) -> bool {
+    pub fn is_all(&self, style: Style) -> bool {
         let p = &self.para;
         p.segments().iter().all(|(r, f)| f.style.has(style) || p.text[r.clone()].trim().is_empty())
     }
     fn words(&self) -> usize {
-        self.para.text.split_whitespace().count()
+        words::count(&self.para.text)
     }
     /// Short, standing out and not a sentence.
     fn like_a_title(&self) -> bool {
-        let text = self.para.text.trim();
+        let text = self.text();
+        let text = text.trim();
         self.is_text()
             && self.para.kind == ParaKind::Body
-            && text.split_whitespace().count() <= 8
+            && words::count(text) <= 8
             && text.chars().any(char::is_alphanumeric)
-            && !text.ends_with(['.', ',', ';', ':', '!', '?', '…', '"', '”', '’', '»'])
+            && !text.ends_with(UNFINISHED)
+            && !text.ends_with(words::ENDS)
             && self.stands_out()
     }
 }
@@ -91,10 +108,13 @@ enum Mark {
     Heading(u8),
 }
 
+/// Signs at the end of a line that is no title.
+const UNFINISHED: [char; 4] = [',', ';', ':', '、'];
+
 /// Fewer words than this before the first chapter are its front, such as a title page.
 const SHORT_FRONT: usize = 150;
 
-pub fn split(mut lines: Vec<Line>) -> Manuscript {
+pub fn split(mut lines: Vec<Line>, remarks: &mut Remarks) -> Manuscript {
     let mut new_page = false;
     for l in &mut lines {
         // A break on an empty line belongs to the next text.
@@ -111,7 +131,7 @@ pub fn split(mut lines: Vec<Line>) -> Manuscript {
         .map(|l| match l {
             l if l.is_blank() => Mark::Blank,
             l if l.para.kind == ParaKind::SceneBreak => Mark::Break,
-            l if l.is_text() && words::is_ornament(&l.para.text) => Mark::Break,
+            l if l.is_text() && words::is_ornament(&l.text()) => Mark::Break,
             _ => Mark::Text,
         })
         .collect();
@@ -132,7 +152,7 @@ pub fn split(mut lines: Vec<Line>) -> Manuscript {
     }
     mark_titles_below(&lines, &mut marks);
     let scene_starts = scenes::find(&lines, &marks, &mut out.notes);
-    build(lines, marks, &scene_starts, short_front, &mut out);
+    build(lines, marks, &scene_starts, short_front, remarks, &mut out);
     out
 }
 
@@ -142,22 +162,21 @@ fn mark_chapters(lines: &[Line], marks: &mut Vec<Mark>) -> bool {
     let is_chapter = |i: &usize| matches!(marks[*i], Mark::Chapter { .. });
     let all: Vec<usize> = (0..marks.len()).filter(is_chapter).collect();
     // A prologue says nothing about how the other chapters look.
-    let named = |i: &usize| words::heading(&lines[*i].para.text).is_some_and(|h| h.kind == Kind::Named);
+    let named = |i: &usize| words::heading(&lines[*i].text()).is_some_and(|h| h.kind == Kind::Named);
     if !all.iter().all(named) {
         mark_numbers(lines, marks, true);
         return true;
     }
     let mut numbered = marks.clone();
     let found = mark_numbers(lines, &mut numbered, false);
-    let first = |i: &usize| {
-        numbered[*i] != marks[*i] && numbered_title(&lines[*i].para.text).is_some_and(|n| n.0 == 1)
-    };
+    let first =
+        |i: &usize| numbered[*i] != marks[*i] && number_of(&lines[*i].text()).is_some_and(|n| n.0 == 1);
     // Numbers that start again count the scenes of chapters with names.
     let again = (0..marks.len()).filter(first).count() > 1;
     let titles = if !found || again { looks::titles(lines, marks) } else { vec![] };
     if !titles.is_empty() {
         for i in titles {
-            marks[i] = Mark::Chapter { title: words::squeeze(&lines[i].para.text), counted: true };
+            marks[i] = Mark::Chapter { title: words::squeeze(&lines[i].text()), counted: true };
         }
         mark_numbers(lines, marks, true);
     } else if found {
@@ -175,7 +194,7 @@ fn is_spoken(line: &str, heading: &words::Heading) -> bool {
     let line = line.trim();
     let dash = |c: char| matches!(c, '-' | '–' | '—');
     let last = line.split_whitespace().next_back().unwrap_or_default();
-    let sentence = line.ends_with(['.', ',', '!', '?', '…'])
+    let sentence = line.ends_with(['.', ',', '!', '?', '…', '。', '，', '！', '？', '।', '؟', '،'])
         && !line.contains(':')
         && (last.starts_with(char::is_lowercase) || !line.contains(char::is_lowercase));
     heading.comma || sentence || (line.starts_with(dash) && !line.ends_with(dash))
@@ -194,8 +213,39 @@ fn is_clean(line: &str, heading: &words::Heading) -> bool {
 }
 
 /// The title in a heading: without the number, or the whole line.
-fn title_of(line: &str, heading: &words::Heading) -> String {
-    if is_clean(line, heading) { heading.title.clone() } else { words::squeeze(line) }
+fn title_of(line: &str, heading: &words::Heading, apart: bool) -> String {
+    if apart || is_clean(line, heading) { heading.title.clone() } else { words::squeeze(line) }
+}
+
+/// A heading among the others: whether the one before or after it has the next number, and whether
+/// a title without a mark comes apart from its number, as in "Bölüm 3 Deniz".
+fn among(line: &str, heading: &words::Heading, around: [Option<u32>; 2]) -> (bool, bool) {
+    let [before, after] = around;
+    let follows = before.is_some_and(|b| Some(b + 1) == heading.number);
+    let near = follows || after.is_some_and(|a| heading.number == a.checked_sub(1));
+    let apart = match heading.apart {
+        Apart::Never => false,
+        Apart::Neighbour => near,
+        Apart::Likely => near || before.is_none(),
+        Apart::Always => true,
+    };
+    (near, heading.loose && apart && !is_spoken(line, heading))
+}
+
+/// For each heading the numbers of those of the same kind before and after it.
+fn around(all: &[&words::Heading]) -> Vec<[Option<u32>; 2]> {
+    let mut out = vec![[None; 2]; all.len()];
+    let mut last = [None; 3];
+    for (n, h) in all.iter().enumerate() {
+        out[n][0] = last[h.kind as usize];
+        last[h.kind as usize] = h.number.or(last[h.kind as usize]);
+    }
+    last = [None; 3];
+    for (n, h) in all.iter().enumerate().rev() {
+        out[n][1] = last[h.kind as usize];
+        last[h.kind as usize] = h.number.or(last[h.kind as usize]);
+    }
+    out
 }
 
 fn before_title<'a>(line: &'a str, title: &str) -> &'a str {
@@ -209,25 +259,34 @@ pub fn numbered_title(line: &str) -> Option<(u32, String)> {
     (!counts).then_some((number, title))
 }
 
+/// The same for a number that is spelled out in any language: "Drei".
+fn number_of(line: &str) -> Option<(u32, String)> {
+    numbered_title(line).or_else(|| Some((words::spelled(line)?, String::new())))
+}
+
 /// "Chapter 3" and the like in ordinary paragraphs.
 fn typed_headings(lines: &[Line], marks: &[Mark]) -> Vec<(usize, Mark)> {
+    let texts = lines.iter().enumerate().filter(|(i, l)| marks[*i] == Mark::Text && l.is_text());
+    let all: Vec<(usize, words::Heading)> =
+        texts.filter_map(|(i, l)| Some((i, words::heading(&l.text())?))).collect();
+    let numbers = around(&all.iter().map(|a| &a.1).collect::<Vec<_>>());
     let mut found: Vec<(usize, Mark)> = vec![];
-    for (i, l) in lines.iter().enumerate() {
-        if marks[i] != Mark::Text || !l.is_text() {
-            continue;
-        }
-        let line = &l.para.text;
-        let Some(h) = words::heading(line) else { continue };
-        let spoken = is_spoken(line, &h);
+    for (n, (i, h)) in all.iter().enumerate() {
+        let (i, l) = (*i, &lines[*i]);
+        let line = &*l.text();
+        let spoken = is_spoken(line, h);
         // A new page can start with a sentence, too.
         let opens_page = || {
-            let ends = line.trim().ends_with(['.', ',', ';', ':', '!', '?', '…', '"', '”', '’', '»']);
-            l.new_page && (is_clean(line, &h) || !spoken && !ends)
+            let ends = line.trim().ends_with(UNFINISHED) || line.trim().ends_with(words::ENDS);
+            l.new_page && (is_clean(line, h) || !spoken && !ends)
         };
-        if (h.loose || spoken) && !l.stands_out() && !opens_page() {
+        let (near, apart) = among(line, h, numbers[n]);
+        // "Bölüm 3 Deniz" between chapters 2 and 4 needs no other sign of a heading.
+        let in_order = || near && apart && words::count(&h.title) <= 8;
+        if (h.loose || spoken) && !l.stands_out() && !opens_page() && !in_order() {
             continue;
         }
-        let title = title_of(line, &h);
+        let title = title_of(line, h, apart);
         let mark = match h.kind {
             Kind::Part => Mark::Part { title, counted: true },
             _ => Mark::Chapter { title, counted: true },
@@ -269,7 +328,7 @@ fn find_title(lines: &mut [Line], marks: &mut [Mark], typed: usize) -> String {
         let start = title.is_empty() && headings.first().is_none_or(|h| i < h.0);
         let goes_on = marks[..i].iter().rev().find(|m| **m != Mark::Blank) == Some(&Mark::Used);
         if !as_chapters && (start || goes_on) {
-            title.push(words::squeeze(&lines[i].para.text));
+            title.push(words::squeeze(&lines[i].text()));
             marks[i] = Mark::Used;
         } else {
             lines[i].role = Role::Heading(1);
@@ -281,11 +340,11 @@ fn find_title(lines: &mut [Line], marks: &mut [Mark], typed: usize) -> String {
         && headings.iter().all(|h| h.0 == i || h.1 > top)
         && (headings.len() > 2 || typed > 1)
         && !lines[i].numbered
-        && words::heading(&lines[i].para.text).is_none()
+        && words::heading(&lines[i].text()).is_none()
     {
         // One highest heading before all others, as in "# Title".
         marks[i] = Mark::Used;
-        return words::squeeze(&lines[i].para.text);
+        return words::squeeze(&lines[i].text());
     }
     title.join(" ")
 }
@@ -296,7 +355,7 @@ fn mark_styled(lines: &[Line], marks: &mut [Mark]) {
         .iter()
         .enumerate()
         .filter_map(|(i, l)| match l.role {
-            Role::Heading(n) if marks[i] == Mark::Text => Some((i, n, words::heading(&l.para.text))),
+            Role::Heading(n) if marks[i] == Mark::Text => Some((i, n, words::heading(&l.text()))),
             _ => None,
         })
         .collect();
@@ -329,15 +388,22 @@ fn mark_styled(lines: &[Line], marks: &mut [Mark]) {
             }));
     let chapter_level = if parts { below.unwrap_or(top) } else { top };
 
-    let mut last_number = 0;
+    let known: Vec<&words::Heading> =
+        headings.iter().filter(|h| h.1 <= chapter_level).filter_map(|h| h.2.as_ref()).collect();
+    let numbers = around(&known);
+    let (mut last_number, mut before) = (0, 0);
     for (n, (i, level, heading)) in headings.iter().enumerate() {
         if *level > chapter_level {
             marks[*i] = Mark::Heading((level - chapter_level).min(3));
             continue;
         }
-        let text = words::squeeze(&lines[*i].para.text);
+        let text = words::squeeze(&lines[*i].text());
         let (title, number) = match heading {
-            Some(h) => (title_of(&text, h), h.number),
+            Some(h) => {
+                let (_, apart) = among(&text, h, numbers[before]);
+                before += 1;
+                (title_of(&text, h, apart), h.number)
+            }
             None => match numbered_title(&text) {
                 // "3. The Sea", but not "10. Yıl" as the title of chapter 2.
                 Some((v, title)) if title.is_empty() || v.abs_diff(last_number + 1) <= 1 => (title, Some(v)),
@@ -362,7 +428,7 @@ fn mark_numbers(lines: &[Line], marks: &mut [Mark], as_scenes: bool) -> bool {
         .enumerate()
         .filter(|(i, l)| marks[*i] == Mark::Text && l.is_text() && l.para.text.len() <= 100)
         .filter_map(|(i, l)| {
-            let (n, title) = numbered_title(&l.para.text)?;
+            let (n, title) = number_of(&l.text())?;
             // "Three." is more likely somebody speaking.
             let spelled = l.para.text.trim().trim_end_matches('.').chars().any(char::is_lowercase);
             if title.is_empty() && spelled && l.para.text.trim().ends_with('.') {
@@ -383,7 +449,10 @@ fn mark_numbers(lines: &[Line], marks: &mut [Mark], as_scenes: bool) -> bool {
         }
         let in_order = (c > 0 && candidates[c - 1].1 + 1 == *n)
             || candidates.get(c + 1).is_some_and(|next| next.1 == n + 1)
-            || (candidates.len() == 1 && *n == 1 && (lines[*i].stands_out() || lines[*i].new_page));
+            || (candidates.len() == 1
+                && *n == 1
+                && numbered_title(&lines[*i].text()).is_some()
+                && (lines[*i].stands_out() || lines[*i].new_page));
         if in_order {
             found = true;
             marks[*i] =
@@ -402,9 +471,7 @@ fn mark_pages(lines: &[Line], marks: &mut [Mark], short_front: usize) {
     if starts.len() < 2 {
         return;
     }
-    let words = |from: usize, to: usize| {
-        lines[from..to].iter().map(|l| l.para.text.split_whitespace().count()).sum::<usize>()
-    };
+    let words = |from: usize, to: usize| lines[from..to].iter().map(Line::words).sum::<usize>();
     if words(starts[0], starts[1]) < short_front {
         starts.remove(0);
     }
@@ -412,7 +479,7 @@ fn mark_pages(lines: &[Line], marks: &mut [Mark], short_front: usize) {
         let title_line = lines[i].like_a_title()
             && next_filled(marks, i).is_some_and(|n| marks[n] == Mark::Text && !lines[n].new_page);
         marks[i] = if title_line {
-            Mark::Chapter { title: words::squeeze(&lines[i].para.text), counted: true }
+            Mark::Chapter { title: words::squeeze(&lines[i].text()), counted: true }
         } else {
             Mark::Opening
         };
@@ -441,7 +508,7 @@ fn mark_titles_below(lines: &[Line], marks: &mut [Mark]) {
             _ => false,
         };
         if is_title {
-            let title = words::squeeze(&lines[n].para.text);
+            let title = words::squeeze(&lines[n].text());
             marks[i] = if chapter {
                 Mark::Chapter { title, counted: true }
             } else {
@@ -450,22 +517,6 @@ fn mark_titles_below(lines: &[Line], marks: &mut [Mark]) {
             marks[n] = Mark::Used;
         }
     }
-}
-
-pub fn count(n: usize, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
-}
-
-/// The paragraph without spaces and tabs around it: indents come from the style of the book.
-fn trimmed(p: Para) -> Para {
-    let text = p.text.trim();
-    if text.len() == p.text.len() {
-        return p;
-    }
-    let start = p.text.len() - p.text.trim_start().len();
-    let mut out = Para { kind: p.kind, align: p.align, ..Para::default() };
-    out.push_from(&p, start..start + text.len());
-    out
 }
 
 #[derive(Default)]
@@ -479,15 +530,42 @@ struct Open {
 
 impl Open {
     fn words(&self) -> usize {
-        self.scenes.iter().flatten().map(|p| p.text.split_whitespace().count()).sum()
+        self.scenes.iter().flatten().map(|p| words::count(&p.text)).sum()
     }
     fn close(mut self) -> Chapter {
         self.scenes.retain(|s| !s.is_empty());
         let mut scenes: Vec<_> = self.scenes.into_iter().map(Into::into).collect();
         if scenes.is_empty() {
-            scenes.push(loom_core::Text::default());
+            scenes.push(Text::default());
         }
         Chapter { part: self.part, title: self.title, scenes }
+    }
+}
+
+/// Comments and footnotes on lines that are not in the text of a scene, such as titles. The next
+/// paragraph gets them.
+#[derive(Default)]
+struct Beside {
+    on: Vec<On>,
+    notes: Vec<Arc<Text>>,
+}
+
+impl Beside {
+    fn take(&mut self, p: &Para, remarks: &mut Remarks) {
+        self.on.extend(remarks.taken_from(p));
+        self.notes.extend_from_slice(&p.notes);
+    }
+    fn give(&mut self, p: &mut Para, word: fn(&str) -> Range<usize>, remarks: &mut Remarks) {
+        if self.on.is_empty() && self.notes.is_empty() {
+            return;
+        }
+        let word = word(&p.text);
+        let on = self.on.drain(..).map(|on| (word.clone(), On { beside: true, ..on })).collect();
+        // Too many for the memory: then they are among those without a place.
+        _ = remarks.put(p, on);
+        for note in self.notes.drain(..) {
+            p.push_note(note, Format::default());
+        }
     }
 }
 
@@ -496,15 +574,16 @@ fn build(
     marks: Vec<Mark>,
     scene_starts: &[bool],
     short_front: usize,
+    remarks: &mut Remarks,
     out: &mut Manuscript,
 ) {
     let mut open: Option<Open> = None;
     let mut part: Option<String> = None;
-    let mut comment: Option<CommentId> = None;
+    let mut beside = Beside::default();
     let mut moved_front = false;
     for (i, (line, mark)) in lines.into_iter().zip(marks).enumerate() {
-        if matches!(mark, Mark::Used | Mark::Part { .. } | Mark::Chapter { .. }) {
-            comment = comment.or(line.para.marks.iter().find_map(|m| m.format.comment));
+        if !matches!(mark, Mark::Text | Mark::Heading(_) | Mark::Opening) {
+            beside.take(&line.para, remarks);
         }
         match mark {
             Mark::Used | Mark::Blank => {}
@@ -549,23 +628,27 @@ fn build(
                 if let Mark::Heading(level) = mark {
                     p.kind = ParaKind::Heading(level);
                 }
-                if !p.text.is_empty()
-                    && !p.is_block()
-                    && let Some(id) = comment.take()
-                {
-                    let word = p.text.find(char::is_whitespace).unwrap_or(p.text.len());
-                    p.format_range(0..word, |f| f.comment = f.comment.or(Some(id)));
+                if !p.text.is_empty() && !p.is_block() {
+                    beside.give(&mut p, first_word, remarks);
                 }
                 o.scenes.last_mut().expect("a scene was just added").push(p);
             }
         }
     }
+    if let Some(last) = open
+        .iter_mut()
+        .flat_map(|o| o.scenes.iter_mut().flatten())
+        .rfind(|p| !p.text.is_empty() && !p.is_block())
+    {
+        beside.give(last, last_word, remarks);
+    }
+    out.notes.extend(beside.notes.iter().map(|n| Notice::LostFootnote(n.readable().join(" "))));
     out.chapters.extend(open.map(Open::close));
     if let Some(part) = part {
         out.chapters.push(Open { part: Some(part), ..Open::default() }.close());
     }
     if moved_front {
-        out.notes.push("The text before the first chapter is now its first scene".into());
+        out.notes.push(Notice::FrontInChapter);
     }
 }
 

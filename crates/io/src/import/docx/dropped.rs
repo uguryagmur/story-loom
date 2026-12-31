@@ -1,59 +1,41 @@
-//! What a Word document has that a book has not, in words for the author.
+//! What a Word document has that a book has not.
 
-use super::super::split::count;
+use super::super::Notice;
 
 #[derive(Default)]
 pub struct Dropped {
-    pub insertions: usize,
-    pub deletions: usize,
+    /// Tracked changes, which are comments now.
+    pub changes: bool,
+    /// Tracked changes of formats, which are not.
+    pub formats: usize,
+    /// Tables that only drew a frame.
     pub tables: usize,
+    /// Footnotes in places that cannot have any.
     pub notes: usize,
     pub images: usize,
     pub symbols: usize,
     pub documents: usize,
     pub contents: bool,
-    pub headers: bool,
+    /// The words of headers and footers.
+    pub headers: Vec<String>,
     pub hidden: bool,
 }
 
 impl Dropped {
-    pub fn describe(&self, notes: &mut Vec<String>) {
-        let turned = |n: usize, what: &str, into: &str| {
-            format!("{} {} turned into {into}", count(n, what), if n == 1 { "was" } else { "were" })
-        };
-        if self.tables > 0 {
-            notes.push(turned(self.tables, "table", "text"));
-        }
-        if self.notes > 0 {
-            notes.push(turned(self.notes, "footnote", "text in brackets"));
-        }
-        if self.insertions + self.deletions > 0 {
-            notes.push(format!(
-                "Tracked changes were accepted: {} kept, {} left out",
-                count(self.insertions, "insertion"),
-                count(self.deletions, "deletion")
-            ));
-        }
-        if self.images > 0 {
-            notes.push(format!(
-                "{} could not be taken over; only PNG and JPEG work",
-                count(self.images, "picture")
-            ));
-        }
-        if self.symbols > 0 {
-            notes.push(format!("{} from a special font may look different", count(self.symbols, "symbol")));
-        }
-        if self.documents > 0 {
-            notes.push(format!("{} inside the file could not be read", count(self.documents, "document")));
-        }
-        if self.contents {
-            notes.push("The table of contents was left out; the app makes its own".into());
-        }
-        if self.headers {
-            notes.push("Headers and footers were left out; the printed book gets its own".into());
-        }
-        if self.hidden {
-            notes.push("Hidden text is now visible".into());
-        }
+    pub fn describe(self, notes: &mut Vec<Notice>) {
+        let some = |n: usize, notice: fn(usize) -> Notice| (n > 0).then(|| notice(n));
+        let all = [
+            some(self.tables, Notice::TablesAsText),
+            some(self.notes, Notice::FootnotesInBrackets),
+            self.changes.then_some(Notice::ChangesAccepted),
+            some(self.formats, Notice::FormatsChanged),
+            some(self.images, Notice::PicturesLeftOut),
+            some(self.symbols, Notice::Symbols),
+            some(self.documents, Notice::DocumentsLeftOut),
+            self.contents.then_some(Notice::ContentsLeftOut),
+            (!self.headers.is_empty()).then_some(Notice::HeadersLeftOut(self.headers)),
+            self.hidden.then_some(Notice::HiddenTextShown),
+        ];
+        notes.extend(all.into_iter().flatten());
     }
 }

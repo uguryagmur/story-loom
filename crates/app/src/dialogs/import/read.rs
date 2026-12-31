@@ -3,11 +3,11 @@
 use super::{manuscript::Plan, table::Tables};
 use crate::i18n::{number, tr};
 use loom_core::lang;
-use loom_io::{IoError, import};
+use loom_io::import::{self, Office, Problem};
 use std::{fs, io::ErrorKind, path::Path};
 
-/// The endings the file dialog offers.
-pub const ENDINGS: [&str; 5] = ["docx", "xlsx", "md", "markdown", "txt"];
+/// The endings of files that can be imported.
+pub const ENDINGS: [&str; 6] = ["docx", "xlsx", "md", "markdown", "fountain", "txt"];
 /// Far more than any novel with its pictures.
 const MAX_BYTES: u64 = 400 << 20;
 
@@ -33,14 +33,15 @@ pub fn read(path: &Path) -> Result<Found, String> {
     let bytes = fs::read(path).map_err(|e| reason(&e))?;
     let manuscript = match ending.as_str() {
         "xlsx" => {
-            let tables = Tables::new(import::read_xlsx(&bytes).map_err(|e| explain(&e))?);
+            let tables = Tables::new(import::read_xlsx(&bytes).map_err(explain)?);
             if tables.is_empty() {
                 return Err(tr("There is nothing in the tables of this file.").into());
             }
             return Ok(Found::Tables(Box::new(tables)));
         }
-        "docx" => import::read_docx(&bytes).map_err(|e| explain(&e))?,
+        "docx" => import::read_docx(&bytes).map_err(explain)?,
         "txt" => import::read_text(&bytes),
+        "fountain" => import::read_fountain(&bytes),
         _ => match str::from_utf8(&bytes) {
             Ok(s) => import::read_markdown(s),
             Err(_) => {
@@ -66,7 +67,7 @@ fn other_kind(ending: &str) -> &'static str {
         "pdf" => tr(
             "A PDF is made of finished pages, so chapters cannot be read from it. Please look for the Word document it was made from.",
         ),
-        _ => tr("StoryLoom reads Word (.docx), Excel (.xlsx), Markdown and text files."),
+        _ => tr("StoryLoom reads Word (.docx), Excel (.xlsx), Markdown, Fountain and text files."),
     }
 }
 
@@ -80,29 +81,22 @@ fn reason(e: &std::io::Error) -> String {
     }
 }
 
-/// The reason as a sentence, without what only a programmer needs. `loom_io` says it in English.
-fn explain(e: &IoError) -> String {
-    let (IoError::Unreadable(why) | IoError::Failed(why)) = e;
-    let word = why.contains("Word");
-    if why.starts_with("it is damaged") {
-        tr("The file is damaged. Try to open it in Word or Excel and save it again under a new name.").into()
-    } else if why.starts_with("it has a password") {
-        match word {
-            true => tr("The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password."),
-            false => tr("The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password."),
+fn explain(problem: Problem) -> String {
+    match problem {
+        Problem::Damaged => {
+            tr("The file is damaged. Try to open it in Word or Excel and save it again under a new name.")
         }
-        .into()
-    } else if why.starts_with("it is not a") {
-        match word {
-            true => tr("It is not a Word (.docx) file."),
-            false => tr("It is not an Excel (.xlsx) file."),
-        }
-        .into()
-    } else if why.starts_with("it is far too big") {
-        tr("The file is far too big. Please divide it first.").into()
-    } else {
-        tr!("The file could not be read: {reason}", reason = why)
+        Problem::Password(Office::Word) => tr(
+            "The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password.",
+        ),
+        Problem::Password(Office::Excel) => tr(
+            "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password.",
+        ),
+        Problem::OtherKind(Office::Word) => tr("It is not a Word (.docx) file."),
+        Problem::OtherKind(Office::Excel) => tr("It is not an Excel (.xlsx) file."),
+        Problem::TooBig => tr("The file is far too big. Please divide it first."),
     }
+    .into()
 }
 
 #[cfg(test)]
@@ -129,6 +123,8 @@ mod tests {
         assert!(message("a.md", &[b'a', 0xFE]).contains("UTF-8"));
         assert!(read(Path::new("/gone/a.txt")).err().unwrap().contains("not there"));
         assert!(read(&std::env::temp_dir()).err().unwrap().contains("folder"));
+        assert_eq!(message("film.Fountain", "INT. EV\n\nKar yağdı.".as_bytes()), "");
+        assert!(message("a.xlsx", b"hello").contains("Excel"));
         assert_eq!(message("ROMAN.TXT", "Işık söndü.".as_bytes()), "");
     }
 }

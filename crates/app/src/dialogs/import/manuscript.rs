@@ -1,5 +1,6 @@
 //! What was found in a manuscript, and the small repairs before it goes into the book.
 
+pub mod came;
 mod list;
 
 use super::{Added, footer, main_button};
@@ -12,9 +13,10 @@ use crate::{
     views::publish::books,
     widgets,
 };
+use came::Came;
 use eframe::egui::{Layout as Flow, *};
 use list::rows;
-use loom_core::{Book, Node, NodeId, NodeKind, Para, ParaKind, Text};
+use loom_core::{Book, NOTE, Node, NodeId, NodeKind, Para, ParaKind, Text};
 use loom_io::import::{Chapter, Manuscript};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -30,6 +32,7 @@ pub struct Plan {
     pub title: String,
     author: String,
     chapters: Vec<Item>,
+    pub came: Came,
     changed: bool,
     /// The lines of the list; empty after a change.
     rows: Vec<Row>,
@@ -72,9 +75,15 @@ enum Act {
 
 impl Piece {
     fn new(text: Text) -> Self {
-        let first = text.paras().iter().find(|p| !p.text.trim().is_empty());
+        let first = text.paras().iter().find_map(|p| {
+            let mut words = p.text.replace(NOTE, "");
+            if p.table.is_some() {
+                words = p.readable().into_iter().find(|l| !l.trim().is_empty())?;
+            }
+            Some(words).filter(|w| !w.trim().is_empty())
+        });
         let start = match first {
-            Some(p) => p.text.trim().chars().take(140).collect(),
+            Some(words) => words.trim().chars().take(140).collect(),
             None if text.paras().iter().any(|p| matches!(p.kind, ParaKind::Image(_))) => {
                 tr("Picture##a scene that begins with one").into()
             }
@@ -96,12 +105,14 @@ fn items(m: &Manuscript) -> Vec<Item> {
 
 impl Plan {
     pub fn new(read: Manuscript, file: &str) -> Self {
+        let chapters = items(&read);
         Self {
             file: file.trim().into(),
             next: false,
             title: read.title.clone(),
             author: read.author.clone(),
-            chapters: items(&read),
+            came: Came::count(chapters.iter(), &read.comments),
+            chapters,
             read,
             changed: false,
             rows: vec![],
@@ -137,6 +148,7 @@ impl Plan {
     }
     fn touch(&mut self) {
         self.changed = true;
+        self.came = Came::count(self.kept(), &self.read.comments);
         self.rows.clear();
     }
     fn act(&mut self, act: Act) {
@@ -278,6 +290,7 @@ impl Plan {
             });
         }
         ui.label(widgets::text(self.size(), 14.0, 600.0, t.text));
+        self.came.ui(ui, &t);
         let place = self.destination(cx.book, volume, fills);
         ui.add(Label::new(widgets::text(place, 13.0, 400.0, t.muted)).wrap());
         self.notes(ui, &t);
@@ -389,19 +402,17 @@ impl Plan {
         n
     }
 
+    /// What came differently or not at all, as sentences.
+    pub fn told(&self) -> impl Iterator<Item = String> {
+        self.read.notes.iter().map(came::sentence)
+    }
+
     fn notes(&self, ui: &mut Ui, t: &Theme) {
         if self.read.notes.is_empty() {
             return;
         }
         ScrollArea::vertical().id_salt("notes").max_height(58.0).auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            for note in &self.read.notes {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
-                    ui.label(widgets::text(icons::INFO, 13.0, 400.0, t.accent));
-                    ui.add(Label::new(widgets::text(note, 12.5, 400.0, t.muted)).wrap());
-                });
-            }
+            came::notices(ui, t, &self.read.notes);
         });
     }
 }
@@ -434,8 +445,8 @@ fn drop_unused(book: &mut Book, nodes: &[NodeId], images: usize, comments: usize
             if let ParaKind::Image(id) = p.kind {
                 pictures.insert(id);
             }
-            notes.extend(p.marks.iter().filter_map(|m| m.format.comment));
         }
+        notes.extend(came::comments_in(&book.node(scene).text));
     }
     let new: Vec<_> = book.assets.keys().rev().take(images).copied().collect();
     new.iter().filter(|id| !pictures.contains(id)).for_each(|id| _ = book.assets.remove(id));
@@ -466,7 +477,7 @@ mod tests {
                     chapter(None, "SON SÖZ MÜ", "Dört.".into()),
                 ],
                 images: vec![Image { name: "a".into(), mime: "image/png".into(), bytes: vec![1].into() }],
-                comments: vec!["?".into()],
+                comments: vec![Default::default()],
                 ..Manuscript::default()
             },
             "Kitap 2",
@@ -515,6 +526,41 @@ mod tests {
         p.act(Act::Keep(3));
         assert_eq!(p.manuscript_parts(), 0);
         assert_eq!(titles(&into_book(&p)), ["Prolog"]);
+    }
+
+    #[test]
+    fn what_came_along_is_counted_without_chapters_that_are_left_out() {
+        let mut p = plan();
+        assert_eq!(p.came, Came { comments: 1, ..Came::default() });
+        let on = |id| Format { comment: Some(CommentId(id)), ..Format::default() };
+        let (mut note, mut line) = (Para::default(), Para::plain("Ada"));
+        note.push("Dipnot", on(0));
+        line.push_note(Arc::new(vec![note].into()), Format::default());
+        let mut table = loom_core::Table::new(1, 2);
+        let mut cell = Para::default();
+        cell.push("hücre", on(1));
+        table.rows[0][1] = vec![cell].into();
+        let from = Some(loom_core::Remark { author: "Can".into(), change: Some(loom_core::Edit::Inserted) });
+        p.read.comments = vec![Default::default(), loom_core::Comment { from, ..Default::default() }];
+        p.read.chapters[0].scenes = vec![vec![Para::table(table, "")].into(), vec![line].into()];
+        let action = Para::of(ParaKind::Screen(loom_core::Screen::Action), "x");
+        p.read.chapters[1].scenes = vec![vec![action].into()];
+        p.start_over();
+        let all = Came { screenplay: true, footnotes: 1, tables: 1, comments: 1, changes: 1 };
+        assert_eq!(p.came, all);
+        assert_eq!(
+            p.chapters[0].scenes.iter().map(|s| s.start.as_str()).collect::<Vec<_>>(),
+            ["| hücre", "Ada"]
+        );
+        // Comments in footnotes and tables stay, though a chapter is left out.
+        p.act(Act::Keep(1));
+        assert_eq!(p.came, Came { screenplay: false, ..all });
+        let mut b = Book::new("", "", Language::Turkish);
+        p.add_to(&mut b, None);
+        b.check();
+        assert_eq!(b.comments.len(), 2);
+        p.act(Act::Keep(0));
+        assert_eq!(p.came, Came::default());
     }
 
     #[test]

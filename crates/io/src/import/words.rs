@@ -1,22 +1,53 @@
 //! Lines that divide a book: "Chapter 3", "BÖLÜM ÜÇ: Deniz", "Birinci Kısım", "Epilog", "* * *".
 
+mod east;
+mod foreign;
+mod languages;
+
+pub use foreign::{is_scene, spelled};
+
 use loom_core::{Language, lang};
 use std::ops::Range;
+use unicode_normalization::UnicodeNormalization;
 
 /// Turkish lower case without accents and with one kind of i, so that "BÖLÜM", "Bölüm" and
-/// "Bolum" are equal. Turkish rules also fit English words here because ı and i become the same.
+/// "Bolum" are equal. Turkish rules also fit other languages here because ı and i become the
+/// same. Digits of all scripts become 0 to 9.
 pub fn fold(s: &str) -> String {
-    let plain = |c| match c {
-        'ı' | 'î' => 'i',
-        'ö' => 'o',
-        'ü' | 'û' => 'u',
-        'ç' => 'c',
-        'ş' => 's',
-        'ğ' => 'g',
-        'â' => 'a',
-        c => c,
-    };
-    lang::lower(Language::Turkish, s).chars().filter(|c| !is_accent(*c)).map(plain).collect()
+    let mut out = String::with_capacity(s.len());
+    for c in lang::lower(Language::Turkish, s).chars() {
+        match c {
+            _ if c.is_ascii() => out.push(c),
+            // Letters that are not made of parts.
+            '\u{2e80}'..='\u{ff00}' => out.push(c),
+            '٠'..='٩' | '۰'..='۹' | '०'..='९' | '０'..='９' => {
+                let zero = ['٠', '۰', '०', '０'].into_iter().rfind(|z| *z <= c).unwrap_or(c);
+                out.push(char::from(b'0' + (u32::from(c) - u32::from(zero)) as u8));
+            }
+            _ => out.extend(c.nfkd().filter(|c| !is_accent(*c)).map(plain)),
+        }
+    }
+    for (letter, two) in [('ß', "ss"), ('æ', "ae"), ('œ', "oe")] {
+        if out.contains(letter) {
+            out = out.replace(letter, two);
+        }
+    }
+    out
+}
+
+fn plain(c: char) -> char {
+    match c {
+        'ı' => 'i',
+        'ø' => 'o',
+        'ł' => 'l',
+        'đ' => 'd',
+        'ς' => 'σ',
+        'ى' => 'ي',
+        'ة' => 'ه',
+        // Two ways to write a nasal vowel in Hindi.
+        '\u{901}' => '\u{902}',
+        _ => c,
+    }
 }
 
 /// Two names with the same key are the same name, whatever their case.
@@ -27,13 +58,32 @@ pub fn key(name: &str) -> String {
     words.join(" ").chars().filter(|c| *c != '\u{307}').map(|c| if c == 'ı' { 'i' } else { c }).collect()
 }
 
+/// Signs at the end of a sentence or of speech.
+pub const ENDS: [char; 18] =
+    ['.', '!', '?', '…', '"', '”', '’', '»', '。', '！', '？', '」', '』', '।', '؟', '۔', '“', '«'];
+
+/// How many words a text has. Without spaces between them, two letters count as one.
+pub fn count(s: &str) -> usize {
+    let words = |w: &str| {
+        if w.is_ascii() { 1 } else { w.chars().filter(|c| is_spaceless(*c)).count().div_ceil(2).max(1) }
+    };
+    s.split_whitespace().map(words).sum()
+}
+
 /// One line without tabs and double spaces.
 pub fn squeeze(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Signs on letters, and those that only say how letters join or which way they run.
 fn is_accent(c: char) -> bool {
-    ('\u{300}'..='\u{36f}').contains(&c)
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{640}' | '\u{93c}' | '\u{94d}'
+        | '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Letters of scripts without spaces between the words.
+pub fn is_spaceless(c: char) -> bool {
+    matches!(c, '\u{2e80}'..='\u{312f}' | '\u{31a0}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}')
 }
 
 /// A run of letters and digits, folded, with its place in the line.
@@ -77,6 +127,60 @@ pub struct Heading {
     pub loose: bool,
     /// A comma follows, as in "Chapter 3, she thought".
     pub comma: bool,
+    /// Whether a loose title and the number come apart.
+    pub apart: Apart,
+}
+
+/// "Bölüm 3 Deniz" is chapter 3 with the title "Deniz", but "Part I Remember" is a title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Apart {
+    /// A sentence, or words that belong to the number: "Chapter One Hundred Ways to Leave".
+    Never,
+    /// If the chapter before or after it has the number before or after this one: "Part I Remember".
+    Neighbour,
+    /// Unless the chapter before says that this is another one: "Chapter One Night".
+    Likely,
+    Always,
+}
+
+fn apart(title: &str, number: &Number, word: &str) -> Apart {
+    let next = tokens(title).into_iter().next().map_or(String::new(), |t| t.word);
+    let digits = word.starts_with(|c: char| c.is_ascii_digit());
+    let counts = || foreign::is_measure(&next, number.value) && !(digits && number.value == 1);
+    if title.starts_with(|c: char| c.is_lowercase()) || !number.ordinal && counts() {
+        Apart::Never
+    } else if number.ordinal || digits {
+        Apart::Always
+    } else {
+        match roman(word) {
+            Some(_) if word.len() == 1 => Apart::Neighbour,
+            Some(_) => Apart::Always,
+            None => Apart::Likely,
+        }
+    }
+}
+
+/// The heading of a line whose number and name end at `end`.
+fn made(line: &str, kind: Kind, number: Option<(&Number, &str)>, end: usize) -> Option<Heading> {
+    let (title, loose) = title_after(&line[end..])?;
+    let comma = line[end..].trim_start().starts_with([',', '،', '，']);
+    let apart = number.map_or(Apart::Never, |(n, word)| apart(&title, n, word));
+    let number = number.map(|n| n.0.value);
+    let short = title.split(' ').count() <= 12;
+    short.then_some(Heading { kind, number, title, loose, comma, apart })
+}
+
+/// Whether the text of a list such as "Chapter %1" or "第%1章" names chapters.
+pub fn counts_chapters(list: &str) -> bool {
+    let text = fold(list);
+    let filled = ["%1", "%2", "%3"].iter().fold(list.to_owned(), |s, n| s.replace(n, "1"));
+    let is_chapter = |h: Heading| h.kind == Kind::Chapter && h.number.is_some();
+    text.contains("chapter") || text.contains("bolum") || heading(&filled).is_some_and(is_chapter)
+}
+
+/// Whether only spaces and marks stand before the first word of a line.
+fn leads(line: &str, first: &Token) -> bool {
+    line[..first.at.start].chars().all(|c| c.is_whitespace() || is_separator(c) || is_accent(c) || c == '[')
 }
 
 const UNITS: [[&str; 3]; 9] = [
@@ -200,7 +304,31 @@ fn number(line: &str, t: &[Token]) -> Option<Number> {
 
 /// What stands between a chapter number and its title.
 fn is_separator(c: char) -> bool {
-    matches!(c, ':' | '.' | '-' | '–' | '—' | '|' | ',' | ')' | ']' | '·' | '~' | '*' | '\t' | '\u{2028}')
+    matches!(
+        c,
+        ':' | '.'
+            | '-'
+            | '–'
+            | '—'
+            | '|'
+            | ','
+            | ')'
+            | ']'
+            | '·'
+            | '~'
+            | '*'
+            | '\t'
+            | '\u{2028}'
+            | '：'
+            | '．'
+            | '、'
+            | '，'
+            | '،'
+            | '。'
+            | '।'
+            | '（'
+            | '）'
+    )
 }
 
 /// The title in what follows a number, and whether a mark stands before it.
@@ -220,27 +348,24 @@ fn title_after(rest: &str) -> Option<(String, bool)> {
 /// Recognises a line that names a part or chapter by word and number, or by a name such as
 /// "Prologue". Judges the words only, not where the line stands or how it looks.
 pub fn heading(line: &str) -> Option<Heading> {
-    if line.len() > 200 {
+    if line.len() > 600 || line.chars().count() > 200 {
         return None;
     }
     let t = tokens(line);
-    let first = t.first()?;
-    if line[..first.at.start].chars().any(|c| !c.is_whitespace() && !is_separator(c) && c != '[') {
-        return None;
-    }
+    let known = if line.len() > 200 { None } else { turkish_or_english(line, &t) };
+    known.or_else(|| foreign::heading(line, &t)).or_else(|| east::heading(line))
+}
+
+fn turkish_or_english(line: &str, t: &[Token]) -> Option<Heading> {
+    let first = t.first().filter(|f| leads(line, f))?;
     let kind = |word: &str| match word {
         "chapter" | "bolum" | "ch" => Some(Kind::Chapter),
         "part" | "kisim" | "book" | "kitap" | "cilt" | "volume" => Some(Kind::Part),
         _ => None,
     };
-    let done = |kind, number, end: usize| {
-        let (title, loose) = title_after(&line[end..])?;
-        let comma = line[end..].trim_start().starts_with(',');
-        (title.split(' ').count() <= 12).then_some(Heading { kind, number, title, loose, comma })
-    };
     if NAMED.contains(&first.word.as_str()) || (first.word == "son" && t.len() == 2 && t[1].word == "bolum") {
         let end = if first.word == "son" { t[1].at.end } else { first.at.end };
-        let h = done(Kind::Named, None, end)?;
+        let h = made(line, Kind::Named, None, end)?;
         return Some(Heading { title: squeeze(line), ..h });
     }
     if let Some(kind) = kind(&first.word) {
@@ -249,17 +374,21 @@ pub fn heading(line: &str) -> Option<Heading> {
         if gap.chars().count() > 4 || !gap.chars().all(|c| c.is_whitespace() || is_separator(c) || c == '#') {
             return None;
         }
-        return done(kind, Some(n.value), t[n.used].at.end);
+        return made(line, kind, Some((&n, &t[1].word)), t[n.used].at.end);
     }
     // Turkish puts the number first: "3. Bölüm", "Birinci Bölüm".
-    let n = number(line, &t).filter(|n| n.ordinal)?;
+    let n = number(line, t).filter(|n| n.ordinal)?;
     let word = t.get(n.used).filter(|w| matches!(w.word.as_str(), "bolum" | "kisim" | "kitap" | "cilt"))?;
-    done(kind(&word.word)?, Some(n.value), word.at.end)
+    made(line, kind(&word.word)?, Some((&n, &first.word)), word.at.end)
 }
 
 /// A line that is or starts with a number: "3", "- IV -", "Three", "3. The Sea".
 /// Returns the number and the title after it.
 pub fn numbered(line: &str) -> Option<(u32, String)> {
+    turkish_or_english_number(line).or_else(|| east::numbered(line).filter(|_| line.len() <= 200))
+}
+
+fn turkish_or_english_number(line: &str) -> Option<(u32, String)> {
     if line.len() > 200 {
         return None;
     }

@@ -38,7 +38,7 @@ fn refers(id: usize) -> String {
     run(&format!("<w:footnoteReference w:id='{id}'/>"))
 }
 fn too_big(bytes: &[u8]) -> bool {
-    read_docx(bytes).is_err_and(|e| e.to_string().contains("too big"))
+    read_docx(bytes).is_err_and(|e| e == Problem::TooBig)
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_document_from_libreoffice_with_emoji_notes_captions_and_a_table() {
     assert_eq!(
         shape(&m),
         [
-            "Işık[Elif güldü 😊 ve sustu. 👩‍🚀 geldi. [Kışın olur 🌊.] / Ada haritası / Sonra uyudu. /  / Kutudaki resim 🏝 / Ad | Yaş / Işıl 🎨 | 42 / Son [Bitti.]]"
+            "Işık[Elif güldü 😊 ve sustu [Kışın olur 🌊.]. 👩‍🚀 geldi. / Ada haritası / Sonra uyudu. /  / Kutudaki resim 🏝 / Ad | Yaş / Işıl 🎨 | 42 / Son [Bitti.]]"
         ]
     );
     assert_eq!(with_style(paras(&m)[1], Style::ITALIC), ["haritası"]);
@@ -125,7 +125,7 @@ fn a_document_that_ends_in_the_middle_is_an_error() {
     }
     let notes = "<w:footnotes><w:footnote w:id='1'><w:p><w:r><w:t>Lo";
     let bytes = docx_with(&p("a"), &[("footnotes.xml", "footnotes", notes.as_bytes())]);
-    assert!(read_docx(&bytes).unwrap_err().to_string().contains("damaged"));
+    assert_eq!(read_docx(&bytes).unwrap_err(), Problem::Damaged);
 }
 
 #[test]
@@ -135,9 +135,9 @@ fn a_novel_with_hundreds_of_footnotes_is_read() {
     let body: String =
         (1..=800).map(|i| format!("<w:p><w:r><w:t>Metin</w:t></w:r>{}</w:p>", refers(i))).collect();
     let m = checked(&with_notes(&body, &notes));
-    assert_eq!(m.notes, ["800 footnotes were turned into text in brackets"]);
-    let end = format!("Metin [{} Son.]", words.trim());
-    assert!(paras(&m).len() == 800 && paras(&m).iter().all(|p| p.text == end));
+    assert_eq!(m.notes, []);
+    let note = format!("{}\nSon.", words.trim());
+    assert!(paras(&m).len() == 800 && paras(&m).iter().all(|p| p.notes[0].plain() == note));
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn notes_that_are_referred_to_again_and_again_do_not_fill_the_memory() {
         (0..2000).map(|_| "<w:r><w:t>a</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>a</w:t></w:r>").collect();
     let body = format!("<w:p>{}</w:p>", refers(1).repeat(2000));
     assert!(too_big(&with_notes(&body, &note(1, &format!("<w:p>{formats}</w:p>")))));
-    assert!(too_big(&with_notes(&body, &note(1, &"<w:p/>".repeat(2000)))));
+    assert!(too_big(&with_notes(&body, &note(1, &p("a").repeat(2000)))));
     // Each note refers twice to the one before.
     let twice = |i: usize| note(i, &format!("<w:p><w:r><w:t>a</w:t></w:r>{0}{0}</w:p>", refers(i - 1)));
     let notes: String = (1..=25).map(twice).collect();
@@ -175,7 +175,7 @@ fn endless_comments_and_breaks_do_not_hang() {
     let open: String = (0..n).map(|i| format!("<w:commentRangeStart w:id='{i}'/>")).collect();
     let body = format!("<w:p>{open}{}</w:p>", run("<w:t>a</w:t>").repeat(n));
     let m = checked(&docx_with(&body, &[("comments.xml", "comments", comments.as_bytes())]));
-    assert_eq!(m.comments.last().unwrap().len(), 2 * n - 1, "all of them are at the only word");
+    assert_eq!(m.comments.last().unwrap().text.len(), 2 * n - 1, "all of them are at the only word");
     let spaces = run(&format!("<w:t xml:space='preserve'>{}</w:t>", " ".repeat(10 * n)));
     let breaks = run("<w:br w:type='page'/>").repeat(n) + &PICTURE.repeat(n);
     let m = with_picture(&format!("<w:p>{spaces}{breaks}</w:p>"));
@@ -187,7 +187,7 @@ fn headers_with_words_are_left_out_and_said() {
     let said = |content: &str| {
         let part = format!("<w:hdr><w:p>{content}</w:p></w:hdr>");
         let m = checked(&docx_with(&p("Kar yağdı."), &[("header1.xml", "header", part.as_bytes())]));
-        m.notes.iter().any(|n| n.contains("Headers and footers"))
+        m.notes == [Notice::HeadersLeftOut(vec!["Tuz Yolu".into()])]
     };
     assert!(said(&run("<w:t>Tuz Yolu</w:t>")));
     // A page number alone is nothing to talk about.

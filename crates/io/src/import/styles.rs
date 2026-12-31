@@ -1,9 +1,9 @@
 //! Formatting of a Word document: properties of runs and paragraphs, styles and lists.
 
-use super::parts::Xml;
-use super::words::fold;
-use crate::IoError;
-use loom_core::{Format, Highlight, ParaKind, Style as Look};
+mod names;
+
+use super::{notice::Problem, parts::Xml, words};
+use loom_core::{Format, Highlight, ParaKind, Screen, Style as Look};
 use quick_xml::{
     XmlVersion,
     events::{BytesStart, Event},
@@ -164,11 +164,13 @@ pub enum Purpose {
     Caption,
     Quote,
     Hyperlink,
+    /// A paragraph of a screenplay.
+    Screen(Screen),
 }
 
 /// Names are English in most files; the ids are translated ("Balk1" for "Başlık 1").
 fn purpose(name: &str) -> Purpose {
-    let name: String = fold(name).chars().filter(|c| c.is_alphanumeric()).collect();
+    let name = names::letters(name);
     let level = |prefixes: &[&str]| {
         let rest = prefixes.iter().find_map(|p| name.strip_prefix(p))?;
         rest.parse().ok().filter(|n| (1..=9).contains(n))
@@ -187,7 +189,7 @@ fn purpose(name: &str) -> Purpose {
         "caption" | "resimyazisi" => Purpose::Caption,
         "hyperlink" | "internetlink" | "kpr" => Purpose::Hyperlink,
         n if n.contains("quot") || n.contains("alinti") || n == "blocktext" => Purpose::Quote,
-        _ => Purpose::Plain,
+        n => names::purpose(n).unwrap_or_default(),
     }
 }
 
@@ -210,7 +212,7 @@ pub struct Styles {
 }
 
 impl Styles {
-    pub fn parse(xml: &str) -> Result<Self, IoError> {
+    pub fn parse(xml: &str) -> Result<Self, Problem> {
         let mut raw: HashMap<String, RawStyle> = HashMap::new();
         let mut defaults = Props::default();
         let mut default_para = String::new();
@@ -296,7 +298,7 @@ pub struct ListLevel {
 pub struct Lists(HashMap<i64, Vec<ListLevel>>);
 
 impl Lists {
-    pub fn parse(xml: &str) -> Result<Self, IoError> {
+    pub fn parse(xml: &str) -> Result<Self, Problem> {
         let mut shapes: HashMap<String, Vec<ListLevel>> = HashMap::new();
         let mut lists = HashMap::new();
         let (mut shape, mut list) = (String::new(), None);
@@ -324,8 +326,7 @@ impl Lists {
                     let Some(level) = shapes.get_mut(&shape).and_then(|s| s.last_mut()) else { return };
                     let value = attr(e, "val").unwrap_or_default();
                     if name == "lvlText" {
-                        let text = fold(&value);
-                        level.chapter = text.contains("chapter") || text.contains("bolum");
+                        level.chapter = words::counts_chapters(&value);
                     } else {
                         level.kind = match value.as_str() {
                             "bullet" => ParaKind::Bullet,
@@ -348,7 +349,7 @@ impl Lists {
 }
 
 /// Calls `f(local name, element, true)` at the start and `f(.., false)` at the end of every element.
-fn each_element(xml: &str, mut f: impl FnMut(&str, &BytesStart, bool)) -> Result<(), IoError> {
+fn each_element(xml: &str, mut f: impl FnMut(&str, &BytesStart, bool)) -> Result<(), Problem> {
     let mut xml = Xml::new(xml);
     let nothing = BytesStart::new("end");
     while let Some(event) = xml.event()? {
@@ -369,6 +370,26 @@ mod tests {
     fn style_names_in_both_languages() {
         for (name, p) in [
             ("heading 1", Purpose::Heading(1)),
+            ("berschrift2", Purpose::Heading(2)),
+            ("Überschrift 1", Purpose::Heading(1)),
+            ("Titre 1", Purpose::Heading(1)),
+            ("Titre", Purpose::Title),
+            ("Заголовок 3", Purpose::Heading(3)),
+            ("見出し 1", Purpose::Heading(1)),
+            ("标题 2", Purpose::Heading(2)),
+            ("제목 1", Purpose::Heading(1)),
+            ("عنوان 1", Purpose::Heading(1)),
+            ("शीर्षक 1", Purpose::Heading(1)),
+            ("Κεφάλαιο", Purpose::Heading(1)),
+            ("TDC 1", Purpose::Contents),
+            ("Beschriftung", Purpose::Caption),
+            ("Citação", Purpose::Quote),
+            ("Scene Heading", Purpose::Screen(Screen::Scene)),
+            ("SP Action", Purpose::Screen(Screen::Action)),
+            ("Personnage", Purpose::Screen(Screen::Character)),
+            ("Parantez", Purpose::Screen(Screen::Parenthetical)),
+            ("セリフ", Purpose::Screen(Screen::Dialogue)),
+            ("Geçiş", Purpose::Screen(Screen::Transition)),
             ("Başlık 2", Purpose::Heading(2)),
             ("Balk1", Purpose::Heading(1)),
             ("Başlık 1 Char", Purpose::Plain),

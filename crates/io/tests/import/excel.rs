@@ -58,7 +58,7 @@ fn table(lines: &[&[&str]]) -> (Sheet, Vec<String>) {
     (book.sheets.remove(0), book.left_out.remove(0))
 }
 fn too_big(bytes: &[u8]) -> bool {
-    read_xlsx(bytes).is_err_and(|e| e.to_string().contains("too big"))
+    read_xlsx(bytes).is_err_and(|e| e == Problem::TooBig)
 }
 /// "XFD" for 16383.
 fn letters(mut n: usize) -> String {
@@ -75,7 +75,7 @@ fn letters(mut n: usize) -> String {
 #[test]
 fn names_above_the_first_wide_row_are_kept() {
     let (sheet, left_out) = table(&[&["Ayşe"], &["Mehmet"], &["Zeynep", "doktor"]]);
-    assert_eq!(sheet.header, ["Column A", "Column B"]);
+    assert_eq!(sheet.header, ["A", "B"]);
     assert_eq!(sheet.rows, [["Ayşe", ""], ["Mehmet", ""], ["Zeynep", "doktor"]]);
     assert!(left_out.is_empty());
     // Many notes in one column, and names of columns only far below.
@@ -89,7 +89,7 @@ fn names_above_the_first_wide_row_are_kept() {
 #[test]
 fn a_first_row_that_may_be_a_person_is_kept() {
     let (sheet, _) = table(&[&["Ayşe", "ressam"], &["Mehmet", "doktor"]]);
-    assert_eq!(sheet.header, ["Column A", "Column B"]);
+    assert_eq!(sheet.header, ["A", "B"]);
     assert_eq!(sheet.rows, [["Ayşe", "ressam"], ["Mehmet", "doktor"]]);
 }
 
@@ -174,7 +174,7 @@ fn a_workbook_that_ends_in_the_middle_is_an_error() {
 fn comments_on_cells_come_along() {
     let book = read_xlsx(COMMENTS).unwrap();
     let sheet = &book.sheets[0];
-    assert_eq!(sheet.header, ["Ad", "Yaş", "Yorumlar"]);
+    assert_eq!(sheet.header, ["Ad", "Yaş", ""]);
     assert_eq!(sheet.rows[0], ["Işıl", "42", "Yaş: İkinci kitapta 43 oluyor\nDoğum günü kışın"]);
     assert_eq!(sheet.rows[1], ["Can", "17", ""]);
     assert_eq!(book.left_out[0], ["Yaş: İlk kitabın başında"]);
@@ -199,7 +199,7 @@ she lies &amp; knows it</t></r></text></comment>
         ("threadedComments/threadedComment1.xml", "threadedComment", new),
     ];
     let sheet = read_xlsx(&workbook_with("<sst/>", &sheet, &parts)).unwrap().sheets.remove(0);
-    assert_eq!(sheet.header, ["Chapter", "The debt", "The sisters", "Comments"]);
+    assert_eq!(sheet.header, ["Chapter", "The debt", "The sisters", ""]);
     assert_eq!(
         sheet.rows,
         [
@@ -214,4 +214,132 @@ she lies &amp; knows it</t></r></text></comment>
         guess_mapping(&sheet).columns,
         [Column::Chapter, plotline("The debt"), plotline("The sisters"), Column::Notes]
     );
+}
+
+/// Chapter, title, date, place, people; then name, age, role, goal, notes.
+const TABLES: [(&str, [&str; 5], [&str; 5]); 22] = [
+    (
+        "Szenen",
+        ["Kapitel", "Szene", "Datum", "Ort", "Figuren"],
+        ["Name", "Alter", "Rolle", "Ziel", "Notizen"],
+    ),
+    ("Scènes", ["Chapitre", "Scène", "Date", "Lieu", "Personnages"], ["Nom", "Âge", "Rôle", "But", "Notes"]),
+    (
+        "Escenas",
+        ["Capítulo", "Escena", "Fecha", "Lugar", "Personajes"],
+        ["Nombre", "Edad", "Papel", "Objetivo", "Notas"],
+    ),
+    (
+        "Cenas",
+        ["Capítulo", "Cena", "Data", "Lugar", "Personagens"],
+        ["Nome", "Idade", "Papel", "Objetivo", "Notas"],
+    ),
+    (
+        "Scene",
+        ["Capitolo", "Scena", "Data", "Luogo", "Personaggi"],
+        ["Nome", "Età", "Ruolo", "Obiettivo", "Note"],
+    ),
+    ("Scene", ["Capitol", "Scenă", "Dată", "Loc", "Personaje"], ["Nume", "Vârstă", "Rol", "Scop", "Note"]),
+    (
+        "Scènes",
+        ["Hoofdstuk", "Scène", "Datum", "Plaats", "Personages"],
+        ["Naam", "Leeftijd", "Rol", "Doel", "Notities"],
+    ),
+    (
+        "Scener",
+        ["Kapitel", "Scen", "Datum", "Plats", "Karaktärer"],
+        ["Namn", "Ålder", "Roll", "Mål", "Anteckningar"],
+    ),
+    (
+        "Scener",
+        ["Kapittel", "Scene", "Dato", "Sted", "Karakterer"],
+        ["Navn", "Alder", "Rolle", "Mål", "Notater"],
+    ),
+    (
+        "Kohtaukset",
+        ["Luku", "Kohtaus", "Päivämäärä", "Paikka", "Hahmot"],
+        ["Nimi", "Ikä", "Rooli", "Tavoite", "Muistiinpanot"],
+    ),
+    (
+        "Sceny",
+        ["Rozdział", "Scena", "Data", "Miejsce", "Postacie"],
+        ["Imię", "Wiek", "Rola", "Cel", "Notatki"],
+    ),
+    (
+        "Scény",
+        ["Kapitola", "Scéna", "Datum", "Místo", "Postavy"],
+        ["Jméno", "Věk", "Role", "Cíl", "Poznámky"],
+    ),
+    (
+        "Adegan",
+        ["Bab", "Adegan", "Tanggal", "Tempat", "Tokoh"],
+        ["Nama", "Umur", "Peran", "Tujuan", "Catatan"],
+    ),
+    (
+        "Cảnh",
+        ["Chương", "Cảnh", "Ngày", "Địa điểm", "Nhân vật"],
+        ["Tên", "Tuổi", "Vai trò", "Mục tiêu", "Ghi chú"],
+    ),
+    (
+        "Σκηνές",
+        ["Κεφάλαιο", "Σκηνή", "Ημερομηνία", "Τόπος", "Χαρακτήρες"],
+        ["Όνομα", "Ηλικία", "Ρόλος", "Στόχος", "Σημειώσεις"],
+    ),
+    (
+        "Сцены",
+        ["Глава", "Сцена", "Дата", "Место", "Персонажи"],
+        ["Имя", "Возраст", "Роль", "Цель", "Заметки"],
+    ),
+    ("Сцени", ["Розділ", "Сцена", "Дата", "Місце", "Персонажі"], ["Ім’я", "Вік", "Роль", "Мета", "Нотатки"]),
+    (
+        "المشاهد",
+        ["الفصل", "المشهد", "التاريخ", "المكان", "الشخصيات"],
+        ["الاسم", "العمر", "الدور", "الهدف", "ملاحظات"],
+    ),
+    ("दृश्य", ["अध्याय", "दृश्य", "तारीख", "स्थान", "पात्र"], ["नाम", "उम्र", "भूमिका", "लक्ष्य", "टिप्पणियाँ"]),
+    ("장면", ["장", "장면", "날짜", "장소", "등장인물"], ["이름", "나이", "역할", "목표", "메모"]),
+    ("シーン", ["章", "シーン", "日付", "場所", "登場人物"], ["名前", "年齢", "役割", "目標", "メモ"]),
+    ("场景", ["章节", "场景", "日期", "地点", "人物"], ["姓名", "年龄", "角色", "目标", "备注"]),
+];
+
+#[test]
+fn tables_in_every_language() {
+    use Column::*;
+    for (name, plot, people) in TABLES {
+        let (mut sheet, _) = table(&[&plot, &["1", "x", "1943", "y", "Ela"]]);
+        for name in [name, "Tabelle1"] {
+            sheet.name = name.into();
+            let guess = guess_mapping(&sheet);
+            assert_eq!(guess.target, Target::Scenes, "{plot:?}");
+            assert_eq!(guess.columns, [Chapter, Name, When, Place, Characters], "{plot:?}");
+        }
+        let (sheet, _) = table(&[&people, &["Ela", "42", "x", "y", "z"]]);
+        assert_eq!(sheet.header, people);
+        let guess = guess_mapping(&sheet);
+        assert_eq!(guess.target, Target::Sheets(SheetKind::Character), "{people:?}");
+        let field = |i: usize| Field(people[i].into());
+        assert_eq!(guess.columns, [Name, field(1), field(2), field(3), Notes], "{people:?}");
+    }
+}
+
+#[test]
+fn a_person_with_the_name_of_a_column_stays_a_person() {
+    // "Dan" and "Tag" are days in other languages, "Ora" an hour.
+    for first in [["Dan", "painter"], ["Ora", "sailor"], ["Mesto", "ressam"]] {
+        let (sheet, _) = table(&[&first, &["Can", "doktor"]]);
+        assert_eq!(sheet.rows.len(), 2, "{first:?}");
+    }
+    let (sheet, _) = table(&[&["Ad", "Yaş", "Ten", "Notlar"], &["Can", "1,5", "a", "b"]]);
+    assert_eq!(guess_mapping(&sheet).columns[2], Column::Field("Ten".into()));
+}
+
+#[test]
+fn numbers_have_the_comma_of_their_language() {
+    let cell = |head: &[&str]| {
+        let row = "<row r='2'><c r='A2'><v>1.5</v></c></row>";
+        read_xlsx(&xlsx(&[], &(rows(&[head]) + row), "")).unwrap().sheets[0].rows[0][0].clone()
+    };
+    assert_eq!(cell(&["Größe", "Name", "Alter"]), "1,5");
+    assert_eq!(cell(&["Height", "Name", "Age"]), "1.5");
+    assert_eq!(cell(&["身長", "名前"]), "1.5");
 }
