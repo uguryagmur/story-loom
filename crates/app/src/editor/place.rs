@@ -1,7 +1,8 @@
 //! Where the change was that is undone. Undo belongs to the app and the cursor to one of
 //! several editors, so they leave each other word in the memory of the window.
 
-use super::{Cursor, Editor, Reveal};
+use super::{Action, Cursor, Editor, Reveal, inner::around};
+use crate::cx::Cx;
 use eframe::egui::{Context, Id};
 use loom_core::{Place, Pos, Text, TextRef};
 
@@ -34,12 +35,31 @@ fn wanted_id() -> Id {
 pub fn last_place(ctx: &Context) -> Place {
     ctx.data(|d| d.get_temp::<Last>(last_id())).map(|l| l.place)
 }
+/// The place that somebody asked for and that is not shown yet.
+pub fn wanted(ctx: &Context) -> Place {
+    ctx.data(|d| d.get_temp::<Wanted>(wanted_id())).map(|w| w.place)
+}
 /// Puts the cursor there in the editor that shows this text, now or in the next frame.
 pub fn go_back_to(ctx: &Context, place: (TextRef, Pos)) {
     let since = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| d.insert_temp(wanted_id(), Wanted { place, since }));
     ctx.request_repaint();
 }
+#[derive(Clone, Copy)]
+struct Asked {
+    action: Action,
+    since: u64,
+}
+fn asked_id() -> Id {
+    Id::unique("editor-asked")
+}
+/// Lets the editor she used last do something, for those who do not have it at hand.
+pub fn ask(ctx: &Context, action: Action) {
+    let since = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(asked_id(), Asked { action, since }));
+    ctx.request_repaint();
+}
+
 /// Another book: nothing of the last one is worth going back to.
 pub fn forget(ctx: &Context) {
     ctx.data_mut(|d| {
@@ -76,7 +96,21 @@ pub fn end_of_change(old: &Text, new: &Text) -> Option<Pos> {
 impl Editor {
     pub(super) fn note_place(&self, ctx: &Context, editor: Id) {
         if let Some(place) = self.place() {
-            ctx.data_mut(|d| d.insert_temp(last_id(), Last { editor, place }));
+            ctx.data_mut(|d| d.insert_temp(last_id(), Last { editor: self.owner.unwrap_or(editor), place }));
+        }
+    }
+    pub(super) fn answer(&mut self, ctx: &Context, cx: &mut Cx, editor: Id) {
+        let Some(asked) = ctx.data(|d| d.get_temp::<Asked>(asked_id())) else { return };
+        let last = ctx.data(|d| d.get_temp::<Last>(last_id()));
+        let old = ctx.cumulative_frame_nr().saturating_sub(asked.since) > PATIENCE;
+        let mine = self.cursor.is_some() && last.is_none_or(|l| l.editor == editor);
+        if mine || old {
+            ctx.data_mut(|d| d.remove::<Asked>(asked_id()));
+        }
+        if mine && !old {
+            self.apply(cx, asked.action);
+        } else if !old {
+            ctx.request_repaint();
         }
     }
     pub(super) fn answer_undo(&mut self, ctx: &Context, editor: Id, texts: &[TextRef]) {
@@ -86,7 +120,7 @@ impl Editor {
             return ctx.data_mut(|d| d.remove::<Wanted>(wanted_id()));
         }
         let (text, pos) = wanted.place;
-        if !texts.contains(&text) {
+        if !texts.contains(&around(text).map_or(text, |a| a.0)) {
             return;
         }
         let last = ctx.data(|d| d.get_temp::<Last>(last_id()));
@@ -94,8 +128,7 @@ impl Editor {
         if !mine && age <= FIRST && last.is_some_and(|l| l.place.0 == text) {
             return ctx.request_repaint();
         }
-        self.put(Cursor::at(text, pos), Reveal::Around);
-        self.wants_focus |= mine;
+        self.stand(Cursor::at(text, pos), Reveal::Around, mine);
         ctx.data_mut(|d| d.remove::<Wanted>(wanted_id()));
     }
 }

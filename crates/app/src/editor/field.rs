@@ -130,7 +130,7 @@ impl Lines {
             let look = Look::field(font.size, font.family == serif(), line, width, ctx.pixels_per_point());
             let mut at = 0;
             let para = |s: &str| {
-                let laid = lay(ctx, &look, &Arc::new(Para::of(ParaKind::Body, s)), true, 1, None);
+                let laid = lay(ctx, &look, &Arc::new(Para::of(ParaKind::Body, s)), true, 1, None, None);
                 let first = at;
                 at += s.chars().count() + 1;
                 (first, laid)

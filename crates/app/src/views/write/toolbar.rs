@@ -3,14 +3,14 @@
 use super::{BINDER, INSPECTOR, Scope};
 use crate::{
     cx::Cx,
-    editor::{Action, Editor, State},
+    editor::{Action, Editor, NOTE_KEY, SIGN, State, table_menu},
     i18n::{msg, tr},
     icons, images,
     theme::mix,
     widgets,
 };
 use eframe::egui::{self, *};
-use loom_core::{Align, Highlight, ParaKind, Style};
+use loom_core::{Align, AssetId, Highlight, ParaKind, Screen, Style};
 
 /// Width of a tool with the gap after it.
 const TOOL: f32 = 32.0;
@@ -24,20 +24,24 @@ enum Tool {
     Comment,
     Break,
     Image,
+    Footnote,
+    Table,
 }
 
 /// In the order on screen, with the rank by which they keep their place when it gets narrow.
-const TOOLS: [(Tool, u8); 10] = [
+const TOOLS: [(Tool, u8); 12] = [
     (Tool::Style(Style::BOLD), 0),
     (Tool::Style(Style::ITALIC), 1),
     (Tool::Style(Style::UNDERLINE), 4),
-    (Tool::Style(Style::STRIKE), 8),
-    (Tool::Style(Style::SMALL_CAPS), 9),
+    (Tool::Style(Style::STRIKE), 10),
+    (Tool::Style(Style::SMALL_CAPS), 11),
     (Tool::Align, 6),
     (Tool::Highlight, 3),
     (Tool::Comment, 2),
+    (Tool::Footnote, 7),
     (Tool::Break, 5),
-    (Tool::Image, 7),
+    (Tool::Image, 8),
+    (Tool::Table, 9),
 ];
 
 /// What the toolbar changes besides the text.
@@ -232,11 +236,22 @@ const KINDS: [(ParaKind, &str, &str); 7] = [
     (ParaKind::Numbered, icons::LIST_ORDERED, msg!("Numbered list")),
 ];
 
+/// Apart from the others, so that they are in nobody's way who writes a novel.
+const SCREENS: [(Screen, &str); 6] = [
+    (Screen::Scene, msg!("Scene heading##paragraph style of a screenplay")),
+    (Screen::Action, msg!("Action##paragraph style of a screenplay")),
+    (Screen::Character, msg!("Name##of who speaks, paragraph style of a screenplay")),
+    (Screen::Parenthetical, msg!("Parenthetical##how something is said, paragraph style of a screenplay")),
+    (Screen::Dialogue, msg!("Dialogue##paragraph style of a screenplay")),
+    (Screen::Transition, msg!("Transition##paragraph style of a screenplay")),
+];
+
 fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, shape: Shape, width: f32) {
     let t = cx.theme;
     let all = KINDS.map(|(kind, icon, name)| (kind, icon, tr(name)));
     let now = all.iter().find(|k| k.0 == state.kind);
-    let label = now.map_or(tr("Style##of a paragraph"), |k| k.2);
+    let screen = SCREENS.iter().find(|s| ParaKind::Screen(s.0) == state.kind).map(|s| tr(s.1));
+    let label = now.map(|k| k.2).or(screen).unwrap_or(tr("Style##of a paragraph"));
     let r = if shape == Shape::Icon {
         let hint = tr!("Paragraph style: {style}", style = label);
         widgets::icon_button(ui, &t, now.map_or(icons::PILCROW, |k| k.1), &hint, false)
@@ -246,6 +261,14 @@ fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, shape: Sh
     widgets::menu(&r, 180.0, |ui| {
         for (kind, icon, label) in all {
             if widgets::menu_choice(ui, &t, icon, label, state.kind == kind).clicked() {
+                editor.apply(cx, Action::Kind(kind));
+            }
+        }
+        widgets::menu_line(ui, &t);
+        widgets::section(ui, &t, tr("Screenplay"));
+        for (screen, label) in SCREENS {
+            let kind = ParaKind::Screen(screen);
+            if widgets::menu_choice(ui, &t, "", tr(label), state.kind == kind).clicked() {
                 editor.apply(cx, Action::Kind(kind));
             }
         }
@@ -268,6 +291,8 @@ fn looks(tool: Tool) -> (&'static str, &'static str, Option<KeyboardShortcut>) {
         }
         Tool::Break => (icons::SEPARATOR_HORIZONTAL, tr("Scene break"), None),
         Tool::Image => (icons::IMAGE_PLUS, tr("Image…"), None),
+        Tool::Footnote => (SIGN, tr("Footnote##button that adds one"), Some(NOTE_KEY)),
+        Tool::Table => (icons::TABLE_2, tr("Table##button that adds one"), None),
     }
 }
 
@@ -296,11 +321,17 @@ fn button(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: To
         Tool::Highlight => state.highlight.is_some(),
         _ => false,
     };
-    let enabled = tool != Tool::Comment || state.has_selection;
-    let r = ui.add_enabled_ui(enabled, |ui| widgets::tool(ui, &t, icon, name, shortcut, on)).inner;
+    let on = on || (tool == Tool::Table && editor.in_table(cx).is_some());
+    let r = ui
+        .add_enabled_ui(enabled(cx, editor, state, tool), |ui| {
+            widgets::tool(ui, &t, icon, name, shortcut, on)
+        })
+        .inner;
     match tool {
         Tool::Align => widgets::menu(&r, 160.0, |ui| aligns(ui, cx, editor, state)),
         Tool::Highlight => widgets::menu(&r, 150.0, |ui| highlights(ui, cx, editor, state)),
+        Tool::Table if editor.in_table(cx).is_some() => widgets::menu(&r, 250.0, |ui| table(ui, cx, editor)),
+        Tool::Table => widgets::menu(&r, SQUARE * COLUMNS as f32, |ui| table(ui, cx, editor)),
         _ if r.clicked() => apply(cx, editor, tool),
         _ => {}
     }
@@ -311,13 +342,15 @@ fn items(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: Too
     let t = cx.theme;
     let (icon, name, shortcut) = looks(tool);
     match tool {
-        Tool::Align | Tool::Highlight => {
+        Tool::Align | Tool::Highlight | Tool::Table => {
             widgets::menu_line(ui, &t);
             widgets::section(ui, &t, name);
-            if tool == Tool::Align {
-                aligns(ui, cx, editor, state);
-            } else {
-                highlights(ui, cx, editor, state);
+            match tool {
+                Tool::Align => aligns(ui, cx, editor, state),
+                Tool::Highlight => highlights(ui, cx, editor, state),
+                _ => {
+                    ui.add_enabled_ui(enabled(cx, editor, state, tool), |ui| table(ui, cx, editor));
+                }
             }
             widgets::menu_line(ui, &t);
         }
@@ -327,13 +360,75 @@ fn items(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: Too
             }
         }
         _ => {
-            let enabled = tool != Tool::Comment || state.has_selection;
+            let enabled = enabled(cx, editor, state, tool);
             let r = ui.add_enabled_ui(enabled, |ui| widgets::menu_item(ui, &t, icon, name, shortcut));
             if r.inner.clicked() {
                 apply(cx, editor, tool);
             }
         }
     }
+}
+
+fn enabled(cx: &Cx, editor: &Editor, state: &State, tool: Tool) -> bool {
+    match tool {
+        Tool::Comment => state.has_selection,
+        // A caption has no footnotes.
+        Tool::Footnote => {
+            let caption = matches!(state.kind, ParaKind::Image(_) | ParaKind::Table | ParaKind::SceneBreak);
+            editor.can(Action::Footnote) && !caption
+        }
+        Tool::Table => editor.in_table(cx).is_some() || editor.can(Action::Table(1, 1)),
+        Tool::Break => editor.can(Action::SceneBreak),
+        Tool::Image => editor.can(Action::Image(AssetId(0))),
+        _ => true,
+    }
+}
+
+const COLUMNS: usize = 8;
+const ROWS: usize = 6;
+const SQUARE: f32 = 23.0;
+
+/// Squares to choose the size of a new table, or what can be done with the one she is in.
+fn table(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
+    let t = cx.theme;
+    if let Some((table, cell)) = editor.in_table(cx) {
+        if let Some(change) = table_menu(ui, cx, &table, cell, cx.book.language.rtl()) {
+            editor.apply(cx, Action::InTable(change));
+        }
+        return;
+    }
+    let size = vec2(SQUARE * COLUMNS as f32, SQUARE * ROWS as f32);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let square = |row: usize, column: usize| {
+        let at = rect.min + vec2(column as f32, row as f32) * SQUARE;
+        Rect::from_min_size(at, Vec2::splat(SQUARE))
+    };
+    let mut over = None;
+    for (row, column) in (0..ROWS).flat_map(|r| (0..COLUMNS).map(move |c| (r, c))) {
+        let r = ui.interact(square(row, column), ui.scope_id().with(("square", row, column)), Sense::click());
+        let name = tr!("Table: {columns} × {rows}##columns and rows", columns = column + 1, rows = row + 1);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        if r.hovered() || r.has_focus() {
+            over = Some((row, column));
+        }
+        if r.clicked() {
+            editor.apply(cx, Action::Table(row + 1, column + 1));
+            ui.close();
+        }
+    }
+    for (row, column) in (0..ROWS).flat_map(|r| (0..COLUMNS).map(move |c| (r, c))) {
+        let on = over.is_some_and(|(r, c)| row <= r && column <= c);
+        let (fill, line) = if on { (t.selection, t.accent) } else { (Color32::TRANSPARENT, t.line) };
+        let place = square(row, column).shrink(2.0);
+        ui.painter().rect(place, 3.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    }
+    let label = match over {
+        Some((r, c)) => {
+            tr!("{columns} × {rows}##size of a table, columns and rows", columns = c + 1, rows = r + 1)
+        }
+        None => tr("Columns × rows").into(),
+    };
+    ui.vertical_centered(|ui| ui.label(widgets::text(label, 12.0, 500.0, t.muted)));
 }
 
 fn aligns(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State) {
@@ -374,7 +469,8 @@ fn apply(cx: &mut Cx, editor: &mut Editor, tool: Tool) {
                 }
             }
         }
-        Tool::Align | Tool::Highlight => {}
+        Tool::Footnote => editor.apply(cx, Action::Footnote),
+        Tool::Align | Tool::Highlight | Tool::Table => {}
     }
 }
 

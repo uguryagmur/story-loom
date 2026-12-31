@@ -39,7 +39,17 @@ pub type Part = (TextRef, Range<Pos>);
 /// Several pieces as one text.
 pub fn join(book: &Book, parts: &[Part]) -> Text {
     let pieces = parts.iter().filter(|(_, r)| !r.is_empty());
-    let texts = pieces.filter_map(|(at, r)| Some(book.text(*at)?.slice(r.clone())));
+    let texts = pieces.filter_map(|(at, r)| {
+        let text = book.text(*at)?;
+        // Like deleting: a selection that ends in front of a picture or table does not take it.
+        let front = r.end.byte == 0 && r.end.para > r.start.para && text.para(r.end.para).is_block();
+        let end = if front && *r != (text.start()..text.end()) {
+            Pos::new(r.end.para - 1, text.para(r.end.para - 1).text.len())
+        } else {
+            r.end
+        };
+        Some(text.slice(r.start..end))
+    });
     let paras: Vec<Arc<_>> = texts.flat_map(|t| t.paras().to_vec()).collect();
     if paras.is_empty() { Text::default() } else { paras.into() }
 }

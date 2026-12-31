@@ -315,6 +315,14 @@ fn mixed(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize) -> Sha
     // More than any glyph is moved from its place, in whole pixels.
     let apart = look.px(look.size(para.kind) * 5.0);
     let (job, sections) = job(look, para, &chars, &starts, &levels, apart, note);
+    // Small capitals and the names of a screenplay are shaped as other letters than those written.
+    let mut shown = chars.clone();
+    for (s, section) in sections.iter().zip(&job.sections) {
+        if !matches!(s.way, Way::Arabic | Way::Note) {
+            let letters = job.text[section.byte_range.as_usize()].chars();
+            shown[s.from..s.from + s.len].iter_mut().zip(letters).for_each(|(to, c)| *to = c);
+        }
+    }
     let galley = (!chars.is_empty()).then(|| ctx.fonts_mut(|f| f.layout_job(job)));
     let mut row = galley.as_ref().map(|g| (*g.rows[0].row).clone());
     let clusters = row.as_mut().map_or(vec![], |r| clusters(r, apart));
@@ -336,13 +344,13 @@ fn mixed(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize) -> Sha
         for (k, c) in in_text.iter().enumerate() {
             // egui may cut a syllable into several clusters: the later ones begin inside of it.
             let next = (seen + 1..to).find(|i| starts[*i]).unwrap_or(to);
-            let inside = (seen + 1..next).find(|i| chars[*i] == c.chr);
-            let follows = |chr: Option<char>| next < to && chr == Some(chars[next]);
+            let inside = (seen + 1..next).find(|i| shown[*i] == c.chr);
+            let follows = |chr: Option<char>| next < to && chr == Some(shown[next]);
             let more = follows(in_text.get(k + 1).map(|c| c.chr));
             match inside {
                 _ if k == 0 || *way == Way::Note => {}
                 Some(inside) if more || !follows(Some(c.chr)) => seen = inside,
-                _ => seen = (next..to).find(|i| starts[*i] && chars[*i] == c.chr).unwrap_or(seen),
+                _ => seen = (next..to).find(|i| starts[*i] && shown[*i] == c.chr).unwrap_or(seen),
             }
             match starts[seen] && seen > at {
                 true => at = seen,

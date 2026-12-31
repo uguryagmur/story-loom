@@ -15,6 +15,8 @@ use storyloom::{
     theme::Theme,
 };
 
+#[path = "editor/inside.rs"]
+mod inside;
 #[path = "editor/scripts.rs"]
 mod scripts;
 

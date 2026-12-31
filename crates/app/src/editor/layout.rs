@@ -7,6 +7,7 @@
 use super::{
     Layout,
     breaks::{can_break, can_stretch, is_space},
+    grid::Grid,
     line::{Cell, Laid, Line},
     shape::{Shaped, shape},
 };
@@ -20,14 +21,18 @@ use eframe::egui::{
     epaint::text::{LayoutJob, PlacedRow, Row, TextFormat, VariationCoords},
     pos2, vec2,
 };
-use loom_core::{Align, Language, NOTE, Para, ParaKind, Script, Style, lang};
-use std::{ops::Range, sync::Arc};
+use loom_core::{Align, Language, NOTE, Para, ParaKind, Screen, Script, Style, lang};
+use std::{borrow::Cow, ops::Range, sync::Arc};
 
 /// Everything that decides how text is set. A change means setting it again.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Look {
     pub theme: Theme,
     pub notes: bool,
+    /// A footnote or a cell: written on the paper of the page, too, but without a page of its own.
+    pub inner: bool,
+    /// The heading row of a table.
+    strong: bool,
     serif: bool,
     size: f32,
     line: f32,
@@ -44,13 +49,19 @@ const LEAN: f32 = 0.2;
 
 impl Look {
     pub fn new(layout: Layout, p: &EditorPrefs, theme: Theme, lang: Language, width: f32, ppp: f32) -> Self {
-        let notes = layout == Layout::Notes;
-        let (size, height) =
-            if notes { (14.0, 1.5) } else { (p.size.clamp(8.0, 60.0), p.line_height.clamp(1.0, 3.0)) };
+        let notes = layout != Layout::Page;
+        let inner = layout == Layout::Footnote;
+        let (size, height) = match layout {
+            Layout::Page => (p.size.clamp(8.0, 60.0), p.line_height.clamp(1.0, 3.0)),
+            Layout::Notes => (14.0, 1.5),
+            Layout::Footnote => (p.size.clamp(8.0, 60.0) * 0.88, 1.5),
+        };
         let mut look = Self {
             theme,
             notes,
-            serif: p.serif && !notes,
+            inner,
+            strong: false,
+            serif: p.serif && (!notes || inner),
             size,
             line: 0.0,
             width: 0.0,
@@ -68,10 +79,34 @@ impl Look {
         let theme = Theme { text: Color32::PLACEHOLDER, ..Theme::of(ThemeKind::Light) };
         let lang = i18n::language();
         let (indent, justify) = (false, false);
-        let mut look =
-            Self { theme, notes: true, serif, size, line: 0.0, width: 0.0, indent, justify, lang, ppp };
+        let (inner, strong) = (false, false);
+        let mut look = Self {
+            theme,
+            notes: true,
+            inner,
+            strong,
+            serif,
+            size,
+            line: 0.0,
+            width: 0.0,
+            indent,
+            justify,
+            lang,
+            ppp,
+        };
         (look.line, look.width) = (look.px(line), look.px(width));
         look
+    }
+    /// The cells of a table on this page, so many times as large as the text around it.
+    pub fn cell(&self, factor: f32, width: f32, strong: bool) -> Self {
+        let size = self.size * factor;
+        let line = self.px((size * 1.4).min(self.line));
+        let (indent, justify) = (false, false);
+        Self { notes: true, inner: true, strong, size, line, width: self.px(width), indent, justify, ..*self }
+    }
+    /// The size of the text on the page.
+    pub fn text_size(&self) -> f32 {
+        self.size
     }
     /// The nearest whole pixel.
     pub fn px(&self, v: f32) -> f32 {
@@ -84,7 +119,7 @@ impl Look {
             ParaKind::Heading(1) => 1.6,
             ParaKind::Heading(2) => 1.3,
             ParaKind::Heading(_) => 1.08,
-            ParaKind::Image(_) => 0.82,
+            ParaKind::Image(_) | ParaKind::Table => 0.82,
             _ => 1.0,
         };
         self.size * factor
@@ -93,15 +128,21 @@ impl Look {
     pub fn line(&self, kind: ParaKind) -> f32 {
         match kind {
             ParaKind::Heading(_) => self.px(self.size(kind) * 1.35),
-            ParaKind::Image(_) => self.px(self.line * 0.86),
+            ParaKind::Image(_) | ParaKind::Table => self.px(self.line * 0.86),
             _ => self.line,
         }
     }
     /// Free space left and right of the lines.
-    fn insets(&self, kind: ParaKind, rtl: bool) -> (f32, f32) {
+    pub fn insets(&self, kind: ParaKind, rtl: bool) -> (f32, f32) {
         let (start, end) = match kind {
             ParaKind::Quote => (self.px(self.size * 1.9), self.px(self.size * 1.9)),
             ParaKind::Bullet | ParaKind::Numbered => (self.px(self.size * 1.8), 0.0),
+            // The same parts of the page as in the PDF.
+            ParaKind::Screen(Screen::Character) => (self.px(self.width * 0.37), 0.0),
+            ParaKind::Screen(Screen::Parenthetical) => {
+                (self.px(self.width * 0.27), self.px(self.width * 0.28))
+            }
+            ParaKind::Screen(Screen::Dialogue) => (self.px(self.width * 0.18), self.px(self.width * 0.22)),
             _ => (0.0, 0.0),
         };
         if rtl { (end, start) } else { (start, end) }
@@ -126,9 +167,13 @@ impl Look {
     /// Font and colour for one stretch of text.
     pub fn format(&self, kind: ParaKind, style: Style) -> TextFormat {
         let t = &self.theme;
-        let caption = matches!(kind, ParaKind::Image(_));
-        let (plain, bold) =
-            if matches!(kind, ParaKind::Heading(_)) { (620.0, 800.0) } else { (400.0, 700.0) };
+        let caption = matches!(kind, ParaKind::Image(_) | ParaKind::Table);
+        let (plain, bold) = match kind {
+            ParaKind::Heading(_) => (620.0, 800.0),
+            ParaKind::Screen(Screen::Scene) => (640.0, 800.0),
+            _ if self.strong => (620.0, 800.0),
+            _ => (400.0, 700.0),
+        };
         let italic = style.has(Style::ITALIC) != caption;
         let family = match (self.serif, italic) {
             (true, true) => serif_italic(),
@@ -139,7 +184,7 @@ impl Look {
             font_id: FontId::new(self.size(kind), family),
             color: match () {
                 () if caption => t.muted,
-                () if self.notes => t.text,
+                () if self.notes && !self.inner => t.text,
                 () => t.ink,
             },
             italics: italic && !self.serif,
@@ -150,6 +195,7 @@ impl Look {
 
     /// Adds text to what is to be shaped; every character stays one character.
     pub fn append(&self, job: &mut LayoutJob, kind: ParaKind, text: &str, style: Style) {
+        let text = &*self.as_shown(kind, text);
         if !text.chars().any(fonts::is_wide) {
             return self.append_narrow(job, kind, text, style);
         }
@@ -167,6 +213,14 @@ impl Look {
             narrow = run.end;
         }
         self.append_narrow(job, kind, &text[narrow..], style);
+    }
+    /// Headings and names of a screenplay stand in capitals, but the text stays as it was written.
+    fn as_shown<'a>(&self, kind: ParaKind, text: &'a str) -> Cow<'a, str> {
+        use Screen::{Character, Scene, Transition};
+        if !matches!(kind, ParaKind::Screen(Scene | Character | Transition)) {
+            return text.into();
+        }
+        text.chars().map(|c| if c.is_lowercase() { capital(self.lang, c) } else { c }).collect()
     }
     /// The parts of a text in Chinese, Japanese and Korean characters.
     fn wide_runs(&self, text: &str) -> Vec<Range<usize>> {
@@ -242,8 +296,12 @@ impl Look {
         };
         let per_line = ((self.width - l - r) / (self.size(para.kind) * letter)).max(1.0);
         let lines = (para.text.chars().count() as f32 / per_line).ceil().max(1.0);
-        let image = if matches!(para.kind, ParaKind::Image(_)) { self.width * 0.6 } else { 0.0 };
-        lines * self.line(para.kind) + image
+        let above = match &para.table {
+            Some(t) => t.rows.len() as f32 * self.line * 1.4,
+            None if matches!(para.kind, ParaKind::Image(_)) => self.width * 0.6,
+            None => 0.0,
+        };
+        lines * self.line(para.kind) + above
     }
 }
 
@@ -268,7 +326,7 @@ struct Strip {
 }
 
 /// Sets a paragraph. `first` is the first one after a heading or break, which has no indent;
-/// `note` is the number of its first footnote.
+/// `note` is the number of its first footnote. A picture or table stands above its caption.
 pub fn lay(
     ctx: &Context,
     look: &Look,
@@ -276,9 +334,11 @@ pub fn lay(
     first: bool,
     note: usize,
     image: Option<Vec2>,
+    grid: Option<Arc<Grid>>,
 ) -> Laid {
     let kind = para.kind;
     let line_height = look.line(kind);
+    let image = grid.as_ref().map(|g| g.size()).or(image);
     let image = image.map(|size| {
         let size = vec2(look.px(size.x), look.px(size.y));
         Rect::from_min_size(pos2(look.px((look.width - size.x) * 0.5), 0.0), size)
@@ -293,6 +353,7 @@ pub fn lay(
             galley: None,
             lines: vec![Line { y: 0.0, stops, cells: vec![] }],
             image,
+            grid,
             rtl,
             width: look.width,
             line_height,
@@ -306,6 +367,8 @@ pub fn lay(
     let (left, right) = look.insets(kind, rtl);
     let align = match (para.align, kind) {
         (Align::Auto, ParaKind::Image(_) | ParaKind::Table) => Align::Center,
+        (Align::Auto, ParaKind::Screen(Screen::Transition)) if !rtl => Align::Right,
+        (Align::Auto, ParaKind::Screen(Screen::Transition)) => Align::Left,
         (Align::Auto, _) if rtl => Align::Right,
         (Align::Auto, _) => Align::Left,
         (align, _) => align,
@@ -387,7 +450,7 @@ pub fn lay(
         galley.rows = vec![PlacedRow { pos: pos2(0.0, 0.0), row: Arc::new(row), ends_with_newline: false }];
         Arc::new(galley)
     });
-    Laid { para: para.clone(), galley, lines, image, rtl, width: look.width, line_height, height }
+    Laid { para: para.clone(), galley, lines, image, grid, rtl, width: look.width, line_height, height }
 }
 
 /// Brings the letters from the endless line to their places.

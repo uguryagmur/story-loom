@@ -8,10 +8,11 @@ use crate::{
 };
 use eframe::egui::{Color32, Event, FontId, Galley, PointerButton, Vec2, epaint::Shape};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Language, NodeKind, Para};
+use loom_core::{Language, NodeKind, Para, Text};
 use std::sync::Arc;
 
 mod fields;
+mod inside;
 mod scripts;
 
 struct Desk {
@@ -195,7 +196,7 @@ fn lines_are_broken_well() {
             "Fenerin en alt basamağına oturdu—ve güldü, çünkü babasının ona bırakacağı şey buydu. ".repeat(4);
         let para = Arc::new(Para::plain(words.trim_end()));
         for width in [120.0, 200.0, 333.0, 660.0] {
-            let laid = layout::lay(ui.ctx(), &look(width), &para, false, 1, None);
+            let laid = layout::lay(ui.ctx(), &look(width), &para, false, 1, None, None);
             let mut next = 0;
             for (i, l) in laid.lines.iter().enumerate() {
                 assert_eq!(l.start(), next, "every byte is in exactly one line");
@@ -216,13 +217,13 @@ fn lines_are_broken_well() {
         }
         // The cursor never stands inside a character.
         let para = Arc::new(Para::plain("e\u{301}👩‍🚀x"));
-        let laid = layout::lay(ui.ctx(), &look(300.0), &para, true, 1, None);
+        let laid = layout::lay(ui.ctx(), &look(300.0), &para, true, 1, None, None);
         let bytes: Vec<usize> = laid.lines[0].stops.iter().map(|s| s.0).collect();
         assert_eq!(bytes, [0, 3, 14, 15]);
         // Small capitals keep the length of the text, also where a capital is longer.
         let mut para = Para::default();
         para.push("ışığı ŉ ß", Format { style: Style::SMALL_CAPS, ..Format::default() });
-        let laid = layout::lay(ui.ctx(), &look(300.0), &Arc::new(para.clone()), true, 1, None);
+        let laid = layout::lay(ui.ctx(), &look(300.0), &Arc::new(para.clone()), true, 1, None, None);
         assert_eq!(laid.lines[0].stops.len(), para.text.chars().count() + 1);
     });
     h.run_steps(3);

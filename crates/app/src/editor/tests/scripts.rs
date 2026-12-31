@@ -215,7 +215,7 @@ fn set(language: Language, prefs: EditorPrefs, f: impl Fn(&dyn Fn(&Para) -> Laid
             return ui.ctx().request_repaint();
         }
         let look = Look::new(Layout::Page, &prefs, Theme::of(ThemeKind::Light), language, 400.0, 1.0);
-        f(&|para| layout::lay(ui.ctx(), &look, &Arc::new(para.clone()), true, 1, None), ui);
+        f(&|para| layout::lay(ui.ctx(), &look, &Arc::new(para.clone()), true, 1, None, None), ui);
     };
     Harness::builder().allow_missing_glyphs().build_ui_state(ui, 0).run_steps(3);
 }

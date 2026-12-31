@@ -20,6 +20,10 @@ chacha20poly1305 = { version = "0.11", default-features = false, features = ["al
 getrandom = "0.4"
 zeroize = "1.9"
 similar = { version = "3", default-features = false, features = ["text"] }
+icu_collator = { version = "2.4", default-features = false, features = ["serde"] }
+icu_locale_core = { version = "2.4", default-features = false }
+icu_provider = { version = "2.4", default-features = false, features = ["sync"] }
+icu_provider_blob = { version = "2.4", default-features = false }
 
 [dev-dependencies]
 proptest.workspace = true

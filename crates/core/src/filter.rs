@@ -1,32 +1,37 @@
-use crate::{Book, Filter, NodeId, find::contains, moment::takes_part};
+use crate::{
+    Book, Filter, NodeId,
+    find::{Query, Search},
+    moment::takes_part,
+};
 
 impl Filter {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
     /// Whether a scene passes: every part of the filter that is set must match, and within
-    /// one part any of its values is enough. `text` looks in title, synopsis and text.
+    /// one part any of its values is enough. `text` looks in title, synopsis and text with its
+    /// footnotes and tables.
     pub fn matches(&self, book: &Book, scene: NodeId) -> bool {
         let Some(n) = book.get(scene) else { return false };
         let words = self.text.trim();
-        let has = |s: &str| contains(s, words, book.language);
         (self.labels.is_empty() || !self.labels.is_disjoint(&n.labels))
             && (self.keywords.is_empty() || !self.keywords.is_disjoint(&n.keywords))
             && (self.statuses.is_empty() || self.statuses.contains(&n.status))
             && (self.characters.is_empty() || self.characters.iter().any(|c| takes_part(n, *c)))
             && (self.places.is_empty() || n.place.is_some_and(|p| self.places.contains(&p)))
             && (self.plotlines.is_empty() || !self.plotlines.is_disjoint(&n.plotlines))
-            && (words.is_empty()
-                || has(&n.title)
-                || has(&n.synopsis)
-                || n.text.paras().iter().any(|p| has(&p.text)))
+            && (words.is_empty() || {
+                let wanted = Search::new(&Query { text: words.into(), ..Query::default() }, book.language);
+                wanted.is_in(&n.title) || wanted.is_in(&n.synopsis) || wanted.is_in_text(&n.text)
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LabelId, Language, SheetId, Status};
+    use crate::{Format, LabelId, Language, Para, SheetId, Status, Table};
+    use std::sync::Arc;
 
     #[test]
     fn all_parts_must_match_with_any_of_their_values() {
@@ -63,6 +68,19 @@ mod tests {
             assert!(!wrong.matches(&b, id), "{wrong:?}");
         }
         assert!(!Filter::default().matches(&b, NodeId(999)));
+    }
+
+    #[test]
+    fn text_looks_in_footnotes_and_tables() {
+        let mut b = Book::new("", "", Language::German);
+        let id = b.scenes()[0];
+        let mut p = Para::plain("Text");
+        p.push_note(Arc::new("Eine Fußnote".into()), Format::default());
+        let mut table = Table::new(1, 2);
+        table.rows[0][1] = "Zelle".into();
+        b.node_mut(id).text = vec![p, Para::table(table, "")].into();
+        let matches = |s: &str| Filter { text: s.into(), ..Filter::default() }.matches(&b, id);
+        assert!(matches("fussnote") && matches("ZELLE") && !matches("Zeile"));
     }
 
     #[test]

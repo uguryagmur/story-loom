@@ -6,6 +6,17 @@ use loom_core::{Book, Comment, CommentId, Format, ParaKind, Style};
 
 impl Editor {
     pub fn apply(&mut self, cx: &mut Cx, action: Action) {
+        if let Action::InTable(change) = action {
+            return self.change_here(cx, change);
+        }
+        if !self.can(action) {
+            return;
+        }
+        if let Some(child) = &mut self.inner {
+            child.editor.apply(cx, action);
+            self.open_comment = child.editor.open_comment;
+            return;
+        }
         self.wants_focus = true;
         let Some(c) = self.cursor else { return };
         let mut parts = self.parts(cx.book);
@@ -40,6 +51,7 @@ impl Editor {
                     t.format(range, |f| f.style = f.style.with(style, on));
                 });
             }
+            Action::Kind(ParaKind::Screen(kind)) => self.set_screen_kind(cx, kind),
             Action::Kind(kind) => {
                 let label = match kind {
                     ParaKind::Heading(_) => "heading",
@@ -47,7 +59,7 @@ impl Editor {
                     ParaKind::Bullet | ParaKind::Numbered => "list",
                     _ => "body text",
                 };
-                if !matches!(kind, ParaKind::SceneBreak | ParaKind::Image(_)) {
+                if !matches!(kind, ParaKind::SceneBreak | ParaKind::Image(_) | ParaKind::Table) {
                     self.each(cx, label, &parts, |t, r| {
                         edit::set_kind(t, r.start.para..r.end.para + 1, kind);
                     });
@@ -85,6 +97,9 @@ impl Editor {
             Action::Image(id) => {
                 self.edit(cx, "image", false, |t, r| edit::insert_block(t, r, ParaKind::Image(id)));
             }
+            Action::Footnote => self.add_note(cx),
+            Action::Table(rows, columns) => self.add_table(cx, rows, columns),
+            Action::InTable(_) => {}
             Action::ClearFormat if empty => self.pending = Some(Format::default()),
             Action::ClearFormat => self.each(cx, "clear formatting", &parts, |t, range| {
                 t.format(range, |f| (f.style, f.highlight) = (Style::default(), None));
@@ -106,6 +121,9 @@ impl Editor {
     }
 
     pub fn state(&self, cx: &Cx) -> State {
+        if let Some(child) = self.child() {
+            return child.state(cx);
+        }
         let parts = self.parts(cx.book);
         let Some((first, range)) = parts.first() else { return State::default() };
         let Some(text) = cx.book.text(*first) else { return State::default() };
