@@ -1,5 +1,7 @@
 //! A whole project, one book or a series, and the rules that keep it consistent.
 
+mod trash;
+
 use crate::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, collections::BTreeSet, sync::Arc};
@@ -25,6 +27,10 @@ pub struct Book {
     volumes: BTreeMap<NodeId, Arc<Volume>>,
     /// Deleted branches, kept until the author empties the trash.
     trash: Vec<NodeId>,
+    /// Where each of them was; empty for those from older versions of the program.
+    origins: BTreeMap<NodeId, trash::Origin>,
+    /// Where scenes were that are deleted for good but still in a kept version.
+    homes: BTreeMap<NodeId, NodeId>,
     /// Scenes in the order in which they happen. Reading order is the tree itself.
     story: Vec<NodeId>,
 
@@ -61,6 +67,8 @@ impl Default for Book {
             shelf: vec![first],
             volumes: [(first, Arc::default())].into(),
             trash: vec![],
+            origins: BTreeMap::new(),
+            homes: BTreeMap::new(),
             story: vec![],
             sheets: BTreeMap::new(),
             plotlines: BTreeMap::new(),
@@ -184,7 +192,7 @@ impl Book {
         let id: NodeId = self.new_id();
         self.nodes.insert(id, Arc::new(Node { kind: NodeKind::Volume, ..Node::default() }));
         self.volumes.insert(id, Arc::new(Volume { info, ..Volume::default() }));
-        self.shelf.insert(index, id);
+        self.put(id, None, index.checked_sub(1).map(|i| self.shelf[i]));
         id
     }
     /// Moves a volume to `index`, counted before the move, or brings it back from the trash.
@@ -194,12 +202,13 @@ impl Book {
         }
         let old = self.shelf.iter().position(|v| *v == id);
         let index = if old.is_some_and(|o| o < index) { index - 1 } else { index };
+        if old.is_none() {
+            self.wake(id);
+        }
         self.detach(id);
-        self.shelf.insert(index.min(self.shelf.len()), id);
+        let index = index.min(self.shelf.len());
+        self.put(id, None, index.checked_sub(1).map(|i| self.shelf[i]));
         self.enter_story(id);
-    }
-    pub fn trash(&self) -> &[NodeId] {
-        &self.trash
     }
     pub fn children(&self, parent: NodeId) -> &[NodeId] {
         &self.node(parent).children
@@ -271,15 +280,9 @@ impl Book {
     }
 
     fn attach(&mut self, id: NodeId, parent: NodeId, index: usize) {
-        let list = &mut self.node_mut(parent).children;
-        list.insert(index.min(list.len()), id);
-    }
-    fn detach(&mut self, id: NodeId) {
-        self.shelf.retain(|n| *n != id);
-        self.trash.retain(|n| *n != id);
-        if let Some(p) = self.parent(id) {
-            self.node_mut(p).children.retain(|n| *n != id);
-        }
+        let list = self.children(parent);
+        let after = index.min(list.len()).checked_sub(1).map(|i| list[i]);
+        self.put(id, Some(parent), after);
     }
 
     /// Puts the scenes of a branch into the story order next to their reading neighbours.
@@ -291,7 +294,7 @@ impl Book {
             }
             let here = order.iter().position(|s| *s == scene).unwrap_or(0);
             let before = order[..here].iter().rev().find_map(|s| self.story.iter().position(|t| t == s));
-            self.story.insert(before.map_or(0, |i| i + 1), scene);
+            self.put_in_story(scene, before.map_or(0, |i| i + 1));
         }
     }
 
@@ -312,44 +315,13 @@ impl Book {
         }
         let old = self.children(parent).iter().position(|n| *n == id);
         let index = if old.is_some_and(|o| o < index) { index - 1 } else { index };
+        if !self.is_live(id) {
+            self.wake(id);
+        }
         self.detach(id);
         self.attach(id, parent, index);
         self.enter_story(id);
         Ok(())
-    }
-
-    /// Moves a branch to the trash. Its scenes leave the story order; links, pins and
-    /// spans stay, so that restoring brings everything back. The only volume stays.
-    pub fn trash_node(&mut self, id: NodeId) {
-        let last = self.shelf == [id];
-        if self.nodes.contains_key(&id) && !self.trash.contains(&id) && !last {
-            let gone = self.scenes_in(id);
-            self.detach(id);
-            self.trash.push(id);
-            self.story.retain(|s| !gone.contains(s));
-        }
-    }
-
-    /// Deletes trashed branches for good, with everything that points to them.
-    pub fn empty_trash(&mut self) {
-        let mut gone = BTreeSet::new();
-        for id in std::mem::take(&mut self.trash) {
-            self.collect(id, &mut gone);
-        }
-        self.nodes.retain(|id, _| !gone.contains(id));
-        self.volumes.retain(|id, _| !gone.contains(id));
-        self.links.retain(|l| !gone.contains(&l.from) && !gone.contains(&l.to));
-        for m in &mut self.maps {
-            m.pins.retain(|p| !matches!(p.target, PinTarget::Scene(s) if gone.contains(&s)));
-        }
-        let fix = |s: &mut Span| {
-            s.from = s.from.filter(|n| !gone.contains(n));
-            s.until = s.until.filter(|n| !gone.contains(n));
-        };
-        self.notes.values_mut().for_each(|n| fix(&mut n.span));
-        let chart = Arc::make_mut(&mut self.chart);
-        chart.nodes.iter_mut().for_each(|n| fix(&mut n.span));
-        chart.relations.iter_mut().for_each(|r| fix(&mut r.span));
     }
 
     fn collect(&self, id: NodeId, out: &mut BTreeSet<NodeId>) {
@@ -409,9 +381,11 @@ impl Book {
     /// Moves a scene within the story order, `index` counted before the move.
     pub fn move_in_story(&mut self, id: NodeId, index: usize) {
         if let Some(old) = self.story.iter().position(|s| *s == id) {
-            self.story.remove(old);
             let index = if old < index { index - 1 } else { index };
-            self.story.insert(index.min(self.story.len()), id);
+            if index != old {
+                self.take_from_story(old);
+                self.put_in_story(id, index.min(self.story.len()));
+            }
         }
     }
 
@@ -522,6 +496,7 @@ impl Book {
         story.sort();
         scenes.sort();
         assert_eq!(story, scenes, "story order and manuscript hold different scenes");
+        assert!(self.origins.keys().all(|id| self.trash.contains(id)), "a place of what is not in the trash");
     }
 }
 
@@ -636,7 +611,7 @@ mod tests {
         b.trash_node(scenes[0]);
         assert_eq!(b.notes[&id].span, span);
         b.empty_trash();
-        assert_eq!(b.notes[&id].span, Span { from: None, until: Some(scenes[5]) });
+        assert_eq!(b.notes[&id].span, Span { from: Some(scenes[1]), until: Some(scenes[5]) });
     }
 
     #[test]

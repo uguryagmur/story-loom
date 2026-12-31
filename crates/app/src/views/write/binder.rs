@@ -16,7 +16,7 @@ use crate::{
 };
 use eframe::egui::*;
 use loom_core::{NodeId, NodeKind, lang};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const ROW: f32 = 30.0;
 const INDENT: f32 = 16.0;
@@ -29,8 +29,6 @@ pub struct Binder {
     query: String,
     rename: Option<Rename>,
     drag: Option<NodeId>,
-    /// Where trashed branches came from, to put them back there.
-    origins: BTreeMap<NodeId, (Option<NodeId>, usize)>,
     trash_open: bool,
     asking: bool,
     farewell: Farewell,

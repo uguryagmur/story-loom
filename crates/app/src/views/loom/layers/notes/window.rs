@@ -4,8 +4,12 @@ use super::{Notes, Part, scene_list::SceneList};
 use crate::{
     cx::Cx,
     i18n::tr,
-    icons, tree,
-    views::loom::layer::{Layer, Stage, Target},
+    icons,
+    playback::cut,
+    views::loom::{
+        card,
+        layer::{Layer, Stage, Target},
+    },
     widgets,
 };
 use eframe::egui::*;
@@ -62,7 +66,7 @@ impl Window {
         }
     }
 
-    fn form(&mut self, ui: &mut Ui, cx: &Cx, note: &mut StoryNote) -> Answer {
+    fn form(&mut self, ui: &mut Ui, cx: &Cx, places: &moment::Ends, note: &mut StoryNote) -> Answer {
         let t = cx.theme;
         ui.spacing_mut().item_spacing.y = 6.0;
         let title = widgets::field(ui, tr("Title"), tr("What is the note about?"), &mut note.title);
@@ -85,14 +89,16 @@ impl Window {
                     ui.set_min_width(38.0);
                     ui.label(widgets::text(word, 12.0, 500.0, t.muted));
                 });
-                let live = scene.filter(|id| cx.book.is_live(*id));
-                let label = live.map_or(open.to_owned(), |id| tree::name(cx.book, id, None));
+                let label = scene.map_or(open.to_owned(), |id| card::scene_name(cx.book, id));
                 let r = widgets::dropdown(ui, &t, "", name, &label, ui.available_width());
                 ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
                 if r.clicked() {
                     self.choosing = Some((part, SceneList::new(cx)));
                 }
             });
+        }
+        if let Some(text) = cut(places, &note.span) {
+            ui.add(Label::new(widgets::text(text, 12.0, 450.0, t.muted)).wrap());
         }
         ui.add_space(4.0);
         let mut answer = if done { Answer::Done } else { Answer::Stay };
@@ -121,7 +127,7 @@ impl Window {
             ui.label(widgets::text(head, 13.0, 600.0, cx.theme.text));
             back
         });
-        let picked = list.ui(ui, cx, open, now.filter(|id| cx.book.is_live(*id)));
+        let picked = list.ui(ui, cx, open, now);
         if let Some(scene) = picked {
             *span = with_end(cx.nav.playhead.order, cx.book, *span, *part, scene);
         }
@@ -146,12 +152,9 @@ fn with_end(
         Part::From => span.from = scene,
         _ => span.until = scene,
     }
-    if let (Some(from), Some(until)) = (span.from, span.until) {
-        let order = order.scenes(book);
-        let at = |id| order.iter().position(|s| *s == id);
-        if at(until).is_some_and(|until| at(from) > Some(until)) {
-            span = Span { from: scene, until: scene };
-        }
+    let both = span.from.is_some() && span.until.is_some();
+    if both && moment::Ends::new(book, order, |_| true).covered(&span).is_none() {
+        span = Span { from: scene, until: scene };
     }
     span
 }
@@ -207,7 +210,7 @@ impl Notes {
                     w.choose(ui, cx, &mut note.span);
                     Answer::Stay
                 } else {
-                    w.form(ui, cx, &mut note)
+                    w.form(ui, cx, stage.story.ends(), &mut note)
                 }
             });
         w.seen = Some(pass);

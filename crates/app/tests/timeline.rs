@@ -442,9 +442,13 @@ fn the_menu_moves_and_trashes_scenes() {
     menu_at(&mut h, at);
     click(&mut h, "Move later");
     assert_eq!(book(&h).story_order()[5], story[4]);
+    let before = book(&h).clone();
     let at = card(&h, "An offer").center();
     menu_at(&mut h, at);
     click(&mut h, "Move to trash");
+    let mut back = book(&h).clone();
+    back.restore(story[4]);
+    assert!(back == before, "the trash knows its place");
     assert_eq!((book(&h).trash(), book(&h).story_order().len()), (&[story[4]][..], 7));
     assert!(h.query_by_role_and_label(Role::Button, "An offer").is_none());
     click(&mut h, "Undo");

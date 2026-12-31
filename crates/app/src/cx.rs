@@ -29,8 +29,10 @@ pub struct Nav {
     pub node: Option<NodeId>,
     /// The book of a series the author is in; see [`Cx::volume`].
     volume: Option<NodeId>,
-    /// The selection that `volume` was last taken from.
-    seen: Option<NodeId>,
+    /// The selection that `volume` was last taken from, and its book.
+    seen: Option<(NodeId, NodeId)>,
+    /// What was selected at the last change that can be part of a run.
+    run: (Option<NodeId>, Option<SheetId>),
     pub sheet: Option<SheetId>,
     pub map: Option<MapId>,
     /// Hides everything but the page.
@@ -45,10 +47,11 @@ impl Nav {
         Self { node, ..Self::default() }
     }
     fn volume(&mut self, book: &Book) -> NodeId {
-        if self.node != self.seen {
-            self.seen = self.node;
-            let live = self.node.filter(|id| book.is_live(*id));
-            self.volume = live.map(|id| book.volume_of(id)).or(self.volume);
+        let live = self.node.filter(|id| book.is_live(*id));
+        let now = live.map(|id| (id, book.volume_of(id)));
+        if self.node.is_none() || now.is_some_and(|now| Some(now) != self.seen) {
+            self.seen = now;
+            self.volume = now.map(|now| now.1).or(self.volume);
         }
         self.volume.filter(|v| book.volumes().contains(v)).unwrap_or(book.first())
     }
@@ -117,13 +120,18 @@ impl Cx<'_> {
         *self.revision += 1;
         change(self.book)
     }
-    /// Like [`Cx::edit`] for typing and dragging: a run of changes becomes one undo step.
+    /// Like [`Cx::edit`] for typing and dragging: a run of changes becomes one undo step. With
+    /// something else selected a new one begins, also in a field that keeps the keyboard.
     pub fn edit_run<R>(
         &mut self,
         label: &'static str,
         place: loom_core::Place,
         change: impl FnOnce(&mut Book) -> R,
     ) -> R {
+        let selected = (self.nav.node, self.nav.sheet);
+        if place.is_none() && std::mem::replace(&mut self.nav.run, selected) != selected {
+            self.history.end_run();
+        }
         self.history.record_run(self.book, label, place);
         *self.revision += 1;
         change(self.book)
@@ -199,5 +207,27 @@ mod tests {
         assert_eq!(nav.volume(&b), two);
         b.trash_node(two);
         assert_eq!(nav.volume(&b), one, "the other book was deleted");
+    }
+
+    #[test]
+    fn the_book_follows_a_scene_that_moves_to_another_one() {
+        let mut b = Book::new("Salt", "", Language::EnglishUs);
+        let (one, scene) = (b.first(), b.scenes()[0]);
+        let (two, ash) = tree::add(&mut b, None, NodeKind::Volume).unwrap();
+        let mut nav = Nav::at(Some(scene));
+        assert_eq!(nav.volume(&b), one);
+        let before = b.clone();
+        b.move_node(scene, b.children(two)[0], 0).unwrap();
+        assert_eq!(nav.volume(&b), two);
+        assert_eq!(nav.volume(&before), one, "and back with undo");
+        nav.volume = Some(two);
+        assert_eq!(nav.volume(&before), two, "chosen by hand");
+        nav.node = Some(ash);
+        assert_eq!(nav.volume(&b), two);
+        nav.node = None;
+        nav.volume(&b);
+        nav.volume = Some(one);
+        nav.node = Some(ash);
+        assert_eq!(nav.volume(&b), two, "selected again");
     }
 }

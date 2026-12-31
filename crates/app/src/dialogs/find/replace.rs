@@ -8,7 +8,7 @@ use crate::{
     widgets::{self, number},
 };
 use eframe::egui::*;
-use loom_core::{NodeId, Para, TextRef, find};
+use loom_core::{NodeId, TextRef, find};
 
 impl Find {
     pub(super) fn replace_ui(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
@@ -60,15 +60,7 @@ impl Find {
             return self.step(ui, cx, editor, true, None);
         };
         let with = self.with.clone();
-        let end = cx.edit("replace", |b| {
-            let text = b.text_mut(at)?;
-            let para = text.para(range.start.para);
-            let byte = range.start.byte;
-            let format = para.marks.iter().find(|m| m.start <= byte && byte < m.end).map(|m| m.format);
-            let mut new = Para::default();
-            new.push(&with, format.unwrap_or_default());
-            Some(text.replace(range, &vec![new].into()))
-        });
+        let end = cx.edit("replace", |b| Some(find::replace_one(b.text_mut(at)?, &range, &with)));
         let Some(end) = end else { return };
         self.refresh(cx, editor);
         editor.select(at, end..end);

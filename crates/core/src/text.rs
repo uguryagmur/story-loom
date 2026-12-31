@@ -284,6 +284,8 @@ impl Text {
         if a <= b { (a, b) } else { (b, a) }
     }
 
+    /// A part of the text. Words from a caption are plain words; the picture is only there if the
+    /// range goes over it.
     pub fn slice(&self, range: Range<Pos>) -> Text {
         let (a, b) = self.ordered(range);
         let mut out = Vec::with_capacity(b.para - a.para + 1);
@@ -293,7 +295,10 @@ impl Text {
             if from == 0 && to == p.text.len() {
                 out.push(p.clone());
             } else {
-                let mut part = Para { kind: p.kind, align: p.align, ..Para::default() };
+                let mut part = Para::default();
+                if !p.is_block() || (a.para < i && 0 < to) {
+                    (part.kind, part.align) = (p.kind, p.align);
+                }
                 part.push_from(p, from..to);
                 out.push(Arc::new(part));
             }
@@ -528,6 +533,20 @@ mod tests {
         let end = t.insert(p(1, 0)..p(1, 0), "x", Format::default());
         t.check();
         assert_eq!((t.plain().as_str(), end), ("before\n\nx\n after", p(2, 1)));
+    }
+
+    #[test]
+    fn words_of_a_caption_are_words_and_not_the_picture() {
+        let picture = ParaKind::Image(AssetId(7));
+        let t: Text = vec![Para::plain("above"), Para::of(picture, "Old house"), Para::plain("below")].into();
+        let kinds = |a, b| t.slice(a..b).paras().iter().map(|p| p.kind).collect::<Vec<_>>();
+        const BODY: ParaKind = ParaKind::Body;
+        assert_eq!(kinds(p(1, 4), p(1, 9)), [BODY]);
+        assert_eq!(kinds(p(1, 0), p(1, 3)), [BODY]);
+        assert_eq!(kinds(p(1, 4), p(2, 5)), [BODY, BODY], "from the middle of the caption");
+        assert_eq!(kinds(p(0, 2), p(1, 0)), [BODY, BODY], "up to the picture");
+        assert_eq!(kinds(p(0, 2), p(1, 3)), [BODY, picture]);
+        assert_eq!(kinds(p(1, 0), p(1, 9)), [picture]);
     }
 
     #[test]

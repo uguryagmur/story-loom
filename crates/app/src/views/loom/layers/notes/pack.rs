@@ -42,12 +42,14 @@ pub struct Packed {
 }
 
 /// The scenes a note is about. If they were moved and it now ends before it starts, it is
-/// about what lies in between. `None` if they are in books that are switched off.
+/// about what lies in between. If they are all deleted, it stays beside its old place, so that
+/// she can choose others. `None` if they are in books that are switched off.
 pub fn scenes_of(story: &Story, span: &Span) -> Option<Range<usize>> {
-    story.covered(span).or_else(|| {
+    let turned = || {
         let ends = [span.until?, span.from?].map(|s| story.position(s));
         (ends[0]? < ends[1]?).then_some(ends[0]?..ends[1]? + 1)
-    })
+    };
+    story.covered(span).or_else(turned).or_else(|| story.ends().beside(span).map(|at| at..at + 1))
 }
 
 /// The first words of a note without a title stand for it.
@@ -59,14 +61,13 @@ pub fn title_of(note: &StoryNote) -> String {
 
 pub fn pack<'a>(story: &Story, notes: impl Iterator<Item = (Option<StoryNoteId>, &'a StoryNote)>) -> Packed {
     let item = |(id, note): (Option<StoryNoteId>, &StoryNote)| {
-        let there = |end: Option<_>| end.is_some_and(|s| story.position(s).is_some());
         Some(Item {
             id,
             title: title_of(note),
             important: note.important,
             color: note.color,
             scenes: scenes_of(story, &note.span)?,
-            open: [!there(note.span.from), !there(note.span.until)],
+            open: [note.span.from, note.span.until].map(|end| story.ends().is_open(end)),
             row: 0,
         })
     };
@@ -236,10 +237,17 @@ mod tests {
         let scenes = b.scenes();
         b.trash_node(scenes[9]);
         let of = |b: &Book, i: usize| scenes_of(&story(b), &b.notes[&ids[i]].span);
-        assert_eq!(of(&b, 0), Some(5..54), "open at the end");
+        assert_eq!(of(&b, 0), Some(5..9), "until the scene before");
         let p = pack(&story(&b), notes(&b));
         assert_eq!(p.items.iter().map(Item::is_pin).collect::<Vec<_>>(), [true, false]);
-        assert_eq!(p.items[1].open, [false, true]);
+        assert_eq!(p.items[1].open, [false, false]);
+        for s in &scenes[5..9] {
+            b.trash_node(*s);
+        }
+        assert_eq!(story(&b).covered(&b.notes[&ids[0]].span), None);
+        assert_eq!(of(&b, 0), Some(5..6), "beside its old place");
+        b.empty_trash();
+        assert_eq!(pack(&story(&b), notes(&b)).items.len(), 2);
 
         let (mut b, ids) = with(&[(5, 9, false)]);
         b.move_in_story(b.scenes()[9], 0);

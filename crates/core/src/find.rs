@@ -31,7 +31,7 @@ pub(crate) fn contains(text: &str, words: &str, lang: Language) -> bool {
 /// paragraph: line breaks in it become spaces.
 pub fn replace_all(book: &mut Book, scenes: &[NodeId], query: &Query, with: &str) -> usize {
     let search = Search::new(query, book.language);
-    let with = with.replace("\r\n", " ").replace(['\n', '\r'], " ");
+    let with = in_line(with);
     let mut count = 0;
     for id in scenes {
         let Some(node) = book.get(*id) else { continue };
@@ -51,6 +51,19 @@ pub fn replace_all(book: &mut Book, scenes: &[NodeId], query: &Query, with: &str
         }
     }
     count
+}
+
+/// Replaces one match like [`replace_all`] and returns the position after the new text.
+pub fn replace_one(text: &mut Text, found: &Range<Pos>, with: &str) -> Pos {
+    let (para, with) = (found.start.para, in_line(with));
+    let bytes = found.start.byte..found.end.byte;
+    let new = replaced(text.para(para), std::slice::from_ref(&bytes), &with);
+    *text.para_mut(para) = new;
+    Pos::new(para, found.start.byte + with.len())
+}
+
+fn in_line(with: &str) -> String {
+    with.replace("\r\n", " ").replace(['\n', '\r'], " ")
 }
 
 fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {

@@ -5,6 +5,7 @@ use crate::{
     cx::Cx,
     i18n::tr,
     icons,
+    playback::cut,
     theme::Theme,
     tree,
     views::loom::{LoomView, card},
@@ -45,7 +46,9 @@ impl LoomView {
                 });
             }
         }
-        if story.covered(&note.span).is_none() {
+        if let Some(text) = cut(story.ends(), &note.span) {
+            ui.add(Label::new(widgets::text(text, 12.5, 500.0, t.muted)).wrap());
+        } else if story.covered(&note.span).is_none() {
             let line = tr("It ends before it starts, or its book is switched off.");
             ui.label(widgets::text(line, 12.5, 500.0, t.danger));
         }

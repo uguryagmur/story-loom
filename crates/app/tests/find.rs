@@ -6,7 +6,9 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use loom_core::{Book, Language, NodeId, NodeKind, Pos, SheetKind, Style, TextRef};
+use loom_core::{
+    AssetId, Book, Language, NodeId, NodeKind, Para, ParaKind, Pos, SheetKind, Style, Text, TextRef,
+};
 use std::sync::Arc;
 use storyloom::{
     clock,
@@ -246,6 +248,24 @@ fn replacing_one_match_keeps_its_format_and_goes_on() {
     undo(&mut h);
     assert_eq!(h.state().views.write.editor.found.len(), 5, "searched again");
     book(&h).check();
+}
+
+#[test]
+fn replacing_one_match_in_a_caption_keeps_it_with_its_picture() {
+    let picture = ParaKind::Image(AssetId(7));
+    let (mut b, scenes) = turkish();
+    b.node_mut(scenes[0]).text = vec![Para::of(picture, "The old house"), Para::plain("old")].into();
+    let mut h = open(b);
+    write(&mut h, "old");
+    click(&mut h, "Replace"); // the tab
+    write(&mut h, "new");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let expect: Text = vec![Para::of(picture, "The new house"), Para::plain("old")].into();
+    assert_eq!(book(&h).node(scenes[0]).text, expect);
+    assert_eq!(selected(&h), (scenes[0], "old".into()));
+    undo(&mut h);
+    assert_eq!(book(&h).node(scenes[0]).text.para(0).text, "The old house");
 }
 
 #[test]
