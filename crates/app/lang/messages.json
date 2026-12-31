@@ -124,9 +124,6 @@
     "Acknowledgements##page of a book"
   ],
   [
-    "Action##paragraph style of a screenplay"
-  ],
-  [
     "Add"
   ],
   [
@@ -490,9 +487,6 @@
     "Change the password, or remove it so that the book opens without one."
   ],
   [
-    "Change the table"
-  ],
-  [
     "Change theme"
   ],
   [
@@ -724,16 +718,7 @@
     "Colour {n}"
   ],
   [
-    "Column width"
-  ],
-  [
     "Columns"
-  ],
-  [
-    "Columns of the same width"
-  ],
-  [
-    "Columns × rows"
   ],
   [
     "Coming together (ketsu)"
@@ -871,16 +856,10 @@
     "Delete"
   ],
   [
-    "Delete column"
-  ],
-  [
     "Delete comment"
   ],
   [
     "Delete filter"
-  ],
-  [
-    "Delete footnote"
   ],
   [
     "Delete link"
@@ -902,12 +881,6 @@
   ],
   [
     "Delete relation"
-  ],
-  [
-    "Delete row"
-  ],
-  [
-    "Delete table"
   ],
   [
     "Delete this map?"
@@ -941,9 +914,6 @@
   ],
   [
     "Development (shō)"
-  ],
-  [
-    "Dialogue##paragraph style of a screenplay"
   ],
   [
     "Dictionaries"
@@ -1055,9 +1025,6 @@
   ],
   [
     "Empty##a scene"
-  ],
-  [
-    "Enter##key"
   ],
   [
     "Epigraph"
@@ -1274,9 +1241,6 @@
     "First plot turn"
   ],
   [
-    "First row is a heading"
-  ],
-  [
     "First scene"
   ],
   [
@@ -1317,12 +1281,6 @@
   ],
   [
     "Footnote"
-  ],
-  [
-    "Footnote {n}"
-  ],
-  [
-    "Footnote##button that adds one"
   ],
   [
     "For Kindle, Kobo, Apple Books"
@@ -1610,22 +1568,7 @@
     "Include in export"
   ],
   [
-    "Insert column to the left"
-  ],
-  [
-    "Insert column to the right"
-  ],
-  [
-    "Insert row above"
-  ],
-  [
-    "Insert row below"
-  ],
-  [
     "Inspector##the panel with the details of a scene"
-  ],
-  [
-    "Instead of “{words}”"
   ],
   [
     "Interface size"
@@ -1747,21 +1690,6 @@
     "June##month alone"
   ],
   [
-    "Keep all changes"
-  ],
-  [
-    "Keep all changes in the book"
-  ],
-  [
-    "Keep all changes in this scene"
-  ],
-  [
-    "Keep all in the book"
-  ],
-  [
-    "Keep all in this scene"
-  ],
-  [
     "Keep mine"
   ],
   [
@@ -1771,26 +1699,16 @@
     "Keep them as rows"
   ],
   [
-    "Keep this change##of an editor"
-  ],
-  [
     "Keep this version"
   ],
   [
     "Keep your text as it is now before you change a lot, and compare or go back later."
   ],
   [
-    "Keep##a change that an editor made"
-  ],
-  [
     "Kept as rows: {lines}"
   ],
   [
     "Kept versions"
-  ],
-  [
-    "Kept {n} change.",
-    "Kept {n} changes."
   ],
   [
     "Keywords"
@@ -2156,9 +2074,6 @@
     "Name##of a plotline"
   ],
   [
-    "Name##of who speaks, paragraph style of a screenplay"
-  ],
-  [
     "Name, if you like"
   ],
   [
@@ -2253,12 +2168,6 @@
   ],
   [
     "News, a stranger or a loss asks the hero to leave."
-  ],
-  [
-    "Next change or comment of an editor"
-  ],
-  [
-    "Next in the book"
   ],
   [
     "Next match"
@@ -2699,9 +2608,6 @@
     "Parchment##theme"
   ],
   [
-    "Parenthetical##how something is said, paragraph style of a screenplay"
-  ],
-  [
     "Part {n}##of a book"
   ],
   [
@@ -2816,12 +2722,6 @@
     "Pressure from outside grows while doubts and quarrels grow within."
   ],
   [
-    "Previous change or comment of an editor"
-  ],
-  [
-    "Previous in the book"
-  ],
-  [
     "Previous match"
   ],
   [
@@ -2868,9 +2768,6 @@
   ],
   [
     "Put everybody on the chart"
-  ],
-  [
-    "Put in##words, by an editor"
   ],
   [
     "Quote"
@@ -3128,9 +3025,6 @@
     "Scene details"
   ],
   [
-    "Scene heading##paragraph style of a screenplay"
-  ],
-  [
     "Scene in"
   ],
   [
@@ -3165,9 +3059,6 @@
   ],
   [
     "Scenes shown"
-  ],
-  [
-    "Screenplay"
   ],
   [
     "Screens##heading above the shortcuts of the screens"
@@ -3479,19 +3370,7 @@
     "Synopsis"
   ],
   [
-    "Tab##key"
-  ],
-  [
-    "Table"
-  ],
-  [
     "Table cell"
-  ],
-  [
-    "Table##button that adds one"
-  ],
-  [
-    "Table: {columns} × {rows}##columns and rows"
   ],
   [
     "Tables are for the whole series. Import them by themselves."
@@ -3504,9 +3383,6 @@
   ],
   [
     "Take away “{scene}”##from this place"
-  ],
-  [
-    "Take back##a change that an editor made"
   ],
   [
     "Take it back"
@@ -3530,13 +3406,7 @@
     "Take this book in again"
   ],
   [
-    "Take this change back##of an editor"
-  ],
-  [
     "Take this chapter in again"
-  ],
-  [
-    "Taken out: “{words}”"
   ],
   [
     "Takes over the names of the fields, not what is in them"
@@ -4176,9 +4046,6 @@
     "Traces and statements do not quite fit together."
   ],
   [
-    "Transition##paragraph style of a screenplay"
-  ],
-  [
     "Trash##the place for deleted scenes"
   ],
   [
@@ -4527,16 +4394,10 @@
     "Write"
   ],
   [
-    "Write a caption##below a table"
-  ],
-  [
     "Write a caption…"
   ],
   [
     "Write a comment"
-  ],
-  [
-    "Write the footnote…"
   ],
   [
     "Write the usual text"
@@ -4638,9 +4499,6 @@
     "Zoom out"
   ],
   [
-    "accept word tracked##more words to find it by: changes and comments of an editor"
-  ],
-  [
     "add beat"
   ],
   [
@@ -4665,16 +4523,10 @@
     "add map"
   ],
   [
-    "add note##more words to find it by: Footnote"
-  ],
-  [
     "add part"
   ],
   [
     "add person##more words to find it by: New character"
-  ],
-  [
-    "add rows columns##more words to find it by: Table"
   ],
   [
     "add scene"
@@ -4800,9 +4652,6 @@
     "delete filter"
   ],
   [
-    "delete footnote"
-  ],
-  [
     "delete label"
   ],
   [
@@ -4845,9 +4694,6 @@
     "font size language preferences##more words to find it by: Settings"
   ],
   [
-    "footnote"
-  ],
-  [
     "full screen##more words to find it by: Focus mode"
   ],
   [
@@ -4888,12 +4734,6 @@
   ],
   [
     "is off the chart, but stays in the book with all relations."
-  ],
-  [
-    "keep all changes"
-  ],
-  [
-    "keep change"
   ],
   [
     "keep version"
@@ -5172,9 +5012,6 @@
     "scenes on this map"
   ],
   [
-    "screenplay"
-  ],
-  [
     "search##more words to find it by: Find and replace"
   ],
   [
@@ -5220,13 +5057,7 @@
     "synopsis##undo"
   ],
   [
-    "table"
-  ],
-  [
     "tagline##undo"
-  ],
-  [
-    "take back change"
   ],
   [
     "take out character"
@@ -5330,9 +5161,6 @@
   ],
   [
     "{book} (version {when})##name of a file, without / and :"
-  ],
-  [
-    "{columns} × {rows}##size of a table, columns and rows"
   ],
   [
     "{date}, {time}"
@@ -5485,20 +5313,12 @@
     "{n} books hidden"
   ],
   [
-    "{n} change by an editor",
-    "{n} changes by an editor"
-  ],
-  [
     "{n} chapter",
     "{n} chapters"
   ],
   [
     "{n} character##person in the story",
     "{n} characters##people in the story"
-  ],
-  [
-    "{n} comment by an editor",
-    "{n} comments by an editor"
   ],
   [
     "{n} day",

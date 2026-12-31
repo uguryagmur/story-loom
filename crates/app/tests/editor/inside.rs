@@ -1,6 +1,7 @@
 //! Footnotes and tables: written, left, moved, undone.
 
 use super::*;
+use egui_kittest::kittest::NodeT;
 use std::sync::Arc;
 
 /// A paragraph with a footnote behind every “^”.
@@ -88,6 +89,31 @@ fn an_empty_footnote_goes_away() {
     assert_eq!((lines(&h), head(&h)), (vec!["Bir iki".to_owned()], p(0, 3)));
     typed(&mut h, "!");
     assert_eq!(plain(&h), "Bir! iki");
+}
+
+#[test]
+fn an_empty_footnote_goes_away_wherever_she_goes() {
+    let mut h = desk(vec![noted("Bir iki üç^", &["son"]), Para::plain("dört")]);
+    // Straight to other words of the same line, which move up.
+    go(&mut h, p(0, 3));
+    apply(&mut h, Action::Footnote);
+    let text = h.state().texts[0];
+    let iki = "Bir".len() + 3 + 1;
+    h.state_mut().editor.select(text, p(0, iki)..p(0, iki + 3));
+    h.run();
+    assert_eq!((lines(&h)[0].as_str(), selected(&h).as_str()), ("Bir iki üç [son]", "iki"));
+    // Into the next footnote, which then is the first one.
+    go(&mut h, p(0, 3));
+    apply(&mut h, Action::Footnote);
+    go_in(&mut h, 0, Part::Note(1));
+    assert_eq!(inside(&h), Some(Part::Note(0)));
+    typed(&mut h, "!");
+    assert_eq!(lines(&h)[0], "Bir iki üç [!son]");
+    // The book is closed.
+    go(&mut h, p(1, 0));
+    apply(&mut h, Action::Footnote);
+    h.state_mut().with(|e, cx, _, _| e.finish(cx));
+    assert_eq!(lines(&h)[1], "dört");
 }
 
 #[test]
@@ -286,6 +312,44 @@ fn a_click_puts_the_cursor_into_a_cell() {
     wait(&mut h);
     click(&mut h, border.center_top() + vec2(60.0, 50.0));
     assert_eq!(inside(&h), Some(Part::Cell(1, 1)));
+    // One click is enough to write there.
+    typed(&mut h, "ş");
+    assert_eq!(lines(&h)[2], "c | dş");
+}
+
+fn right_click(h: &mut H, pos: Pos2) {
+    h.hover_at(pos);
+    for pressed in [true, false] {
+        let (button, modifiers) = (PointerButton::Secondary, Modifiers::NONE);
+        h.event(Event::PointerButton { pos, button, pressed, modifiers });
+        h.run();
+    }
+}
+
+#[test]
+fn the_menu_of_the_right_button_works_inside() {
+    let mut h = desk(vec![table(&["a|b", "c|d"], ""), noted("Son.^", &["qzxw"])]);
+    let border = h.get_by_label("Column width").rect();
+    right_click(&mut h, border.center_top() + vec2(60.0, 16.0));
+    // The entry has an icon in its name; “Table cell” is where she writes.
+    h.get_all_by_label_contains("Table").find(|n| n.accesskit_node().role() == Role::Button).unwrap().click();
+    h.run();
+    h.get_by_label("Insert row below").click();
+    h.run();
+    assert_eq!((inside(&h), lines(&h)[2].as_str()), (Some(Part::Cell(1, 1)), " | "));
+    typed(&mut h, "ş");
+    assert_eq!(lines(&h)[2], " | ş");
+    // A word in a footnote that the dictionary does not know.
+    let sign = h.get_by_label("Footnote 1").rect().center();
+    click(&mut h, sign);
+    assert_eq!(inside(&h), Some(Part::Note(0)));
+    let head = h.get_all_by_label("Footnote").map(|n| n.rect()).next_back().unwrap();
+    right_click(&mut h, head.left_top() + vec2(12.0, 12.0));
+    h.get_by_label("Add to dictionary").click();
+    h.run();
+    assert!(h.state().session.book.dictionary.contains("qzxw"));
+    typed(&mut h, "!");
+    assert!(lines(&h).last().unwrap().contains('!'), "she goes on writing there");
 }
 
 #[test]
@@ -315,21 +379,65 @@ fn a_selection_takes_a_table_whole() {
     assert_eq!(lines(&h), ["önce", "alt", "a | b", "c | d", "sonra"]);
 }
 
+#[test]
+fn an_arabic_table_runs_from_the_right() {
+    let rows = ["القارب|المالك|اليوم", "سحر|خليل|الثلاثاء"];
+    let text = vec![table(&rows, ""), Para::plain("الريح")].into();
+    let mut h = open_on(OperatingSystem::Nix, Language::Arabic, vec![text]);
+    let borders: Vec<_> = h.get_all_by_label("Column width").map(|n| n.rect().center()).collect();
+    let y = borders[0].y - 12.0;
+    let right = borders.iter().map(|b| b.x).fold(0.0, f32::max);
+    click(&mut h, pos2(right + 60.0, y));
+    assert_eq!(inside(&h), Some(Part::Cell(0, 0)), "the first column is at the right");
+    let button = h.get_by_label("Change the table").rect();
+    assert!(button.right() < right, "the button is not over the start of the line above");
+    // Left is onward, from cell to cell as within the words.
+    keys(&mut h, &[Key::End, Key::ArrowLeft]);
+    assert_eq!(inside(&h), Some(Part::Cell(0, 1)));
+    h.get_by_label("Change the table").click();
+    h.run();
+    h.get_by_label("Insert column to the left").click();
+    h.run();
+    assert_eq!(lines(&h)[1], "القارب | المالك |  | اليوم");
+    undo(&mut h);
+    // The border beside the first column makes that one wider.
+    mouse(&mut h, pos2(right, y), true, Modifiers::NONE);
+    for by in [20.0, 60.0] {
+        h.hover_at(pos2(right - by, y));
+        h.run();
+    }
+    mouse(&mut h, pos2(right - 60.0, y), false, Modifiers::NONE);
+    let shares = h.state().text(0).para(0).table.as_ref().unwrap().shares();
+    assert!(shares[0] > shares[2] + 0.05 && shares[1] < shares[2], "{shares:?}");
+}
+
 /// Everything at once, in any order, and back again.
 #[test]
 fn any_series_of_changes_can_be_undone() {
+    any_series(Language::Turkish);
+}
+#[test]
+fn any_series_of_changes_can_be_undone_in_arabic() {
+    any_series(Language::Arabic);
+}
+fn any_series(language: Language) {
     let start = || {
-        vec![noted("Kar^ yağdı.^", &["bir", "ığüş"]), table(&["a|b", "c|d"], "alt"), Para::plain("Son “söz”")]
+        let one = match language {
+            Language::Arabic => noted("كان^ الميناء.^", &["منذ", "ريح"]),
+            _ => noted("Kar^ yağdı.^", &["bir", "ığüş"]),
+        };
+        Text::from(vec![one, table(&["a|b", "ج|d"], "alt"), Para::plain("Son “söz”")])
     };
     let mut seed = 11u64;
     let mut next = |n: usize| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (seed >> 33) as usize % n
     };
-    let mut h = desk(start());
+    let next_scene = Text::from(vec![noted("İkinci^ sahne", &["üç"])]);
+    let mut h = open_on(OperatingSystem::Nix, language, vec![start(), next_scene.clone()]);
     for _ in 0..25 {
         for _ in 0..12 {
-            match next(14) {
+            match next(15) {
                 0 | 1 => typed(&mut h, "ş"),
                 2 => keys(&mut h, &[Key::Enter]),
                 3 => keys(&mut h, &[Key::Backspace]),
@@ -366,6 +474,14 @@ fn any_series_of_changes_can_be_undone() {
                     ];
                     apply(&mut h, Action::InTable(change[next(6)]));
                 }
+                13 => {
+                    // Over both scenes, or from the second one to a footnote of the first.
+                    let texts = h.state().texts.clone();
+                    let end = h.state().text(1).clamp(p(0, next(12)));
+                    h.state_mut().editor.select(texts[1], end..end);
+                    h.run();
+                    press(&mut h, [CMD, CMD | SHIFT][next(2)], Key::Home);
+                }
                 _ => undo(&mut h),
             }
             h.state().session.book.check();
@@ -374,7 +490,7 @@ fn any_series_of_changes_can_be_undone() {
             undo(&mut h);
         }
         let text = h.state().text(0).clone();
-        assert_eq!(text, Text::from(start()), "undone to the beginning");
+        assert_eq!((&text, h.state().text(1)), (&start(), &next_scene), "undone to the beginning");
     }
 }
 

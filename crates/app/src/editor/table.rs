@@ -437,7 +437,7 @@ impl Editor {
         }
     }
 
-    /// The button above the right corner, while the mouse or the cursor is at the table.
+    /// The button above the corner, while the mouse or the cursor is at the table.
     #[expect(clippy::too_many_arguments)]
     fn table_button(
         &mut self,
@@ -464,7 +464,9 @@ impl Editor {
         }
         // It stays in sight when the top of a long table is not.
         let y = (area.top() - 31.0).max(clip.top() + 4.0).min(area.bottom() - 30.0);
-        let place = Rect::from_min_size(pos2(area.right() - 30.0, y), Vec2::splat(30.0));
+        // At the end of the lines, where the one above seldom reaches.
+        let x = if grid.rtl { area.left() } else { area.right() - 30.0 };
+        let place = Rect::from_min_size(pos2(x, y), Vec2::splat(30.0));
         self.covered.push(place);
         let t = cx.theme;
         ui.painter().rect_filled(place, 6.0, t.raised);

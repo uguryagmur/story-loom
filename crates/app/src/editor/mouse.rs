@@ -57,6 +57,9 @@ impl Editor {
         let (events, now) = ui.input(|i| (i.events.clone(), i.time));
         for e in &events {
             let Event::PointerButton { pos, button, pressed, modifiers } = e else { continue };
+            if !pressed && std::mem::take(&mut self.handed) {
+                self.wants_focus = true;
+            }
             match button {
                 PointerButton::Primary if *pressed && on_page => {
                     self.press(ui, cx, r, origin, *pos, *modifiers, now);

@@ -47,6 +47,7 @@ fn copied_id() -> Id {
 impl Editor {
     pub(super) fn input(&mut self, ui: &mut Ui, cx: &mut Cx, r: &Response, origin: Pos2, height: f32) {
         let pressed = std::mem::take(&mut self.pressed);
+        self.handed |= pressed;
         // The card of a footnote is measured first and can take the keyboard in the frame after that.
         if self.wants_focus && self.here().is_some() && r.enabled() {
             self.wants_focus = false;

@@ -1,6 +1,7 @@
 //! Comments of the book, above all those and the changes that an editor made in Word: where they
 //! are, and keeping a change or taking it back.
 
+use super::edit;
 use loom_core::{Book, Comment, CommentId, Edit, Format, NOTE, NodeId, Part, Pos, Text, TextRef};
 use std::{collections::HashMap, ops::Range};
 
@@ -132,30 +133,36 @@ pub fn take_back(book: &mut Book, f: &Found) -> Option<Pos> {
     let change = comment.from.as_ref()?.change.clone()?;
     let speaks = !comment.text.trim().is_empty();
     let text = book.text_mut(f.at)?;
-    let (start, end) = (text.clamp(f.range.start), text.clamp(f.range.end));
+    let parts = stretches(text, f);
+    let (first, last) = (parts.first()?.clone(), parts.last()?.clone());
     // Like the words beside it, but without the remark.
-    let mut format = text.slice(start..end).para(0).segments().first().map_or(Format::default(), |s| s.1);
-    let comment = format.comment.take();
-    let (place, words) = match change {
+    let mut format = text.slice(first.clone()).para(0).segments().first().map_or(Format::default(), |s| s.1);
+    let mark = format.comment.take();
+    let after = match change {
+        Edit::Deleted(words) => put(text, last.end..last.end, &words, format),
+        Edit::DeletedBefore(words) => put(text, first.start..first.start, &words, format),
         Edit::Inserted => {
-            let place = take_out(text, start..end);
-            book.comments.remove(&f.id);
+            let places = parts.into_iter().rev().map(|part| take_out(text, part));
+            let place = places.last()?;
+            if !is_marked(book, f.id) {
+                book.comments.remove(&f.id);
+            }
             return Some(place);
         }
-        Edit::Deleted(words) => (end..end, words),
-        Edit::DeletedBefore(words) => (start..start, words),
-        Edit::Replaced(words) => (start..end, words),
+        Edit::Replaced(words) => {
+            parts.into_iter().skip(1).rev().for_each(|part| _ = take_out(text, part));
+            format.comment = mark.filter(|_| speaks);
+            let after = put(text, first, &words, format);
+            if !speaks && is_marked(book, f.id) {
+                // The rest is in another scene.
+                book.comments.get_mut(&f.id)?.from.as_mut()?.change = Some(Edit::Inserted);
+                return Some(after);
+            }
+            after
+        }
     };
-    let replaces = !place.is_empty();
-    if replaces && speaks {
-        format.comment = comment;
-    }
-    // Only words can come back; a sign without its footnote would be nothing.
-    let after = text.insert(place, &words.replace(NOTE, ""), format);
     if speaks {
         book.comments.get_mut(&f.id)?.from.as_mut()?.change = None;
-    } else if replaces {
-        book.comments.remove(&f.id);
     } else {
         // What was put in front has moved the marked words.
         let moved = in_text(book, f.at).into_iter().find(|m| m.id == f.id && m.at == f.at);
@@ -163,17 +170,55 @@ pub fn take_back(book: &mut Book, f: &Found) -> Option<Pos> {
     }
     Some(after)
 }
+
+/// The commented words in one piece, or in several if she has written something between them:
+/// that is hers and not part of the change.
+fn stretches(text: &Text, f: &Found) -> Vec<Range<Pos>> {
+    let mut out: Vec<Range<Pos>> = vec![];
+    let (first, last) = (f.range.start.para, f.range.end.para);
+    for (i, p) in text.paras().iter().enumerate().take(last + 1).skip(first) {
+        for m in p.marks.iter().filter(|m| m.format.comment == Some(f.id)) {
+            let (start, end) = (Pos::new(i, m.start), Pos::new(i, m.end));
+            match out.last_mut() {
+                Some(before) if text.slice(before.end..start).paras().iter().all(|p| p.text.is_empty()) => {
+                    before.end = end
+                }
+                _ => out.push(start..end),
+            }
+        }
+    }
+    out
+}
+/// Whether words anywhere in the book have this comment. One change may go over several scenes.
+fn is_marked(book: &Book, id: CommentId) -> bool {
+    let has = |t: &Text| t.paras().iter().any(|p| p.marks.iter().any(|m| m.format.comment == Some(id)));
+    book.scenes().into_iter().any(|scene| {
+        let text = &book.node(scene).text;
+        has(text) || text.inners().any(|(_, t)| has(t))
+    })
+}
+
+/// Only words can come back; a sign without its footnote would be nothing.
+fn put(text: &mut Text, place: Range<Pos>, words: &str, format: Format) -> Pos {
+    let words = words.replace(NOTE, "");
+    match text.para(place.start.para).is_block() {
+        true => edit::insert(text, place, &words, format),
+        false => text.insert(place, &words, format),
+    }
+}
 /// Takes words out, and the paragraphs if they were all that is in them.
 fn take_out(text: &mut Text, range: Range<Pos>) -> Pos {
+    let (first, last) = (range.start.para, range.end.para);
+    let block = text.para(first).is_block();
     let whole = range.start.byte == 0
-        && range.end.byte == text.para(range.end.para).text.len()
-        && range.end.para - range.start.para + 1 < text.paras().len();
+        && range.end.byte == text.para(last).text.len()
+        && last - first + 1 < text.paras().len()
+        && !(block && first == last);
     if !whole {
-        return text.delete(range);
+        return if block { edit::delete(text, range) } else { text.delete(range) };
     }
-    let first = range.start.para;
-    let rest = text.paras().iter().enumerate().filter(|(i, _)| !(first..=range.end.para).contains(i));
-    *text = rest.map(|(_, p)| (**p).clone()).collect::<Vec<_>>().into();
+    let rest = text.paras().iter().enumerate().filter(|(i, _)| !(first..=last).contains(i));
+    *text = rest.map(|(_, p)| p.clone()).collect::<Vec<_>>().into();
     text.clamp(Pos::new(first, 0))
 }
 
@@ -240,6 +285,57 @@ mod tests {
         let id = d.mark(at, "İki", "", Some(Edit::Inserted));
         d.back(id);
         assert_eq!((d.plain().as_str(), d.book.comments.len()), ("Bir\nÜç", 0));
+    }
+
+    #[test]
+    fn what_she_wrote_into_a_change_is_not_taken_back() {
+        let mut d = Desk::new("Işık çok ama çok yavaş söndü.".into());
+        let at = d.at;
+        let new = d.mark(at, "çok ama çok ", "", Some(Edit::Inserted));
+        // Her words stand between those of the editor.
+        let mine = "Işık çok ".len();
+        d.book.text_mut(at).unwrap().format(Pos::new(0, mine)..Pos::new(0, mine + "ama ".len()), |f| {
+            f.comment = None;
+        });
+        d.back(new);
+        assert_eq!((d.plain().as_str(), d.book.comments.len()), ("Işık ama yavaş söndü.", 0));
+
+        let mut d = Desk::new("Işık usul ah usul söndü.".into());
+        let at = d.at;
+        let new = d.mark(at, "usul ah usul", "", Some(Edit::Replaced("yavaş".into())));
+        let mine = "Işık usul".len();
+        d.book.text_mut(at).unwrap().format(Pos::new(0, mine)..Pos::new(0, mine + 3), |f| f.comment = None);
+        d.back(new);
+        assert_eq!((d.plain().as_str(), d.book.comments.len()), ("Işık yavaş ah söndü.", 0));
+    }
+
+    #[test]
+    fn a_change_over_two_scenes_is_taken_back_in_each() {
+        let mut d = Desk::new("Bir\nyeni".into());
+        let (at, one) = (d.at, scene_of(d.at).unwrap());
+        let two = d.book.add_node(d.book.parent(one).unwrap(), 9, loom_core::NodeKind::Scene, "").unwrap();
+        d.book.node_mut(two).text = "yeni\nÜç".into();
+        let id = d.mark(at, "yeni", "", Some(Edit::Inserted));
+        d.book.node_mut(two).text.format(Pos::new(0, 0)..Pos::new(0, 4), |f| f.comment = Some(id));
+        d.back(id);
+        assert_eq!((d.plain().as_str(), d.book.comments.len()), ("Bir", 1));
+        d.at = TextRef::Scene(two);
+        d.back(id);
+        assert_eq!((d.plain().as_str(), d.book.comments.len()), ("Üç", 0));
+    }
+
+    #[test]
+    fn changes_in_the_caption_of_a_table_leave_it_whole() {
+        let mut d = Desk::new(vec![Para::plain("Bir"), Para::table(Table::new(1, 2), "yeni Defter")].into());
+        let at = d.at;
+        let new = d.mark(at, "yeni ", "", Some(Edit::Inserted));
+        let gone = d.mark(at, "Defter", "", Some(Edit::Deleted("ler".into())));
+        d.back(new);
+        d.back(gone);
+        assert_eq!(d.plain(), "Bir\nDefterler");
+        let all = d.mark(at, "Defterler", "", Some(Edit::Inserted));
+        d.back(all);
+        assert!(d.book.text(at).unwrap().para(1).table.is_some(), "only the words were new");
     }
 
     #[test]

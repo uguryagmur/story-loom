@@ -135,6 +135,32 @@ fn pictures() {
                 picture(&format!("remarks-{t}"), b, wide, theme, |h| select(h, at, p(0, 62)..p(0, 62)));
             });
         }
+        for (theme, t) in [(ThemeKind::Dark, "dark"), (ThemeKind::Parchment, "parchment")] {
+            s.spawn(move || {
+                // The sentence is at the bottom of the window: the card goes above it.
+                let b = novel();
+                let (at, note) = (TextRef::Scene(b.1), inner(b.1, 3, Part::Note(0)));
+                picture(&format!("note-small-{t}"), b, small, theme, |h| {
+                    select(h, at, p(3, 5)..p(3, 5));
+                    select(h, note, p(0, 0)..p(0, 13));
+                });
+            });
+            s.spawn(move || {
+                let b = remarks();
+                let at = TextRef::Scene(b.1);
+                picture(&format!("remarks-small-{t}"), b, small, theme, |h| {
+                    select(h, at, p(1, 0)..p(1, 0));
+                    let sign = h.get_by_label("Footnote 1").rect();
+                    h.hover_at(sign.center() + vec2(120.0, 8.0));
+                    h.run_steps(60);
+                });
+            });
+        }
+        s.spawn(move || {
+            let b = novel();
+            let at = TextRef::Scene(b.1);
+            picture("selection", b, wide, ThemeKind::Light, |h| select(h, at, p(0, 60)..p(2, 8)));
+        });
         s.spawn(move || {
             let b = arabic();
             let at = inner(b.1, 1, Part::Cell(1, 1));

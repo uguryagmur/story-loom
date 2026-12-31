@@ -1,7 +1,10 @@
 //! Footnotes, tables, screenplays and the marks of an editor in the whole app.
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Vec2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use loom_core::*;
 use std::{sync::Arc, time::Instant};
 use storyloom::{app::App, clock, prefs::Prefs, session::Session, theme::ThemeKind, views::write::WriteView};
@@ -279,11 +282,6 @@ fn a_scene_with_everything_works_everywhere() {
     assert!(session(&h).nav.focus);
     press(&mut h, Modifiers::NONE, Key::Escape);
     assert!(!session(&h).nav.focus);
-    // Beside another text.
-    click(&mut h, "Show something beside it");
-    h.run_steps(4);
-    book(&h);
-    click(&mut h, "Show something beside it");
     // Undone from another scene: the scene of the footnote comes back.
     h.get_by_role_and_label(Role::RadioButton, "Scene").click();
     h.run_steps(12);
@@ -292,6 +290,55 @@ fn a_scene_with_everything_works_everywhere() {
     undo(&mut h);
     assert!(words(&h, two).ends_with("[Kimse sormadı.]"));
     assert_eq!(session(&h).nav.node, Some(two));
+}
+
+/// The scene is on both sides, and what is written in a cell on the right is there on the left.
+#[test]
+fn the_same_scene_on_both_sides() {
+    let (b, [one, _]) = full();
+    let mut h = open_with(b, vec2(1500.0, 800.0), Prefs::default());
+    select(&mut h, TextRef::Scene(one), p(0, 0)..p(0, 0));
+    click(&mut h, "Show something beside it");
+    h.get_by_role_and_label(Role::MenuItem, "Liman").click();
+    h.run_steps(12);
+    let mut borders: Vec<_> = h.get_all_by_label("Column width").map(|n| n.rect()).collect();
+    borders.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    assert_eq!(borders.len(), 2);
+    let cell = borders[1].center_top() + vec2(40.0, 14.0);
+    h.hover_at(cell);
+    for pressed in [true, false] {
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        h.event(Event::PointerButton { pos: cell, button, pressed, modifiers });
+        h.run_steps(3);
+    }
+    press(&mut h, Modifiers::NONE, Key::End);
+    write(&mut h, "!");
+    assert!(words(&h, one).contains("Tekne | Sahibi!"), "{}", words(&h, one));
+    // The footnote on the left is opened while the cell on the right is still open.
+    let sign =
+        h.get_all_by_label("Footnote 1").map(|n| n.rect()).min_by(|a, b| a.left().total_cmp(&b.left()));
+    h.hover_at(sign.unwrap().center());
+    for pressed in [true, false] {
+        let (pos, button) = (sign.unwrap().center(), PointerButton::Primary);
+        h.event(Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE });
+        h.run_steps(3);
+    }
+    write(&mut h, " Yine.");
+    assert!(words(&h, one).contains("[Tuz vergisinden beri fener yok. Yine.]"), "{}", words(&h, one));
+    undo(&mut h);
+    undo(&mut h);
+    assert!(words(&h, one).contains("Tekne | Sahibi\n"));
+}
+
+#[test]
+fn a_caption_offers_no_footnote() {
+    let (b, [one, _]) = full();
+    let mut h = open_with(b, vec2(1700.0, 800.0), Prefs::default());
+    select(&mut h, TextRef::Scene(one), p(1, 2)..p(1, 2));
+    let node = |h: &Ui| h.get_by_role_and_label(Role::Button, "Footnote").accesskit_node().is_disabled();
+    assert!(node(&h));
+    select(&mut h, TextRef::Scene(one), p(0, 2)..p(0, 2));
+    assert!(!node(&h));
 }
 
 #[test]

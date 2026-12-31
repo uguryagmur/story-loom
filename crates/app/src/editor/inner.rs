@@ -50,6 +50,15 @@ fn beside(text: &Text, inner: Inner) -> Pos {
     sign.unwrap_or(Pos::new(inner.para, 0))
 }
 
+/// A footnote without words that she has left. What was undone can still be done again, so it
+/// stays then.
+fn is_forsaken(cx: &Cx, scene: TextRef, note: Inner) -> bool {
+    let words = cx.book.text(scene).and_then(|t| t.inner(note));
+    matches!(note.part, Part::Note(_))
+        && words.is_some_and(Text::is_empty)
+        && cx.history.redo_label().is_none()
+}
+
 const CARD: f32 = 440.0;
 
 impl Editor {
@@ -84,14 +93,19 @@ impl Editor {
         let around = around(c.text).filter(|_| self.owner.is_none());
         let Some((scene, at)) = around else {
             // Whoever had the keyboard hands it on.
-            let had = self.inner.take().is_some_and(|c| c.editor.had_focus || c.editor.wants_focus);
+            let old = self.inner.take();
+            let had = old.as_ref().is_some_and(|c| c.editor.had_focus || c.editor.wants_focus);
+            self.left = old.map(|c| (c.scene, c.at)).or(self.left.take());
             self.put(c, reveal);
             self.wants_focus |= focus || had;
             return;
         };
         let mut child = match self.inner.take() {
             Some(child) if (child.scene, child.at) == (scene, at) => child,
-            _ => Box::new(Child { scene, at, editor: Self::default(), known: false, card: None }),
+            other => {
+                self.left = other.map(|c| (c.scene, c.at)).or(self.left.take());
+                Box::new(Child { scene, at, editor: Self::default(), known: false, card: None })
+            }
         };
         child.known = false;
         child.editor.put(c, reveal);
@@ -123,8 +137,45 @@ impl Editor {
             child.known = true;
         } else {
             self.wants_focus |= child.editor.had_focus;
+            self.left = Some((child.scene, child.at));
             self.inner = None;
         }
+    }
+
+    /// The cursor went from a footnote straight to another place. If nothing was written, the
+    /// footnote goes away all the same.
+    pub(super) fn sweep(&mut self, cx: &mut Cx) {
+        let Some((scene, note)) = self.left.take() else { return };
+        if !is_forsaken(cx, scene, note) {
+            return;
+        }
+        let Some(mut text) = cx.book.text(scene).cloned() else { return };
+        let Some(sign) = text.sign_of(note) else { return };
+        let end = Pos::new(sign.para, sign.byte + NOTE.len_utf8());
+        edit::delete(&mut text, sign..end);
+        // What stands behind it moves up.
+        let back = |pos: &mut Pos| {
+            if pos.para == sign.para && pos.byte >= end.byte {
+                pos.byte -= NOTE.len_utf8();
+            }
+        };
+        if let Some(c) = &mut self.cursor {
+            (c.text == scene).then(|| back(&mut c.head));
+            (c.from == scene).then(|| back(&mut c.anchor));
+        }
+        if let Some(child) = self.inner.as_mut().filter(|c| c.scene == scene && c.at.para == note.para)
+            && let (Part::Note(n), Part::Note(gone)) = (&mut child.at.part, note.part)
+            && *n > gone
+        {
+            *n -= 1;
+        }
+        cx.history.end_run();
+        cx.edit_run("footnote", self.place(), |b| {
+            if let Some(t) = b.text_mut(scene) {
+                *t = text;
+            }
+        });
+        cx.history.end_run();
     }
 
     /// Goes back to the text around it. A footnote without words goes away.
@@ -136,9 +187,7 @@ impl Editor {
         let sign = text.sign_of(child.at);
         self.put(Cursor::at(child.scene, at), Reveal::Near);
         self.wants_focus |= child.editor.had_focus;
-        // What was undone can still be done again.
-        let empty = text.inner(child.at).is_some_and(|t| t.is_empty()) && cx.history.redo_label().is_none();
-        if let Some(sign) = sign.filter(|_| empty) {
+        if let Some(sign) = sign.filter(|_| is_forsaken(cx, child.scene, child.at)) {
             self.edit(cx, "footnote", false, |t, _| edit::delete(t, sign..at));
         }
     }

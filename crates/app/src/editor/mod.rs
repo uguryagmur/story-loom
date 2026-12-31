@@ -151,12 +151,16 @@ pub struct Editor {
 
     /// The footnote or cell that is being written; the cursor here is beside it.
     inner: Option<Box<inner::Child>>,
+    /// The footnote the cursor has just left for another place.
+    left: Option<(TextRef, Inner)>,
     /// For a footnote or cell: the editor around it.
     owner: Option<Id>,
     /// How the cursor of a footnote or cell leaves it.
     leave: Option<inner::Leave>,
     /// The press of the mouse in this frame was still for the editor around it.
     pressed: bool,
+    /// Until the button is released: egui takes that for a click beside the cell.
+    handed: bool,
     /// Names for the line of a screenplay.
     offer: Option<play::Offer>,
     border: Option<table::Border>,
@@ -190,13 +194,15 @@ impl Editor {
         }
         self.answer_undo(&ctx, id, texts);
         self.answer(&ctx, cx, id);
+        self.sweep(cx);
         if layout != Layout::Page {
             let look = look(cx, ui.available_width());
             self.flow.pad = (0.0, 0.0);
             self.sync(&ctx, cx, texts, look);
             self.flow.place(&ctx, cx, f32::INFINITY);
             let height = self.flow.total();
-            let size = vec2(ui.available_width(), height.max(look.line(ParaKind::Body) * 3.0));
+            let least = if layout == Layout::Footnote { 2.0 } else { 3.0 };
+            let size = vec2(ui.available_width(), height.max(look.line(ParaKind::Body) * least));
             let rect = ui.allocate_exact_size(size, Sense::hover()).0;
             let r = ui.interact(rect, id, Sense::click_and_drag());
             let origin = pos2(look.px(rect.left()), look.px(rect.top()));
@@ -410,8 +416,10 @@ impl Editor {
     pub fn finish(&mut self, cx: &mut Cx) {
         if let Some(child) = &mut self.inner {
             child.editor.finish_preedit(cx);
+            self.left = Some((child.scene, child.at));
         }
         self.finish_preedit(cx);
+        self.sweep(cx);
     }
 
     /// Finds the comment at the cursor after it moved.

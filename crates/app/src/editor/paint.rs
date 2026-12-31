@@ -280,6 +280,8 @@ impl Editor {
                 }
             }
             whole = para < range.end.para && (para > range.start.para || range.start.byte == 0);
+            // Like deleting, which takes a table or picture with the start of its caption.
+            whole |= laid.para.is_block() && range.start.para < para && 0 < range.end.byte;
             // The line break at the end is selected, too.
             if para < range.end.para && kind != ParaKind::SceneBreak {
                 let (line, x) = laid.caret(len, false);

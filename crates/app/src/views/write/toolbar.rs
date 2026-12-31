@@ -372,7 +372,11 @@ fn items(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: Too
 fn enabled(cx: &Cx, editor: &Editor, state: &State, tool: Tool) -> bool {
     match tool {
         Tool::Comment => state.has_selection,
-        Tool::Footnote => editor.can(Action::Footnote),
+        // A caption has no footnotes.
+        Tool::Footnote => {
+            let caption = matches!(state.kind, ParaKind::Image(_) | ParaKind::Table | ParaKind::SceneBreak);
+            editor.can(Action::Footnote) && !caption
+        }
         Tool::Table => editor.in_table(cx).is_some() || editor.can(Action::Table(1, 1)),
         Tool::Break => editor.can(Action::SceneBreak),
         Tool::Image => editor.can(Action::Image(AssetId(0))),
