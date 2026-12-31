@@ -1,5 +1,5 @@
 # Starts StoryLoom with a long novel, as a double click on the file does, and checks that it opens
-# it and keeps running.
+# it, finds its dictionaries and keeps running.
 #
 #     packaging\windows\smoke.ps1 <StoryLoom.exe>
 param([Parameter(Mandatory)][string]$Program)
@@ -7,6 +7,7 @@ $ErrorActionPreference = "Stop"
 $work = Join-Path ([IO.Path]::GetTempPath()) "storyloom-smoke-$PID"
 New-Item -ItemType Directory $work | Out-Null
 $env:STORYLOOM_DATA = "$work\data"
+$env:STORYLOOM_CHECK = "$work\dictionaries.txt"
 $settings = "$work\data\settings.json"
 python "$PSScriptRoot\..\long-book.py" "$work\Uzun Roman.loom"
 
@@ -28,6 +29,8 @@ try {
     }
     $app.Refresh()
     Write-Host "opened: Uzun Roman"
+    python "$PSScriptRoot\..\dictionaries.py" $env:STORYLOOM_CHECK
+    if ($LASTEXITCODE -ne 0) { throw "The dictionaries are missing or damaged." }
     Write-Host ("resident: {0:n0} MB, private: {1:n0} MB" -f ($app.WorkingSet64 / 1MB), ($app.PrivateMemorySize64 / 1MB))
 } finally {
     if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }

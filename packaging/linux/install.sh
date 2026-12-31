@@ -15,14 +15,17 @@ if [ "${1:-}" = --remove ]; then
     rm -f "$to/bin/storyloom"
     for file in $files; do rm -f "$data/$file"; done
     rm -rf "$data/doc/storyloom"
+    # Beside it may be her settings and backups.
+    rm -rf "$data/storyloom/dictionaries"
 else
     install -Dm755 bin/storyloom "$to/bin/storyloom"
     for file in $files; do install -Dm644 "share/$file" "$data/$file"; done
     # The desktop may not look for programs in ~/.local/bin.
     sed "s|^Exec=storyloom|Exec=\"$to/bin/storyloom\"|" share/applications/storyloom.desktop \
         > "$data/applications/storyloom.desktop"
-    mkdir -p "$data/doc/storyloom"
+    mkdir -p "$data/doc/storyloom" "$data/storyloom/dictionaries"
     cp -R share/doc/storyloom/. "$data/doc/storyloom/"
+    cp -R share/storyloom/dictionaries/. "$data/storyloom/dictionaries/"
 fi
 
 # Tells the desktop. Where one of these is missing, it notices by itself after a while.

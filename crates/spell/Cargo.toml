@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 loom-core.workspace = true
+unicode-normalization.workspace = true
+# Unpacks the dictionaries; `zip` uses it, too.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [lints]
 workspace = true

@@ -2184,7 +2184,9 @@ dependencies = [
 name = "loom-spell"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "loom-core",
+ "unicode-normalization",
 ]
 
 [[package]]

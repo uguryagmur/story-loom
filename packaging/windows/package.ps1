@@ -24,6 +24,7 @@ $files = Join-Path ([IO.Path]::GetTempPath()) "StoryLoom-$version"
 if (Test-Path $files) { Remove-Item -Recurse -Force $files }
 New-Item -ItemType Directory $files | Out-Null
 Copy-Item $program "$files\StoryLoom.exe"
+Copy-Item -Recurse assets\dictionaries "$files\dictionaries"
 python packaging\licences.py "$files\Licences" $target
 Compress-Archive -Force -Path $files -DestinationPath "$Out\StoryLoom-$version-windows.zip"
 

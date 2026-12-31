@@ -53,6 +53,8 @@ install -Dm644 packaging/linux/storyloom.desktop "$tree/share/applications/story
 install -Dm644 packaging/linux/storyloom.xml "$tree/share/mime/packages/storyloom.xml"
 install -Dm644 assets/brand/icon.svg "$tree/share/icons/hicolor/scalable/apps/storyloom.svg"
 install -Dm644 assets/brand/icon.png "$tree/share/icons/hicolor/512x512/apps/storyloom.png"
+mkdir -p "$tree/share/storyloom"
+cp -R assets/dictionaries "$tree/share/storyloom/dictionaries"
 packaging/licences.py "$tree/share/doc/storyloom" "$target"
 tar -czf "$out/$name.tar.gz" --sort=name --owner=0 --group=0 -C "$work" "$name"
 
