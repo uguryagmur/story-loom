@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Opens books with StoryLoom.app as a double click in the Finder does: one while the app is
+# closed and one while it runs. The list of recent books in its settings tells what it opened.
+#
+#     packaging/macos/smoke.sh <StoryLoom.app>
+set -euo pipefail
+app=$(cd "$1" && pwd)
+work=$(mktemp -d)
+export STORYLOOM_DATA=$work/data
+running() { pgrep -f "$app/Contents/MacOS/storyloom" >/dev/null; }
+finish() {
+    pkill -f "$app/Contents/MacOS/storyloom" || true
+    rm -rf "$work"
+}
+trap finish EXIT
+
+python3 - "$work" <<'EOF'
+import json, sys, zipfile
+for title in ["Kış Güneşi", "Işık"]:
+    book = {
+        "next_id": 2,
+        "nodes": {"1": {"kind": "Volume"}},
+        "shelf": [1],
+        "volumes": {"1": {"info": {"title": title}}},
+    }
+    with zipfile.ZipFile(f"{sys.argv[1]}/{title}.loom", "w") as file:
+        file.writestr("book.json", json.dumps({"format": 1, "book": book}))
+EOF
+
+# Waits until the app has opened the book, and checks that it is still there two seconds later.
+opened() {
+    for _ in $(seq 60); do
+        if grep -qF "$1.loom" "$STORYLOOM_DATA/settings.json" 2>/dev/null; then
+            sleep 2
+            running || { echo "smoke: StoryLoom ended after opening $1" >&2; exit 1; }
+            echo "opened: $1"
+            return
+        fi
+        sleep 0.5
+    done
+    echo "smoke: $1 was not opened" >&2
+    running && echo "StoryLoom is running" >&2
+    cat "$STORYLOOM_DATA/settings.json" >&2 || true
+    exit 1
+}
+
+open --env "STORYLOOM_DATA=$STORYLOOM_DATA" -a "$app" "$work/Kış Güneşi.loom"
+opened "Kış Güneşi"
+[ "$(pgrep -f "$app/Contents/MacOS/storyloom" | wc -l)" -eq 1 ]
+open -a "$app" "$work/Işık.loom"
+opened "Işık"
+if [ "$(pgrep -f "$app/Contents/MacOS/storyloom" | wc -l)" -ne 1 ]; then
+    echo "smoke: the second book started a second StoryLoom" >&2
+    exit 1
+fi

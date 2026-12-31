@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=StoryLoom
+GenericName=Writing Studio
+GenericName[tr]=Yazarlık Stüdyosu
+Comment=Plan, write and publish a series of novels, offline
+Comment[tr]=Roman dizinizi çevrimdışı planlayın, yazın ve yayımlayın
+Exec=storyloom %f
+Icon=storyloom
+Terminal=false
+Categories=Office;WordProcessor;
+Keywords=novel;book;writing;author;roman;kitap;yazar;
+MimeType=application/x-storyloom;
+StartupNotify=true
+StartupWMClass=storyloom

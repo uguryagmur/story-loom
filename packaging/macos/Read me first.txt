@@ -1,0 +1,23 @@
+StoryLoom
+
+1. Drag StoryLoom onto the folder Applications.
+2. Open it there. The first time, macOS says that it cannot check StoryLoom,
+   because StoryLoom is not registered with Apple. Close this message.
+3. Open System Settings, Privacy & Security, scroll down, and click
+   "Open Anyway" next to StoryLoom. From then on it opens with a double click,
+   and so do your books.
+
+After an update macOS may ask step 3 again, and whether StoryLoom may use
+the folder Documents. Your books are there.
+
+----------------------------------------------------------------------------
+
+1. StoryLoom'u Applications (Uygulamalar) klasörünün üzerine sürükleyin.
+2. Oradan açın. macOS ilk seferinde StoryLoom'u denetleyemediğini söyler,
+   çünkü StoryLoom Apple'a kayıtlı değildir. Bu iletiyi kapatın.
+3. Sistem Ayarları'nda Gizlilik ve Güvenlik'i açın, aşağı kaydırın ve
+   StoryLoom'un yanındaki "Yine de Aç" düğmesine tıklayın. Bundan sonra
+   StoryLoom da kitaplarınız da çift tıklamayla açılır.
+
+Bir güncellemeden sonra macOS 3. adımı yeniden isteyebilir ve StoryLoom'un
+Belgeler klasörünü kullanıp kullanamayacağını sorabilir. Kitaplarınız oradadır.
