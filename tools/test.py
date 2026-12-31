@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -75,7 +76,10 @@ def run(name, command, folder, env):
         command, cwd=folder, env=env, text=True,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
-    return name, done.returncode, done.stdout, time.monotonic() - start
+    output = done.stdout
+    if done.returncode < 0:
+        output += f"\npanicked: the program was ended by {signal.Signals(-done.returncode).name}\n"
+    return name, done.returncode, output, time.monotonic() - start
 
 
 def speed(options):

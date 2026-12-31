@@ -48,14 +48,15 @@ pub fn block_network() -> Guard {
 pub fn block_network() -> Guard {
     use std::ffi::{c_char, c_int};
     unsafe extern "C" {
-        static kSBXProfileNoInternet: *const c_char;
+        /// In C this is an array, so its address is the text.
+        static kSBXProfileNoInternet: c_char;
         fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
     }
     const SANDBOX_NAMED: u64 = 1;
     let mut error = std::ptr::null_mut();
     // SAFETY: documented in sandbox_init(3); the profile name is a constant of libSystem. An
     // error message would leak once, which does not matter.
-    let ok = unsafe { sandbox_init(kSBXProfileNoInternet, SANDBOX_NAMED, &raw mut error) == 0 };
+    let ok = unsafe { sandbox_init(&raw const kSBXProfileNoInternet, SANDBOX_NAMED, &raw mut error) == 0 };
     if ok { Guard::Enforced } else { Guard::Unavailable }
 }
 

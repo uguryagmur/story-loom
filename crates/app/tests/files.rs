@@ -850,6 +850,7 @@ fn a_manuscript_dropped_on_the_window_is_offered_for_import() {
 /// Writes the questions about files to target/shots/file-*.png.
 #[test]
 #[ignore = "writes pictures instead of checking anything"]
+#[cfg(unix)]
 fn pictures() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
     fs::create_dir_all(&dir).unwrap();
