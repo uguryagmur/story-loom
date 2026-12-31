@@ -130,7 +130,7 @@ pub fn colors(ui: &mut Ui, t: &Theme, value: &mut Rgb) -> bool {
                 let ring = Stroke::new(1.5, if on { t.text } else { t.faint });
                 ui.painter().circle_stroke(rect.center(), 12.0, ring);
             }
-            let name = format!("{} {}", tr("Colour"), i + 1);
+            let name = tr!("Colour {n}", n = i + 1);
             r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, &name));
             if r.clicked() && !on {
                 (*value, changed) = (c, true);

@@ -93,7 +93,7 @@ impl Survey {
             }
         }
 
-        let unprintable = unprintable(book, volume);
+        let unprintable = unprintable(book, volume, &crate::fonts::for_print());
         s.sign_after = unprintable.first().map(|u| u.after.clone()).unwrap_or_default();
         for found in unprintable {
             let place = match found.spot {
@@ -275,11 +275,12 @@ mod tests {
 
     #[test]
     fn signs_without_a_letter_in_the_fonts_are_named_with_their_scenes() {
+        crate::fonts::fix(&[]);
         let mut b = Book::new("Işık", "Ela", Language::Turkish);
         let (v, scene) = (b.first(), b.scenes()[0]);
         b.node_mut(scene).title = "Mesaj".into();
         b.node_mut(scene).text = "“Şimdi…” 🙂\nâ — 漢 🙂".into();
-        b.volume_mut(v).info.author = "Ela ॐ".into();
+        b.volume_mut(v).info.author = "Ela ཨ".into();
         b.volume_mut(v).matter.epigraph = "漢".into();
         let find = |b: &Book, format| {
             let checks = Survey::of(b, v).checks(b, v, format);

@@ -1,6 +1,7 @@
 //! What the book can become, the measures of its pages, the name of the file, and writing it.
 
 use crate::{
+    fonts,
     i18n::{tr, tr_in},
     icons,
 };
@@ -113,7 +114,7 @@ impl Format {
             Self::Epub => {
                 export::epub(book, volume, &jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
             }
-            Self::Pdf => export::pdf(book, volume, pdf),
+            Self::Pdf => export::pdf(book, volume, pdf, &fonts::for_print()),
             Self::Markdown => Ok(export::markdown(book, volume).into_bytes()),
             Self::Text => Ok(export::text(book, volume).into_bytes()),
         }

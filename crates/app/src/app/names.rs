@@ -1,8 +1,13 @@
 //! Names and places of book files.
 
-use crate::{i18n::tr, prefs::Recent, session::Session, tree};
+use crate::{
+    i18n::{self, tr},
+    prefs::Recent,
+    session::Session,
+    tree,
+};
 use loom_core::{
-    Book,
+    Book, Language,
     store::{BookFile, Key, StoreError},
 };
 use std::{
@@ -49,6 +54,33 @@ fn free(folder: &Path, name: &str, from: u32) -> (u32, PathBuf) {
 }
 pub fn free_path(folder: &Path, name: &str) -> PathBuf {
     free(folder, name, 1).1
+}
+
+/// "2027-03-04 0930": a time that may stand in the name of a file.
+pub fn stamp(when: &str) -> String {
+    when.replace('T', " ").replace(':', "")
+}
+/// The name of the file with her changes, beside a version from outside.
+pub fn mine(book: &str, when: &str) -> String {
+    tr!("{book} (my version {when})##name of a file, without / and :", book = book, when = when)
+}
+/// The name of the file made from an earlier version.
+pub fn earlier(book: &str, when: &str) -> String {
+    tr!("{book} (version {when})##name of a file, without / and :", book = book, when = when)
+}
+/// Whether [`mine`] or [`earlier`] gave this name, in whatever language the menus were then.
+pub fn is_version(name: &str, book: &str) -> bool {
+    let now = i18n::language();
+    let found = Language::ALL.into_iter().any(|language| {
+        i18n::set(language);
+        [mine, earlier].iter().any(|named| {
+            let pattern = named(book, "\n");
+            let (before, after) = pattern.split_once('\n').unwrap_or((&pattern, ""));
+            name.strip_prefix(before).is_some_and(|rest| rest.contains(after))
+        })
+    });
+    i18n::set(now);
+    found
 }
 
 /// Writes a book to a new file. Never replaces anything: a taken name gets a number.
@@ -126,7 +158,6 @@ pub fn show_in_folder(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::Language;
 
     #[test]
     fn titles_become_file_names() {
@@ -155,6 +186,19 @@ mod tests {
         assert_eq!(file_for(&book), "Tuz Yolu");
         book.title = " ".into();
         assert_eq!(file_for(&book), "Kül");
+    }
+
+    #[test]
+    fn versions_are_known_by_their_name() {
+        for language in Language::ALL {
+            i18n::set(language);
+            for name in [mine("Kış", "2027-03-04 0930"), earlier("Kış", "2027-03-04 0930") + " 2"] {
+                i18n::set(Language::EnglishUs);
+                assert!(is_version(&name, "Kış") && !is_version(&name, "Yaz"), "{name}");
+            }
+        }
+        assert!(!is_version("Kış", "Kış") && !is_version("Kış 2", "Kış"));
+        assert_eq!(i18n::language(), Language::EnglishUs);
     }
 
     #[test]

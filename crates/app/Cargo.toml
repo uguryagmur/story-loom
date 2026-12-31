@@ -23,6 +23,7 @@ skrifa = { version = "0.49", default-features = false, features = ["std"] }
 # The order of Arabic text with numbers and Latin words in it.
 unicode-bidi = "0.3"
 unicode-segmentation.workspace = true
+sys-locale = "0.3"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 
 # The graphics interface each system supports best.

@@ -159,7 +159,7 @@ impl Split {
                             });
                         });
                     }
-                    widgets::section(ui, &t, tr("Notes"));
+                    widgets::section(ui, &t, tr("Notes##about a character or place"));
                     self.editor.show(ui, cx, &[TextRef::Sheet(id)], Layout::Notes);
                     ui.add_space(8.0);
                     if widgets::quiet(ui, &t, icons::EXTERNAL_LINK, tr("Open in World")).clicked() {

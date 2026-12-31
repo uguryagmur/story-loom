@@ -72,7 +72,7 @@ fn kept_changes_are_offered_until_the_file_is_newer() {
     d.command(Key::Comma);
     d.click("Safety");
     d.click("Earlier versions…");
-    assert!(d.sees("Changes that could not be saved"));
+    assert!(d.sees("Open the changes that could not be saved: "));
     d.click("Close");
     d.write(" Yeni.");
     d.until_saved();

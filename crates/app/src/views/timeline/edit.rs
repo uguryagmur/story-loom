@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn beats_stay_in_order() {
         let mut b = sample::book();
-        b.structure = templates::structures(b.language).into_iter().next();
+        b.structure = templates::structures(|text| crate::i18n::tr_in(b.language, text)).into_iter().next();
         let names = |b: &Book| -> Vec<String> {
             b.structure.iter().flat_map(|s| &s.beats).map(|b| b.name.clone()).collect()
         };

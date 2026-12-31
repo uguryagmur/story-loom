@@ -2,7 +2,13 @@
 
 use super::{Binder, ROW};
 use crate::tree::{self, Row};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::{NodeId, NodeKind};
 
@@ -50,14 +56,20 @@ impl Binder {
             let y = rect.center().y;
             let icon = widgets::line(ui, widgets::text(icons::TRASH_2, 14.0, 400.0, t.muted), 20.0);
             widgets::paint_line(ui, rect.left() + 6.0, y, icon);
-            let label = widgets::line(ui, widgets::text(tr("Trash"), 13.0, 500.0, t.muted), 150.0);
+            let label = widgets::line(
+                ui,
+                widgets::text(tr("Trash##the place for deleted scenes"), 13.0, 500.0, t.muted),
+                150.0,
+            );
             widgets::paint_line(ui, rect.left() + 28.0, y, label);
             if !trashed.is_empty() {
-                let n = widgets::text(trashed.len().to_string(), 11.5, 450.0, t.muted);
+                let n = widgets::text(widgets::number(trashed.len()), 11.5, 450.0, t.muted);
                 let n = widgets::line(ui, n, 60.0);
                 widgets::paint_line(ui, rect.right() - 8.0 - n.size().x, y, n);
             }
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr("Trash")));
+            r.widget_info(|| {
+                WidgetInfo::labeled(Role::Button, true, tr("Trash##the place for deleted scenes"))
+            });
             if r.clicked() {
                 self.trash_open = !self.trash_open;
             }
@@ -81,7 +93,7 @@ impl Binder {
                     let g = widgets::line(ui, widgets::text(&name, 13.0, 450.0, t.text), room - 28.0);
                     let (rect, _) = ui.allocate_exact_size(vec2(room, ROW), Sense::hover());
                     widgets::paint_line(ui, rect.left() + 28.0, rect.center().y, g);
-                    let hint = format!("{} {name}", tr("Restore"));
+                    let hint = tr!("Restore {name}", name = name);
                     if widgets::icon_button(ui, t, icons::ARCHIVE_RESTORE, &hint, false).clicked() {
                         Self::restore(cx, *id);
                     }
@@ -104,11 +116,10 @@ impl Binder {
             return;
         }
         let words: usize = cx.book.trash().to_vec().iter().map(|id| cx.counts.words(cx.book, *id)).sum();
-        let body = format!(
-            "{} {} {}",
-            tr("Everything in the trash is deleted for good, together with its notes:"),
-            widgets::number(words),
-            tr("words.")
+        let body = count!(
+            words,
+            "Everything in the trash is deleted for good, together with its notes: {n} word.",
+            "Everything in the trash is deleted for good, together with its notes: {n} words.",
         );
         let head = tr("Empty the trash?");
         if let Some(yes) = widgets::confirm(ctx, &cx.theme, "empty-trash", head, &body, tr("Empty trash")) {

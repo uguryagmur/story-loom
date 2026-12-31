@@ -1,6 +1,6 @@
 //! The line below the text: how long everything is, and today's writing.
 
-use super::{count, volume::Length};
+use super::volume::{self, Length};
 use crate::tree::{self, Row};
 use crate::{clock, cx::Cx, i18n::tr, widgets};
 use eframe::egui::*;
@@ -79,8 +79,8 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) {
     }
 }
 
-fn text(rank: u8, name: &str, value: &str, hint: String) -> Item {
-    Item { rank, shown: Shown::Text(format!("{name} {value}")), hint }
+fn text(rank: u8, text: String, hint: String) -> Item {
+    Item { rank, shown: Shown::Text(text), hint }
 }
 
 /// Scene, chapter, book and series.
@@ -89,23 +89,31 @@ fn lengths(cx: &mut Cx, rows: &[Row], all: usize) -> Vec<Item> {
     let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
     let scene = selected.filter(|i| rows[*i].kind == NodeKind::Scene);
     let chapter = selected.and_then(|i| tree::around(rows, i, NodeKind::Chapter));
-    for (rank, at, name) in [(0, scene, tr("Scene")), (5, chapter, tr("Chapter"))] {
-        if let Some(i) = at {
-            let n = widgets::number(cx.counts.words(cx.book, rows[i].id));
-            let title = tree::name(cx.book, rows[i].id, rows[i].number);
-            out.push(text(rank, name, &n, title));
-        }
+    let mut add = |rank, i: usize, said: fn(String) -> String| {
+        let n = widgets::number(cx.counts.words(cx.book, rows[i].id));
+        out.push(text(rank, said(n), tree::name(cx.book, rows[i].id, rows[i].number)));
+    };
+    if let Some(i) = scene {
+        add(0, i, |n| tr!("Scene {words}##how many words the scene has", words = n));
+    }
+    if let Some(i) = chapter {
+        add(5, i, |n| tr!("Chapter {words}##how many words the chapter has", words = n));
     }
     let volume = cx.volume();
     let length = Length::of(cx, volume);
     let title = tree::name(cx.book, volume, None);
-    out.push(text(2, tr("Book"), &length.spoken(), title));
+    out.push(text(
+        2,
+        tr!("Book {length}##such as “Book 20 of 80,000 words”", length = length.spoken()),
+        title,
+    ));
     if let Some(part) = length.part() {
         out.push(Item { rank: 3, shown: Shown::Part(part), hint: String::new() });
     }
     if cx.book.is_series() {
-        let hint = format!("{}: {}", tr("The whole series"), count(all));
-        out.push(text(4, tr("All books"), &widgets::number(all), hint));
+        let hint = tr!("The whole series: {words}", words = volume::words(all));
+        let all = widgets::number(all);
+        out.push(text(4, tr!("All books {words}##how many words they have", words = all), hint));
     }
     out
 }
@@ -116,12 +124,18 @@ fn today(cx: &Cx) -> Vec<Item> {
     let mut out = vec![];
     let language = cx.book.language.native();
     out.push(Item { rank: 7, shown: Shown::Text(language.into()), hint: String::new() });
-    let mut value = widgets::number(written);
+    let words = widgets::number(written);
+    let mut said = tr!("Today {words}##how many words she wrote today", words = words);
     if let Some(goal) = cx.book.goals.daily_words.filter(|g| *g > 0) {
-        value = format!("{value} {} {}", tr("of"), widgets::number(goal as usize));
+        let goal_text = widgets::number(goal as usize);
+        said = tr!(
+            "Today {words} of {goal}##words written today, and the goal",
+            words = words,
+            goal = goal_text
+        );
         let part = written as f32 / goal as f32;
         out.push(Item { rank: 6, shown: Shown::Part(part), hint: String::new() });
     }
-    out.push(text(1, tr("Today"), &value, tr("Words written today").into()));
+    out.push(text(1, said, tr("Words written today").into()));
     out
 }

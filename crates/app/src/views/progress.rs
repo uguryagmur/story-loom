@@ -9,14 +9,14 @@ mod way;
 use crate::{
     clock,
     cx::{Command, Cx},
-    i18n::tr,
-    views::publish::books,
+    i18n::{self, count, tr},
+    views::{publish::books, write::volume},
     widgets::{self, number, text},
 };
 use charts::Column;
 use eframe::egui::*;
 use facts::{Facts, duration, written};
-use loom_core::{Book, NodeId};
+use loom_core::{Book, Language, NodeId};
 
 /// Days in the chart of the last weeks.
 const RECENT: usize = 42;
@@ -26,8 +26,8 @@ const SHARES: usize = 6;
 #[derive(Default)]
 pub struct ProgressView {
     facts: Facts,
-    /// The project, the book, the revision and the day `facts` are from.
-    of: Option<(String, Option<NodeId>, u64, String)>,
+    /// The project, the book, the revision, the day and the language `facts` are from.
+    of: Option<(String, Option<NodeId>, u64, String, Language)>,
     /// All books of a series together and not only one.
     all: bool,
 }
@@ -39,7 +39,7 @@ impl ProgressView {
         }
         let now = cx.volume();
         let volume = (!(self.all && cx.book.is_series())).then_some(now);
-        let now = Some((cx.book.uid.clone(), volume, *cx.revision, clock::today()));
+        let now = Some((cx.book.uid.clone(), volume, *cx.revision, clock::today(), i18n::language()));
         if self.of != now {
             self.facts = Facts::of(cx.book, volume, cx.counts, &clock::today());
             self.of = now;
@@ -62,7 +62,11 @@ impl ProgressView {
                     self.all = false;
                 }
                 if way::shown(f) {
-                    let pace = format!("{} {}", number(f.pace), tr("words a day in the last four weeks"));
+                    let pace = count!(
+                        f.pace,
+                        "{n} word a day in the last four weeks",
+                        "{n} words a day in the last four weeks",
+                    );
                     card(ui, cx, tr("The way to the goal"), &pace, |ui, cx| way::chart(ui, &cx.theme, f));
                 }
                 goals(ui, cx, volume);
@@ -78,7 +82,7 @@ impl ProgressView {
     }
 }
 
-/// "All books · 130 days of writing · at most 12 in a row"
+/// "All books · 130 days of writing · at most 12 days in a row"
 fn year_note(f: &Facts, series: bool) -> String {
     let wrote = f.days.iter().filter(|d| d.1.added > 0).count();
     let mut parts = vec![];
@@ -87,11 +91,10 @@ fn year_note(f: &Facts, series: bool) -> String {
     }
     match wrote {
         0 => parts.push(tr("Every day you write is woven in here").into()),
-        1 => parts.push(format!("1 {}", tr("day of writing"))),
-        n => parts.push(format!("{n} {}", tr("days of writing"))),
+        n => parts.push(count!(n, "{n} day of writing", "{n} days of writing")),
     }
     if f.longest > 1 {
-        parts.push(format!("{} {} {}", tr("at most"), f.longest, tr("in a row")));
+        parts.push(count!(f.longest, "at most {n} day in a row", "at most {n} days in a row"));
     }
     parts.join(" · ")
 }
@@ -140,20 +143,22 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.add_space(4.0);
                 {
-                    let of = match f.goal {
-                        Some(goal) => format!("{} {} {}", tr("of"), number(goal), tr("words")),
-                        None if f.words == 1 => tr("word").into(),
-                        None => tr("words").into(),
-                    };
-                    let words = widgets::line(ui, widgets::title(number(f.words), 42.0, t.text), 400.0);
-                    let size = vec2(ui.available_width(), words.size().y);
+                    let [before, words, after] = length(f.words, f.goal);
+                    let large = widgets::line(ui, widgets::title(&words, 42.0, t.text), 400.0);
+                    let size = vec2(ui.available_width(), large.size().y);
                     let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
-                    let y = rect.center().y;
-                    let x = widgets::paint_line(ui, rect.left(), y, words) + 12.0;
+                    let (mut x, y) = (rect.left(), rect.center().y);
                     // On the same base line as the large number.
-                    let of_line = widgets::line(ui, text(&of, 15.0, 450.0, t.muted), rect.right() - x);
-                    widgets::paint_line(ui, x, y + 9.0, of_line);
-                    let name = format!("{} {of}", number(f.words));
+                    let small = |ui: &Ui, x: f32, s: &str| {
+                        let l = widgets::line(ui, text(s.trim(), 15.0, 450.0, t.muted), rect.right() - x);
+                        widgets::paint_line(ui, x, y + 9.0, l) + 12.0
+                    };
+                    if !before.is_empty() {
+                        x = small(ui, x, &before);
+                    }
+                    x = widgets::paint_line(ui, x, y, large) + 12.0;
+                    small(ui, x, &after);
+                    let name = before + &words + &after;
                     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
                 }
                 ui.label(text(f.outlook(), 14.0, 450.0, t.muted));
@@ -166,19 +171,28 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                     let value = number(today);
                     let note = match f.daily {
                         Some(goal) if today >= goal => tr("your goal for the day is done").into(),
-                        Some(goal) => format!("{} {} {}", tr("of"), number(goal), tr("words")),
-                        None => tr("words").into(),
+                        Some(goal) => count!(
+                            goal,
+                            "of {n} word##below a large number: words written today, of the goal",
+                            "of {n} words##below a large number: words written today, of the goal",
+                        ),
+                        None => count!(today, "word##below a large number", "words##below a large number"),
                     };
                     let series = cx.book.is_series();
-                    let head = if series { tr("Today, all books") } else { tr("Today") };
+                    let head =
+                        if series { tr("Today, all books") } else { tr("Today##above a number of words") };
                     figure(&mut ui[0], cx, head, &value, &note, f.daily.is_some());
-                    let days = if f.streak == 1 { tr("day") } else { tr("days") };
-                    let note = if f.streak == 0 { tr("start whenever you like") } else { tr("of writing") };
-                    figure(&mut ui[1], cx, tr("In a row"), &format!("{} {days}", f.streak), note, false);
+                    let note = if f.streak == 0 {
+                        tr("start whenever you like##above it stands “0 days”")
+                    } else {
+                        tr("of writing##above it stands “3 days”")
+                    };
+                    let days = count!(f.streak, "{n} day", "{n} days");
+                    figure(&mut ui[1], cx, tr("In a row##above “3 days of writing”"), &days, note, false);
                     let note = match f.today.minutes {
-                        0 if series => tr("with this series").into(),
-                        0 => tr("with this book").into(),
-                        m => format!("{} {}", duration(m.into()), tr("of it today")),
+                        0 if series => tr("with this series##above it stands how long").into(),
+                        0 => tr("with this book##above it stands how long").into(),
+                        m => tr!("{time} of it today", time = duration(m.into())),
                     };
                     figure(&mut ui[2], cx, tr("Time spent"), &duration(f.minutes), &note, false);
                 });
@@ -187,19 +201,45 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     });
 }
 
+/// "12,345 of 80,000 words" as what stands before the first number, the number and the rest.
+fn length(words: usize, goal: Option<usize>) -> [String; 3] {
+    let number = number(words);
+    let (sentence, place) = match goal {
+        // A sign that no translation has finds the right one of the two numbers.
+        Some(goal) => (volume::words_of("\n", goal), "\n"),
+        None => (volume::words(words), number.as_str()),
+    };
+    match sentence.split_once(place) {
+        Some((before, after)) => [before.into(), number, after.into()],
+        None => [String::new(), sentence, String::new()], // "one word"
+    }
+}
+
+/// In a column, which would spread a text of two lines over its whole width.
+fn left(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.with_layout(Layout::top_down(Align::Min), add);
+}
+
 /// `ring` marks the figure that the inner ring shows.
 fn figure(ui: &mut Ui, cx: &Cx, head: &str, value: &str, note: &str, ring: bool) {
     let t = cx.theme;
     ui.spacing_mut().item_spacing.y = 3.0;
     ui.horizontal(|ui| {
-        ui.label(text(head, 12.0, 600.0, t.muted));
+        ui.scope(|ui| {
+            ui.set_max_width(ui.available_width() - if ring { 18.0 } else { 0.0 });
+            ui.add(Label::new(text(head, 12.0, 600.0, t.muted)).truncate());
+        });
         if ring {
             let (sign, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
             ui.painter().circle_stroke(sign.center(), 3.5, Stroke::new(2.2, t.good));
         }
     });
-    ui.label(widgets::title(value, 21.0, t.text));
-    ui.label(text(note, 12.0, 450.0, t.muted));
+    left(ui, |ui| {
+        let long = widgets::line(ui, widgets::title(value, 21.0, t.text), f32::INFINITY).size().x;
+        let size = if long > ui.available_width() { 16.0 } else { 21.0 };
+        ui.label(widgets::title(value, size, t.text));
+        ui.label(text(note, 12.0, 450.0, t.muted));
+    });
 }
 
 /// How long every book of the series is. Returns the one that was clicked.
@@ -224,7 +264,7 @@ fn goals(ui: &mut Ui, cx: &mut Cx, volume: Option<NodeId>) {
             goal(&mut ui[(all - 2) % fields], cx, tr("Words per day"), "500", |b, _| {
                 &mut b.goals.daily_words
             });
-            goal(&mut ui[(all - 1) % fields], cx, tr("Words per session"), "250", |b, _| {
+            goal(&mut ui[(all - 1) % fields], cx, tr("Words per session##of writing"), "250", |b, _| {
                 &mut b.goals.session_words
             });
         });
@@ -232,7 +272,7 @@ fn goals(ui: &mut Ui, cx: &mut Cx, volume: Option<NodeId>) {
 }
 
 fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Book, NodeId) -> &mut Option<u32>) {
-    widgets::section(ui, &cx.theme, name);
+    left(ui, |ui| widgets::section(ui, &cx.theme, name));
     let volume = cx.volume();
     // Reading through `get` copies shared parts at most once; it changes nothing.
     let mut value = *get(cx.book, volume);
@@ -246,7 +286,7 @@ fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Book, Nod
 }
 
 fn deadline(ui: &mut Ui, cx: &mut Cx) {
-    widgets::section(ui, &cx.theme, tr("Deadline"));
+    left(ui, |ui| widgets::section(ui, &cx.theme, tr("Deadline")));
     let volume = cx.volume();
     let now = cx.book.volume(volume).deadline.clone();
     if let Some(day) = date::field(ui, &cx.theme, tr("Deadline"), now.as_deref()) {
@@ -257,7 +297,7 @@ fn deadline(ui: &mut Ui, cx: &mut Cx) {
 fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     let days = &f.days[f.days.len().saturating_sub(RECENT)..];
     let total: usize = days.iter().map(|d| written(&d.1)).sum();
-    let mut note = format!("{} {}", number(total), if total == 1 { tr("word") } else { tr("words") });
+    let mut note = volume::words(total);
     if cx.book.is_series() {
         note = format!("{} · {note}", tr("All books"));
     }
@@ -266,7 +306,7 @@ fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
             let label = match days.len() - 1 - i {
                 0 => tr("Today").into(),
                 // Every seventh day, but not right beside "Today".
-                n if n % 7 == 0 => clock::spoken(date).rsplit_once(' ').map_or(String::new(), |d| short(d.0)),
+                n if n % 7 == 0 => clock::day_month(date),
                 _ => String::new(),
             };
             Column { value: written(day), label, tip: charts::day_tip(date, day) }
@@ -276,40 +316,35 @@ fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     });
 }
 
-/// "14 March" as "14 Mar".
-fn short(day: &str) -> String {
-    let (day, month) = day.split_once(' ').unwrap_or((day, ""));
-    format!("{day} {}", month.chars().take(3).collect::<String>())
-}
-
 fn chapters(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     if f.words == 0 || f.chapters.is_empty() {
         return;
     }
     let average = number(f.words / f.chapters.len().max(1));
-    card(ui, cx, tr("Words per chapter"), &format!("{} {average}", tr("On average")), |ui, cx| {
-        let slot = ui.available_width() / f.chapters.len() as f32;
-        let column = |(i, c): (usize, &facts::Chapter)| {
-            let label = if slot > 44.0 {
-                c.name.clone()
-            } else if i % (24.0 / slot).ceil() as usize == 0 {
-                (i + 1).to_string()
-            } else {
-                String::new()
+    card(
+        ui,
+        cx,
+        tr("Words per chapter"),
+        &tr!("On average {n}##words per chapter", n = average),
+        |ui, cx| {
+            let slot = ui.available_width() / f.chapters.len() as f32;
+            let column = |(i, c): (usize, &facts::Chapter)| {
+                let label = if slot > 44.0 {
+                    c.name.clone()
+                } else if i % (24.0 / slot).ceil() as usize == 0 {
+                    number(i + 1)
+                } else {
+                    String::new()
+                };
+                Column { value: c.words, label, tip: vec![c.name.clone(), volume::words(c.words)] }
             };
-            let words = if c.words == 1 { tr("word") } else { tr("words") };
-            Column {
-                value: c.words,
-                label,
-                tip: vec![c.name.clone(), format!("{} {words}", number(c.words))],
+            let items: Vec<Column> = f.chapters.iter().enumerate().map(column).collect();
+            let clicked = charts::columns(ui, &cx.theme, tr("Words per chapter"), &items, None, true);
+            if let Some(id) = clicked.and_then(|i| f.chapters[i].id) {
+                cx.commands.push(Command::Write(id));
             }
-        };
-        let items: Vec<Column> = f.chapters.iter().enumerate().map(column).collect();
-        let clicked = charts::columns(ui, &cx.theme, tr("Words per chapter"), &items, None, true);
-        if let Some(id) = clicked.and_then(|i| f.chapters[i].id) {
-            cx.commands.push(Command::Write(id));
-        }
-    });
+        },
+    );
 }
 
 /// Status, point of view and plotlines, beside each other if there is room.
@@ -338,10 +373,34 @@ fn scenes(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
         for (i, (head, shares, hint)) in lists.into_iter().enumerate() {
             show(i + 1, head, &|ui| {
                 if shares.is_empty() {
-                    ui.label(text(hint, 13.0, 400.0, t.muted));
+                    left(ui, |ui| _ = ui.label(text(hint, 13.0, 400.0, t.muted)));
                 }
                 charts::shares(ui, &t, shares, f.scenes, SHARES);
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_large_number_is_found_in_its_sentence() {
+        assert_eq!(length(1234, Some(1234)), ["", "1,234", " of 1,234 words"]);
+        assert_eq!(length(0, Some(1)), ["", "0", " of 1 word"]);
+        assert_eq!([length(1, None), length(20, None)], [["", "1", " word"], ["", "20", " words"]]);
+    }
+
+    #[test]
+    fn the_year_is_told_with_one_day_and_with_several() {
+        let day = |added| (String::from("2027-03-04"), loom_core::Day { added, ..Default::default() });
+        let note = |days: &[u32], longest| {
+            let days = days.iter().map(|n| day(*n)).collect();
+            year_note(&Facts { days, longest, ..Facts::default() }, true)
+        };
+        assert_eq!(note(&[0], 0), "All books · Every day you write is woven in here");
+        assert_eq!(note(&[5, 0], 1), "All books · 1 day of writing");
+        assert_eq!(note(&[5, 5], 2), "All books · 2 days of writing · at most 2 days in a row");
+    }
 }

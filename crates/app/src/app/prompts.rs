@@ -11,7 +11,7 @@ use crate::{
         password::{Secret, secret_field},
         question,
     },
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     prefs::file_name,
     theme::Theme,
@@ -97,16 +97,22 @@ pub struct Facts<'a> {
     pub new_password: Option<bool>,
 }
 
+/// Two whole sentences, one after the other.
+pub fn sentences(first: &str, second: &str) -> String {
+    tr!("{first} {second}##two whole sentences with their full stops", first = first, second = second)
+}
+
 /// An error as a heading and a text that says what to do.
 pub fn explain(error: &StoreError) -> (String, String) {
     let (head, body) = match error {
         StoreError::NeedsPassword => (tr("This book has a password"), tr("Type its password to open it.")),
         StoreError::WrongPassword => (tr("The password is not right"), tr("Try it again.")),
         StoreError::Damaged(what) => {
-            let body = tr(
-                "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine.",
+            let body = tr!(
+                "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})",
+                details = what
             );
-            return (tr("This book is damaged").into(), format!("{body} ({what})"));
+            return (tr("This book is damaged").into(), body);
         }
         StoreError::TooNew => (
             tr("This book needs a newer StoryLoom"),
@@ -149,7 +155,9 @@ pub fn explain(error: &StoreError) -> (String, String) {
                     "The system does not allow it to read or write there. Choose another folder, or allow it in the settings of the system.",
                 ),
             ),
-            _ => return (tr("The file cannot be used").into(), format!("{} {e}", tr("The system says:"))),
+            _ => {
+                return (tr("The file cannot be used").into(), tr!("The system says: {error}", error = e));
+            }
         },
     };
     (head.into(), body.into())
@@ -255,7 +263,8 @@ fn password(
     let enter = ui.input(|i| i.key_pressed(Key::Enter));
     buttons(ui, |ui| {
         let ready = !value.is_empty() && !waiting;
-        let open = ui.add_enabled_ui(ready, |ui| widgets::primary(ui, t, icons::LOCK_OPEN, tr("Open"))).inner;
+        let open =
+            ui.add_enabled_ui(ready, |ui| widgets::primary(ui, t, icons::LOCK_OPEN, tr("Open##verb"))).inner;
         if ready && (open.clicked() || enter) {
             answer = Answer::Open(source.clone(), Some(std::mem::take(value)));
         }
@@ -327,8 +336,14 @@ fn cannot_open(ui: &mut Ui, t: &Theme, source: &Source, error: &StoreError) -> A
 fn not_saved(ui: &mut Ui, t: &Theme, facts: &Facts, error: Option<&String>) -> Answer {
     let mut answer = Answer::Stay;
     let head = tr("Your last changes are not saved yet");
-    let (why, what) = facts.problem.map(explain).unwrap_or_default();
-    words(ui, t, head, &format!("{why}. {what}"));
+    let why = facts.problem.map(explain).map(|(problem, advice)| {
+        tr!(
+            "{problem}. {advice}##a short sentence without a full stop, then whole ones",
+            problem = problem,
+            advice = advice
+        )
+    });
+    words(ui, t, head, &why.unwrap_or_default());
     if let Some(path) = facts.path {
         file_line(ui, t, path);
     }
@@ -375,7 +390,12 @@ fn files(ui: &mut Ui, t: &Theme, head: &str, body: &str, paths: &[PathBuf]) -> A
     words(ui, t, head, body);
     paths.iter().take(SHOWN).for_each(|path| file_line(ui, t, path));
     if let Some(more) = paths.len().checked_sub(SHOWN).filter(|n| *n > 0) {
-        ui.label(widgets::text(format!("+ {more}"), 12.5, 500.0, t.muted));
+        ui.label(widgets::text(
+            count!(more, "and {n} more file", "and {n} more files"),
+            12.5,
+            500.0,
+            t.muted,
+        ));
     }
     buttons(ui, |ui| {
         if widgets::primary(ui, t, "", tr("OK")).clicked() {

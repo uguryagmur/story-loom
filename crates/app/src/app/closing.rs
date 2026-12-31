@@ -4,7 +4,7 @@ use super::{
     App,
     jobs::{self, Done, Job, Ready},
     look_at,
-    prompts::{Prompt, explain},
+    prompts::{Prompt, explain, sentences},
 };
 use crate::{clock, dialogs::Dialogs, editor::place, i18n::tr, views::Views};
 use eframe::egui::*;
@@ -98,13 +98,13 @@ impl App {
                 self.go_on(ctx);
                 let kept = tr("The last changes are kept among the earlier versions of the book.");
                 if new_password {
-                    self.say(ctx, format!("{kept} {}", tr("The password was not changed.")));
+                    self.say(ctx, sentences(kept, tr("The password was not changed.")));
                 } else {
                     self.say(ctx, kept);
                 }
             }
             Err(e) => {
-                let text = format!("{} {}", tr("A copy could not be made either."), explain(&e).1);
+                let text = sentences(tr("A copy could not be made either."), &explain(&e).1);
                 self.prompt = Some(Prompt::NotSaved { error: Some(text) });
             }
         }

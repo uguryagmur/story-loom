@@ -3,9 +3,12 @@
 use super::facts::{Share, Volume, duration, written};
 use crate::{
     clock,
-    i18n::tr,
+    i18n::{count, tr},
     theme::{Theme, mix},
-    views::publish::books::spine,
+    views::{
+        publish::books::spine,
+        write::volume::{Length, words},
+    },
     widgets::{self, line, number, paint_line, text},
 };
 use eframe::egui::*;
@@ -15,8 +18,8 @@ use std::f32::consts::TAU;
 /// A ring that closes when the goal is reached, with the goal of the day as a finer one inside.
 pub fn ring(ui: &mut Ui, t: &Theme, part: Option<f32>, today: Option<f32>, size: f32) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let percent = part.map(|p| (p * 100.0).floor() as usize);
-    let name = percent.map_or(tr("No goal yet").into(), |p| format!("{p} % {}", tr("of the goal")));
+    let done = part.map(|p| (p * 100.0).floor() as usize);
+    let name = done.map_or(tr("No goal yet").into(), |p| tr!("{n} % of the goal", n = p));
     r.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
     let center = rect.center();
     let arc = |radius: f32, thick: f32, part: f32, id: Id, color: Color32| {
@@ -42,10 +45,10 @@ pub fn ring(ui: &mut Ui, t: &Theme, part: Option<f32>, today: Option<f32>, size:
         let l = line(ui, s, size - 56.0);
         paint_line(ui, center.x - l.size().x / 2.0, center.y + y, l);
     };
-    match percent {
+    match done {
         Some(p) => {
-            middle(-7.0, widgets::title(format!("{p} %"), 32.0, t.text));
-            middle(20.0, text(tr("of the goal"), 12.0, 450.0, t.muted));
+            middle(-7.0, widgets::title(percent(p), 32.0, t.text));
+            middle(20.0, text(tr("of the goal##below a large “45 %”"), 12.0, 450.0, t.muted));
         }
         None => middle(0.0, text(tr("No goal yet"), 13.0, 500.0, t.muted)),
     }
@@ -74,8 +77,9 @@ pub fn columns(
         return None;
     }
     let most = items.iter().map(|c| c.value).max().unwrap_or(0).max(goal.unwrap_or(0)).max(1);
-    let aim =
-        goal.map(|g| line(ui, text(format!("{} {}", tr("Goal"), number(g)), 11.5, 600.0, t.accent), 140.0));
+    let aim = goal.map(|g| {
+        line(ui, text(tr!("Goal: {n}##how many words a day", n = number(g)), 11.5, 600.0, t.accent), 140.0)
+    });
     let beside = aim.as_ref().map_or(0.0, |l| l.size().x + 10.0);
     let plot = Rect::from_min_max(rect.min + vec2(0.0, 22.0), rect.max - vec2(beside, 24.0));
     let slot = plot.width() / items.len() as f32;
@@ -141,14 +145,10 @@ pub fn books(ui: &mut Ui, t: &Theme, items: &[Volume]) -> Option<NodeId> {
     let mut clicked = None;
     for v in items {
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
-        let unit = if v.words == 1 && v.goal.is_none() { tr("word") } else { tr("words") };
-        let words = match v.goal {
-            Some(goal) => format!("{} {} {} {unit}", number(v.words), tr("of"), number(goal)),
-            None => format!("{} {unit}", number(v.words)),
-        };
-        let percent = v.goal.map(|g| format!("{} %", v.words * 100 / g));
-        let due = v.deadline.as_ref().map(|d| format!("{} {}", tr("until"), clock::spoken(d)));
-        let facts = [due, Some(words), percent].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+        let length = Length { words: v.words, goal: v.goal }.spoken();
+        let part = v.goal.map(|g| percent(v.words * 100 / g));
+        let due = v.deadline.as_ref().map(|d| tr!("until {date}##the deadline", date = clock::spoken(d)));
+        let facts = [due, Some(length), part].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {facts}", v.book.name)));
         if r.clicked() {
             clicked = Some(v.book.id);
@@ -197,17 +197,24 @@ pub fn day_tip(date: &str, day: &Day) -> Vec<String> {
         out.push(tr("A day of rest").into());
         return out;
     }
-    let words = written(day);
-    out.push(format!("{} {}", number(words), if words == 1 { tr("word") } else { tr("words") }));
+    out.push(words(written(day)));
     let removed = i64::from(day.added) - day.net;
     if removed > 0 {
-        let (new, gone) = (number(day.added as usize), number(usize::try_from(removed).unwrap_or(0)));
-        out.push(format!("{new} {}, {gone} {}", tr("written"), tr("taken out")));
+        let gone = usize::try_from(removed).unwrap_or(0);
+        out.push(tr!(
+            "{written}, {deleted}##such as “6 words written, 2 words deleted”",
+            written = count!(day.added as usize, "{n} word written", "{n} words written"),
+            deleted = count!(gone, "{n} word deleted", "{n} words deleted")
+        ));
     }
     if day.minutes > 0 {
         out.push(duration(day.minutes.into()));
     }
     out
+}
+
+fn percent(n: usize) -> String {
+    tr!("{n} %", n = number(n))
 }
 
 /// Height of [`shares`] with so many rows.
@@ -222,9 +229,10 @@ pub fn shares(ui: &mut Ui, t: &Theme, items: &[Share], scenes: usize, most: usiz
         bar(ui, t, &s.name, color, s.scenes, scenes);
     }
     if items.len() > shown {
-        let more = format!("{} {}", tr("and more:"), items.len() - shown);
+        let more = count!(items.len() - shown, "and {n} more", "and {n} more##in a list of names");
         let r = ui.label(text(more, 12.0, 450.0, t.muted));
-        let names: Vec<_> = items[shown..].iter().map(|s| format!("{} {}", s.name, s.scenes)).collect();
+        let names: Vec<_> =
+            items[shown..].iter().map(|s| format!("{}  {}", s.name, number(s.scenes))).collect();
         r.on_hover_text(names.join("\n"));
     }
 }
@@ -241,8 +249,8 @@ pub fn statuses(ui: &mut Ui, t: &Theme, counts: &[usize; 5]) {
 fn bar(ui: &mut Ui, t: &Theme, name: &str, color: Color32, count: usize, all: usize) {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
     let part = count as f32 / all.max(1) as f32;
-    let percent = format!("{:.0} %", part * 100.0);
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {count}, {percent}")));
+    let percent = percent((part * 100.0).round() as usize);
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {}, {percent}", number(count))));
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -266,8 +274,10 @@ mod tests {
     #[test]
     fn tooltips_tell_about_the_day() {
         let day = Day { net: 340, added: 620, minutes: 75 };
-        let expect = ["4 March 2027", "340 words", "620 written, 280 taken out", "1 h 15 min"];
+        let expect = ["4 March 2027", "340 words", "620 words written, 280 words deleted", "1 h 15 min"];
         assert_eq!(day_tip("2027-03-04", &day), expect);
         assert_eq!(day_tip("2027-03-04", &Day::default())[1], "A day of rest");
+        let small = Day { net: 1, added: 2, minutes: 0 };
+        assert_eq!(day_tip("2027-03-04", &small)[1..], ["1 word", "2 words written, 1 word deleted"]);
     }
 }

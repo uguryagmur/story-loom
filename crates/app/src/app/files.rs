@@ -5,7 +5,7 @@ use super::{
     closing::Then,
     jobs::{self, Done, Fresh, Job, Ready, Source},
     names,
-    prompts::{Answer, Prompt, explain},
+    prompts::{Answer, Prompt, explain, sentences},
     versions,
 };
 use crate::{
@@ -91,7 +91,7 @@ impl App {
             }
             Action::Show(path) => {
                 if let Err(e) = names::show_in_folder(&path) {
-                    self.say(ctx, format!("{} {e}", tr("The folder could not be opened:")));
+                    self.say(ctx, tr!("The folder could not be opened: {error}", error = e));
                 }
             }
             Action::Versions(path) => {
@@ -190,8 +190,7 @@ impl App {
             self.jobs.push(Job::start(ctx, None, work));
         }
         if copy {
-            let name = file_name(&path);
-            self.say(ctx, format!("{} “{name}”", tr("This is a separate copy:")));
+            self.say(ctx, tr!("This is a separate copy: “{name}”", name = file_name(&path)));
         }
         if let Some(path) = manuscript {
             let mut import = Import::default();
@@ -405,9 +404,9 @@ impl App {
                 self.prefs.opened(&path, clock::now());
                 (self.prompt, self.undecided) = (None, false);
                 self.remember();
-                let mut message = format!("{} {}", tr("The book is now saved in"), names::spoken(&path));
+                let mut message = tr!("The book is now saved in {place}.", place = names::spoken(&path));
                 if password {
-                    message = format!("{message}. {}", self.password_is_saved(ctx));
+                    message = sentences(&message, self.password_is_saved(ctx));
                 }
                 self.say(ctx, message);
             }
@@ -421,18 +420,17 @@ impl App {
                 self.leaving = None;
                 self.close(ctx);
                 self.start_opening(ctx, Source::book(theirs), None);
-                self.say(ctx, format!("{} “{}”", tr("Your version is kept as"), file_name(&mine)));
+                self.say(ctx, tr!("Your version is kept as “{name}”.", name = file_name(&mine)));
             }
             Done::SetAside(Err(e)) => self.prompt = Some(Prompt::Changed { error: Some(explain(&e).1) }),
             Done::Key(result) => self.key_is_ready(result),
             Done::Encrypted(Ok(())) => {}
             Done::Encrypted(Err(e)) => {
-                let body = format!(
-                    "{} {}",
+                let body = sentences(
                     tr(
                         "The book itself is protected, but some of its older backups can still be read without the password. StoryLoom tries again whenever the book is opened. You can also delete the old backups yourself; Settings, Safety shows where they are."
                     ),
-                    explain(&e).1
+                    &explain(&e).1,
                 );
                 let head = tr("Not all backups are protected").into();
                 self.notices.push(Prompt::Message { head, body });
@@ -539,9 +537,9 @@ impl App {
         s.discard_saves();
         let (mut book, key) = (s.book.clone(), s.key.clone());
         book.uid.clear();
-        let when = clock::now().replace('T', " ").replace(':', "");
+        let when = names::stamp(&clock::now());
         self.jobs.push(Job::start(ctx, Some(tr("Saving…")), move || {
-            let name = format!("{} ({} {when})", file_name(&path), tr("my version"));
+            let name = names::mine(&file_name(&path), &when);
             let folder = path.parent().unwrap_or(Path::new("."));
             Done::SetAside(names::create(folder, &name, &mut book, key).map(|f| f.path().to_owned()))
         }));
@@ -562,7 +560,7 @@ impl App {
         self.stored = Prefs::clone(&self.prefs);
         self.changed = None;
         if let Err(e) = result {
-            self.say(ctx, format!("{} {e}", tr("The settings could not be saved:")));
+            self.say(ctx, tr!("The settings could not be saved: {error}", error = e));
         }
     }
 }

@@ -6,8 +6,7 @@ use super::{
     facts::{WEEKS, written},
 };
 use crate::{
-    clock,
-    i18n::tr,
+    i18n::{msg, tr},
     theme::{Theme, mix},
     widgets::{line, paint_line, text},
 };
@@ -16,6 +15,20 @@ use loom_core::Day;
 
 const LEFT: f32 = 40.0;
 const TOP: f32 = 22.0;
+const MONTHS: [&str; 12] = [
+    msg!("Jan##January"),
+    msg!("Feb##February"),
+    msg!("Mar##March"),
+    msg!("Apr##April"),
+    msg!("May##short name of the month"),
+    msg!("Jun##June"),
+    msg!("Jul##July"),
+    msg!("Aug##August"),
+    msg!("Sep##September"),
+    msg!("Oct##October"),
+    msg!("Nov##November"),
+    msg!("Dec##December"),
+];
 /// The loose ends of the threads.
 const FRINGE: f32 = 7.0;
 
@@ -66,7 +79,7 @@ pub fn year(ui: &mut Ui, t: &Theme, days: &[(String, Day)], goal: Option<usize>)
         let pointer = r.hover_pos().map(|p| (p - origin) / step).filter(|p| p.x >= 0.0 && p.y >= 0.0);
         let over = pointer.map(|p| p.x as usize * 7 + (p.y as usize).min(6)).filter(|i| *i < days.len());
         cloth(ui, t, days, goal, origin, step, over);
-        for (i, name) in [(0, tr("Mon")), (2, tr("Wed")), (4, tr("Fri"))] {
+        for (i, name) in [(0, tr("Mon##Monday")), (2, tr("Wed##Wednesday")), (4, tr("Fri##Friday"))] {
             let l = line(ui, text(name, 11.0, 450.0, t.muted), LEFT - FRINGE);
             paint_line(ui, rect.left(), origin.y + step * (i as f32 + 0.5), l);
         }
@@ -75,8 +88,8 @@ pub fn year(ui: &mut Ui, t: &Theme, days: &[(String, Day)], goal: Option<usize>)
             // The name of a month above its first full week.
             let x = origin.x + week as f32 * step;
             if date.get(8..).is_some_and(|d| d <= "07") && x >= free {
-                let month =
-                    clock::spoken(date).split(' ').nth(1).unwrap_or("").chars().take(3).collect::<String>();
+                let month = date.get(5..7).and_then(|m| m.parse::<usize>().ok()).unwrap_or(1);
+                let month = tr(MONTHS[(month - 1) % 12]);
                 let l = line(ui, text(month, 11.0, 450.0, t.muted), 40.0);
                 if x + l.size().x <= rect.right() {
                     free = paint_line(ui, x, rect.top() + 8.0, l) + 8.0;
@@ -141,14 +154,18 @@ fn legend(ui: &mut Ui, t: &Theme, goal: bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.add_space(LEFT - 4.0);
-        ui.label(text(tr("Less"), 11.5, 450.0, t.muted));
+        ui.label(text(tr("Less##fewer words, below a calendar"), 11.5, 450.0, t.muted));
         for level in 0..=4 {
             let (cell, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
             let mut mesh = Mesh::default();
             weave(&mut mesh, cell, level % 2 == 1, shade(t, level, goal), t);
             ui.painter().add(mesh);
         }
-        let more = if goal { tr("Goal reached") } else { tr("More") };
+        let more = if goal {
+            tr("Goal reached##of a day, below a calendar")
+        } else {
+            tr("More##more words, below a calendar")
+        };
         ui.label(text(more, 11.5, 450.0, t.muted));
     });
 }

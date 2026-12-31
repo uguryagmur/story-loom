@@ -225,7 +225,9 @@ fn one_and_several_are_the_same_sentence() {
     assert!(pairs.len() > 40, "the collector finds them");
     for pair in pairs {
         let [one, many]: [&'static str; 2] = [0, 1].map(|i| &*pair[i].clone().leak());
-        assert!(places(many).contains("n"), "“{many}” does not say how many");
+        // The large figures on the progress screen stand above their word.
+        let says = places(many).contains("n") || many.contains("##below a large number");
+        assert!(says, "“{many}” does not say how many");
         let (mut fewer, mut all) = (places(one), places(many));
         // "The chapter" needs no number.
         fewer.remove("n");

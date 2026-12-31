@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{Edition, IoError, Section, SectionKind};
 use krilla::image::Image;
-use loom_core::{Align, AssetId, Book, Language, Para, Style, Text};
+use loom_core::{Align, AssetId, Book, Para, Style, Text};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -98,10 +98,6 @@ pub struct Look {
 }
 
 impl Press<'_> {
-    fn word(&self, english: &'static str, turkish: &'static str) -> &'static str {
-        if self.edition.language == Language::Turkish { turkish } else { english }
-    }
-
     fn layout(&self) -> Result<Layout, IoError> {
         let mut story = vec![];
         let mut entries = vec![];
@@ -328,7 +324,7 @@ impl Press<'_> {
             .map(|(s, _)| Line::single(self.fonts, body, &short(s)).end() + body.size);
         let column = widest.fold(0.0, f32::max);
 
-        let mut rows = self.top(self.word("Contents", "İçindekiler"), "");
+        let mut rows = self.top(crate::words::words(self.edition.language).contents, "");
         let last = rows.len() - 1;
         (rows[0].lines, rows[last].lines) = (rows[0].lines / 2, 2);
         for (i, (section, number)) in listed.iter().enumerate() {
@@ -500,6 +496,7 @@ fn roman(mut n: usize) -> String {
 mod tests {
     use super::*;
     use crate::export::{PaperSize, PdfOptions};
+    use loom_core::Language;
     use loom_core::{NodeKind, ParaKind};
 
     fn made(book: &Book, options: &PdfOptions) -> Layout {

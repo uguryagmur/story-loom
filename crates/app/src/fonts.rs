@@ -97,6 +97,16 @@ pub fn system(script: Script) -> Vec<SystemFont> {
     let regular = |f: &&Face| !f.bold;
     faces(script, FIXED.get()).iter().filter(regular).map(|f| f.font).collect()
 }
+/// The fonts of this computer that a printed book may need: any book can have a word in them.
+pub fn for_print() -> Vec<loom_io::FontFile> {
+    let file = |f: SystemFont| loom_io::FontFile {
+        script: f.script,
+        serif: f.serif,
+        bytes: f.bytes,
+        index: f.index,
+    };
+    FOREIGN.into_iter().flat_map(system).map(file).collect()
+}
 /// Whether a book in this script cannot be shown because the computer has no font for it.
 pub fn missing(script: Script) -> bool {
     FOREIGN.contains(&script) && faces(script, FIXED.get()).is_empty()
