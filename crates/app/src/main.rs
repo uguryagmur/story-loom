@@ -8,6 +8,7 @@ mod mac_open;
 use wgpu as _;
 
 use eframe::egui::{Context, IconData, Ui, ViewportBuilder, ViewportCommand};
+use loom_core::Language;
 use std::{
     ffi::OsString,
     path::PathBuf,
@@ -15,12 +16,9 @@ use std::{
 };
 use storyloom::{
     app::{App, Places},
-    guard,
+    guard, i18n,
     prefs::{Prefs, data_dir},
 };
-
-#[cfg(any(target_os = "macos", windows, test))]
-use storyloom::i18n::tr;
 
 static INBOX: Inbox = Inbox::new();
 
@@ -32,7 +30,9 @@ fn main() -> eframe::Result {
     }
     #[cfg(target_os = "macos")]
     mac_open::listen();
-    let prefs = Prefs::load(&data_dir());
+    let mut prefs = Prefs::load(&data_dir());
+    choose_language(&mut prefs, sys_locale::get_locales());
+    i18n::set(prefs.interface_language());
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("StoryLoom")
@@ -70,12 +70,19 @@ fn book_named(arguments: impl Iterator<Item = OsString>) -> Option<PathBuf> {
     arguments.skip(1).find(|a| !a.to_string_lossy().starts_with("-psn_")).map(PathBuf::from)
 }
 
+/// At the first start the menus speak the first language of the system that they know.
+fn choose_language(prefs: &mut Prefs, system: impl Iterator<Item = String>) {
+    if prefs.interface.is_none() {
+        prefs.interface = system.filter_map(|name| Language::from_locale(&name)).next();
+    }
+}
+
 #[cfg(any(target_os = "macos", windows, test))]
 fn no_window(error: &eframe::Error) -> String {
-    let what = tr(
-        "StoryLoom could not open its window. Your books are not affected. Please pass this on to the person who gave you StoryLoom:",
+    let text = i18n::tr(
+        "StoryLoom could not open its window. Your books are not affected. Please pass this on to the person who gave you StoryLoom: {error}",
     );
-    format!("{what} {error}")
+    i18n::fill(text, &[("error", error)])
 }
 
 /// For the title bar and the taskbar. On macOS the one of the app bundle stays, which has the
@@ -147,7 +154,7 @@ mod tests {
     use super::*;
     use eframe::App as _;
     use egui_kittest::Harness;
-    use loom_core::{Book, Language, store::BookFile};
+    use loom_core::{Book, store::BookFile};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -209,6 +216,19 @@ mod tests {
         for arguments in [&["storyloom", "Kış.loom"][..], &["storyloom", "-psn_0_12345", "Kış.loom"]] {
             assert_eq!(named(arguments), Some("Kış.loom".into()));
         }
+    }
+
+    #[test]
+    fn the_first_start_takes_the_language_of_the_system() {
+        let chosen = |now, system: &[&str]| {
+            let mut prefs = Prefs { interface: now, ..Prefs::default() };
+            choose_language(&mut prefs, system.iter().map(|s| s.to_string()));
+            prefs.interface
+        };
+        assert_eq!(chosen(None, &["tr-TR", "en-US"]), Some(Language::Turkish));
+        assert_eq!(chosen(None, &["eo", "de_AT.UTF-8"]), Some(Language::German), "the next one it knows");
+        assert_eq!(chosen(None, &["C"]), None);
+        assert_eq!(chosen(Some(Language::Finnish), &["tr-TR"]), Some(Language::Finnish), "her own choice");
     }
 
     #[test]

@@ -127,7 +127,7 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
     let mut stays = true;
     let groups: [(&str, &[(&str, KeyboardShortcut)]); 5] = [
         (
-            tr("Everywhere"),
+            tr("Everywhere##heading above shortcuts that work on every screen"),
             &[
                 (tr("Find and replace"), FIND),
                 (tr("Go anywhere, do anything"), PALETTE),
@@ -141,21 +141,21 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
             ],
         ),
         (
-            tr("Screens"),
+            tr("Screens##heading above the shortcuts of the screens"),
             &[
-                (VIEWS[0].2, VIEW_KEYS[0]),
-                (VIEWS[1].2, VIEW_KEYS[1]),
-                (VIEWS[2].2, VIEW_KEYS[2]),
-                (VIEWS[3].2, VIEW_KEYS[3]),
-                (VIEWS[4].2, VIEW_KEYS[4]),
-                (VIEWS[5].2, VIEW_KEYS[5]),
-                (VIEWS[6].2, VIEW_KEYS[6]),
-                (VIEWS[7].2, VIEW_KEYS[7]),
-                (VIEWS[8].2, VIEW_KEYS[8]),
+                (tr(VIEWS[0].2), VIEW_KEYS[0]),
+                (tr(VIEWS[1].2), VIEW_KEYS[1]),
+                (tr(VIEWS[2].2), VIEW_KEYS[2]),
+                (tr(VIEWS[3].2), VIEW_KEYS[3]),
+                (tr(VIEWS[4].2), VIEW_KEYS[4]),
+                (tr(VIEWS[5].2), VIEW_KEYS[5]),
+                (tr(VIEWS[6].2), VIEW_KEYS[6]),
+                (tr(VIEWS[7].2), VIEW_KEYS[7]),
+                (tr(VIEWS[8].2), VIEW_KEYS[8]),
             ],
         ),
         (
-            tr("Writing"),
+            tr("Writing##heading above shortcuts"),
             &[
                 (tr("New scene"), NEW),
                 (tr("New chapter"), key(CMD_SHIFT, Key::N)),
@@ -175,19 +175,19 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
             ],
         ),
         (
-            tr("Text"),
+            tr("Text##heading above shortcuts for bold, italic …"),
             &[
                 (tr("Bold"), key(CMD, Key::B)),
                 (tr("Italic"), key(CMD, Key::I)),
                 (tr("Underline"), key(CMD, Key::U)),
-                (tr("Heading"), key(ALT, Key::Num1)),
+                (tr("Heading##paragraph style"), key(ALT, Key::Num1)),
                 (tr("Body text"), key(ALT, Key::Num0)),
             ],
         ),
     ];
     let shown = question(ctx, "shortcuts", 680.0, |ui| {
         ui.horizontal(|ui| {
-            ui.label(widgets::title(tr("Shortcuts"), 22.0, t.text));
+            ui.label(widgets::title(tr("Shortcuts##keys"), 22.0, t.text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 stays = !widgets::icon_button(ui, t, icons::X, tr("Close"), false).clicked();
             });
@@ -208,8 +208,9 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
 }
 
 fn line(ui: &mut Ui, t: &Theme, label: &str, shortcut: KeyboardShortcut) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 16.0, 25.0), Sense::hover());
-    let keys = [("Comma", ","), ("Backslash", "\\"), ("Slash", "/")]
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 16.0, 25.0), Sense::hover());
+    let space = tr("Space##the key");
+    let keys = [("Comma", ","), ("Backslash", "\\"), ("Slash", "/"), ("Space", space)]
         .iter()
         .fold(ui.ctx().format_shortcut(&shortcut), |s, (name, sign)| s.replace(name, sign));
     let keys = widgets::line(ui, widgets::text(keys, 12.0, 500.0, t.muted), 200.0);
@@ -219,6 +220,9 @@ fn line(ui: &mut Ui, t: &Theme, label: &str, shortcut: KeyboardShortcut) {
     );
     ui.painter().rect(cap, 6.0, t.hover, Stroke::new(1.0, t.line), StrokeKind::Inside);
     widgets::paint_line(ui, cap.left() + 8.0, cap.center().y, keys);
-    let label = widgets::line(ui, widgets::text(label, 13.0, 450.0, t.text), cap.left() - rect.left() - 8.0);
-    widgets::paint_line(ui, rect.left(), rect.center().y, label);
+    let shown = widgets::line(ui, widgets::text(label, 13.0, 450.0, t.text), cap.left() - rect.left() - 8.0);
+    if shown.elided {
+        r.on_hover_text(label);
+    }
+    widgets::paint_line(ui, rect.left(), rect.center().y, shown);
 }

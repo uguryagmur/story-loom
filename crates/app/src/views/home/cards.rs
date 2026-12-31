@@ -2,12 +2,13 @@
 
 use super::threads;
 use crate::{
-    app::{Action, day_name, names},
+    app::{Action, days_ago, names},
     clock,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     prefs::{Recent, file_name},
     theme::{BRAND_GOLD, BRAND_GREEN, Theme, mix, serif},
+    views::write::volume::words,
     widgets,
 };
 use eframe::egui::{text::LayoutJob, *};
@@ -50,15 +51,7 @@ fn hero(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool, action: &mut Option<A
     widgets::card(t).corner_radius(16).inner_margin(24).shadow(t.shadow(20)).show(ui, |ui| {
         ui.set_width(ui.available_width().min(760.0));
         let inner = ui.max_rect();
-        if inner.width() > 560.0 && !gone {
-            // Beside the button, where the text never comes.
-            let place = Rect::from_min_size(
-                pos2(inner.right() - 190.0, inner.top() + 206.0 - 36.0),
-                vec2(182.0, 22.0),
-            );
-            let colors: Vec<_> = threads_of(book).map(|c| mix(t.raised, t.tint(c), 0.6)).collect();
-            threads::braid(ui.painter(), place, &colors, 1.6, t.raised);
-        }
+        let mut buttons = 0.0;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 28.0;
             let (rect, cover_click) = ui.allocate_exact_size(vec2(138.0, 206.0), Sense::click());
@@ -83,13 +76,24 @@ fn hero(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool, action: &mut Option<A
                         if r.clicked() || cover_click.clicked() {
                             *action = Some(Action::Open(book.path.clone()));
                         }
-                        let name = format!("{}: {}", tr("More"), book.name());
+                        let name = tr!(
+                            "More: {name}##button with what else can be done with a book",
+                            name = book.name()
+                        );
                         let more = widgets::icon_button(ui, t, icons::ELLIPSIS, &name, false);
                         menu(&more, t, book, action, false);
+                        buttons = more.rect.right();
                     });
                 });
             });
         });
+        // Beside the buttons, where the text never comes.
+        let place =
+            Rect::from_min_size(pos2(inner.right() - 190.0, inner.top() + 206.0 - 36.0), vec2(182.0, 22.0));
+        if place.left() > buttons + 16.0 && !gone {
+            let colors: Vec<_> = threads_of(book).map(|c| mix(t.raised, t.tint(c), 0.6)).collect();
+            threads::braid(ui.painter(), place, &colors, 1.6, t.raised);
+        }
     });
 }
 
@@ -104,7 +108,9 @@ fn card(ui: &mut Ui, t: &Theme, book: &Recent, width: f32, gone: bool, action: &
             let ring = rect.translate(vec2(0.0, -4.0)).expand(3.0);
             ui.painter().rect_stroke(ring, 7.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
         }
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {}", tr("Open"), book.name())));
+        r.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, true, tr!("Open {name}##a book", name = book.name()))
+        });
         let r = r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(names::spoken(&book.path));
         menu(&r, t, book, action, true);
         if r.clicked() {
@@ -113,7 +119,8 @@ fn card(ui: &mut Ui, t: &Theme, book: &Recent, width: f32, gone: bool, action: &
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                let name = format!("{}: {}", tr("More"), book.name());
+                let name =
+                    tr!("More: {name}##button with what else can be done with a book", name = book.name());
                 let more = widgets::icon_button(ui, t, icons::ELLIPSIS, &name, false);
                 menu(&more, t, book, action, false);
                 ui.vertical(|ui| {
@@ -140,13 +147,11 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
     } else {
         let books = book.colors.len();
         if books > 0 {
-            let word = if books == 1 { tr("book") } else { tr("books") };
-            quiet(ui, format!("{books} {word}"), t.muted);
+            quiet(ui, count!(books, "{n} book", "{n} books"), t.muted);
         }
         // Of a copy of a book with a password nothing is known.
         if book.words > 0 || !book.title.is_empty() {
-            let word = if book.words == 1 { tr("word") } else { tr("words") };
-            quiet(ui, format!("{} {word}", widgets::number(book.words)), t.muted);
+            quiet(ui, words(book.words), t.muted);
         }
     }
     quiet(ui, when(&book.opened), t.muted);
@@ -158,11 +163,11 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
 
 /// "Opened yesterday"
 fn when(opened: &str) -> String {
-    let today = opened.get(..10) == Some(clock::today().as_str());
-    match opened.get(11..16) {
-        Some(time) if today => format!("{} {time}", tr("Opened today at")),
+    match (days_ago(opened), opened.get(11..16)) {
+        (Some(0), Some(time)) => tr!("Opened today at {time}", time = time),
+        (Some(1), _) => tr("Opened yesterday").into(),
         _ if opened.is_empty() => tr("Not opened yet").into(),
-        _ => format!("{} {}", tr("Opened"), day_name(opened).replace(tr("Yesterday"), tr("yesterday"))),
+        _ => tr!("Opened {date}##when a book was last open", date = clock::spoken(opened)),
     }
 }
 
@@ -172,7 +177,7 @@ fn menu(r: &Response, t: &Theme, book: &Recent, action: &mut Option<Action>, con
         ui.set_min_width(210.0);
         ui.spacing_mut().item_spacing.y = 1.0;
         let path = || book.path.clone();
-        if widgets::menu_item(ui, t, icons::BOOK_OPEN, tr("Open"), None).clicked() {
+        if widgets::menu_item(ui, t, icons::BOOK_OPEN, tr("Open##verb"), None).clicked() {
             *action = Some(Action::Open(path()));
         }
         if widgets::menu_item(ui, t, icons::FOLDER_OPEN, tr("Show in folder"), None).clicked() {
@@ -300,5 +305,19 @@ fn cover(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, cloth: Color32, gone: bo
         let author = text(&book.author, (rect.width() * 0.078).max(9.5), 2, mix(cloth, gold, 0.85));
         let at = pos2(x, inner.bottom() - 12.0 - author.size().y);
         p.galley(at, author, gold);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_time_is_told_in_words() {
+        clock::fix("2027-03-01T09:30");
+        let times = ["2027-03-01T08:05", "2027-02-28T23:59", "2027-02-27T10:00", ""].map(when);
+        let expect =
+            ["Opened today at 08:05", "Opened yesterday", "Opened 27 February 2027", "Not opened yet"];
+        assert_eq!(times, expect);
     }
 }

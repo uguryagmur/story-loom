@@ -4,8 +4,10 @@ mod book;
 mod group;
 mod summary;
 
+use super::volume::words_of;
 use crate::tree;
 use crate::{
+    app::date_and_time,
     cx::Cx,
     editor::{Editor, Layout},
     i18n::tr,
@@ -47,7 +49,11 @@ impl Inspector {
             return;
         };
         let first = tree::kind_name(cx.book.node(id).kind);
-        let tabs = [(Tab::Scene, first), (Tab::Notes, tr("Notes")), (Tab::Comments, tr("Comments"))];
+        let tabs = [
+            (Tab::Scene, first),
+            (Tab::Notes, tr("Notes##what she notes about a scene")),
+            (Tab::Comments, tr("Comments##on words of the text")),
+        ];
         widgets::tabs(ui, &t, &mut self.tab, &tabs);
         let salt = (self.tab as u8, id);
         ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
@@ -104,7 +110,7 @@ impl Inspector {
             editor.select(c.at, c.range.clone());
         }
         let mut value = comment.text.clone();
-        let r = widgets::area(ui, tr("Comment"), tr("Write a comment"), &mut value, 1);
+        let r = widgets::area(ui, tr("Comment##the note itself"), tr("Write a comment"), &mut value, 1);
         if r.changed() {
             cx.edit_run("comment", None, |b| {
                 if let Some(c) = b.comments.get_mut(&c.id) {
@@ -120,16 +126,18 @@ impl Inspector {
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let when = comment.created.replace('T', " ");
-            ui.label(widgets::text(when, 11.5, 400.0, t.muted));
+            let when = date_and_time(&comment.created);
+            let when =
+                widgets::line(ui, widgets::text(when, 11.5, 400.0, t.muted), ui.available_width() - 68.0);
+            ui.label(when);
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                 if widgets::icon_button(ui, &t, icons::TRASH_2, tr("Delete comment"), false).clicked() {
                     cx.edit("delete comment", |b| remove_comment(b, c.at, c.id));
                 }
                 let (icon, name) = if comment.resolved {
-                    (icons::ROTATE_CCW, tr("Open again"))
+                    (icons::ROTATE_CCW, tr("Open again##a comment that was dealt with"))
                 } else {
-                    (icons::CHECK, tr("Resolve"))
+                    (icons::CHECK, tr("Resolve##a comment that is dealt with"))
                 };
                 if widgets::icon_button(ui, &t, icon, name, false).clicked() {
                     cx.edit("resolve comment", |b| {
@@ -196,9 +204,13 @@ fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: &BTreeSet<String>) {
     });
     if scene {
         ui.columns(2, |ui| {
-            widgets::section(&mut ui[0], &t, tr("Status"));
+            for (ui, name) in ui.iter_mut().zip([tr("Status##how far a scene is"), tr("Date in the story")]) {
+                // A column would spread a long name over its whole width.
+                ui.with_layout(Flow::top_down(Align::Min), |ui| widgets::section(ui, &t, name));
+            }
+        });
+        ui.columns(2, |ui| {
             status(&mut ui[0], cx, id);
-            widgets::section(&mut ui[1], &t, tr("Date in the story"));
             cx.field(&mut ui[1], "date", tr("Day 2, winter…"), |b| Some(&mut b.node_mut(id).when));
         });
         let people = summary::people(cx.book, id);
@@ -223,7 +235,7 @@ fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: &BTreeSet<String>) {
             long_field(ui, cx, "after", tr("After the scene"), hint, 1, |b| &mut b.node_mut(id).after);
         });
     } else {
-        widgets::section(ui, &t, tr("Status"));
+        widgets::section(ui, &t, tr("Status##how far a scene is"));
         status(ui, cx, id);
         let threads = summary::threads(cx.book, id);
         group::show(ui, &t, "labels", tr("Labels and keywords"), true, &threads, |ui| {
@@ -271,7 +283,7 @@ fn status(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let t = cx.theme;
     let now = cx.book.node(id).status;
     let width = ui.available_width();
-    let r = widgets::dropdown(ui, &t, "", tr("Status"), widgets::status_name(now), width);
+    let r = widgets::dropdown(ui, &t, "", tr("Status##how far a scene is"), widgets::status_name(now), width);
     ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     widgets::menu(&r, width.max(150.0), |ui| {
         for s in Status::ALL {
@@ -294,8 +306,10 @@ fn sheets(ui: &mut Ui, cx: &mut Cx, id: NodeId, kind: SheetKind, role: Part) {
     let n = cx.book.node(id);
     let (name, undo, chosen): (_, _, Vec<SheetId>) = match role {
         Part::Pov => (tr("Point of view"), "point of view", n.pov.into_iter().collect()),
-        Part::Characters => (tr("Characters"), "characters", n.characters.iter().copied().collect()),
-        Part::Place => (tr("Place"), "place", n.place.into_iter().collect()),
+        Part::Characters => {
+            (tr("Characters##people of the story"), "characters", n.characters.iter().copied().collect())
+        }
+        Part::Place => (tr("Place##where a scene is set"), "place", n.place.into_iter().collect()),
     };
     let options: Vec<_> = cx
         .book
@@ -354,7 +368,7 @@ fn plotlines(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
 fn labels(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let chosen: Vec<LabelId> = cx.book.node(id).labels.iter().copied().collect();
     let options = named(cx.book.labels.iter());
-    picker(ui, cx, tr("Labels"), "labels", true, &chosen, &options, |b, pick| {
+    picker(ui, cx, tr("Labels##coloured marks for scenes"), "labels", true, &chosen, &options, |b, pick| {
         let (key, on) = match pick {
             Pick::Add(k) => (k, true),
             Pick::Remove(k) => (k, false),
@@ -421,13 +435,7 @@ fn goal(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         ui.add_space(2.0);
         let width = ui.available_width();
         widgets::progress(ui, &t, words as f32 / goal as f32, width);
-        let of = format!(
-            "{} {} {} {}",
-            widgets::number(words),
-            tr("of"),
-            widgets::number(goal as usize),
-            tr("words")
-        );
+        let of = words_of(&widgets::number(words), goal as usize);
         ui.label(widgets::text(of, 11.5, 400.0, t.muted));
     }
 }
