@@ -4,6 +4,11 @@ use loom_core::{Align, Book, Format, Language, NodeKind, Para, ParaKind, Style, 
 use loom_io::export::{PaperSize, PdfOptions, PdfTheme, pdf};
 use std::{path::PathBuf, process::Command, sync::Arc, time::Instant};
 
+#[path = "pdf/kinds.rs"]
+mod kinds;
+#[path = "pdf/languages.rs"]
+mod languages;
+
 const THEMES: [PdfTheme; 3] = [PdfTheme::Classic, PdfTheme::Modern, PdfTheme::Romantic];
 const TURKISH: &str = include_str!("pdf/turkish.txt");
 const ENGLISH: &str = include_str!("pdf/english.txt");
@@ -236,7 +241,7 @@ fn every_word_is_printed_once_and_in_order() {
             text += &format!("{chapter} {} Again {} ", i + 1, book.node(*s).text.plain());
         }
         for (n, options) in options.iter().enumerate() {
-            let bytes = pdf(&book, first, options).unwrap();
+            let bytes = pdf(&book, first, options, &[]).unwrap();
             let Some(pages) = read(&format!("order-{language:?}-{n}.pdf"), &bytes, "-raw") else { return };
             // Without running heads and page numbers.
             let mut got = String::new();
@@ -260,7 +265,7 @@ fn every_word_is_printed_once_and_in_order() {
 fn the_contents_name_the_right_pages() {
     let book = novel(Language::Turkish);
     for theme in THEMES {
-        let bytes = pdf(&book, book.first(), &PdfOptions { theme, ..PdfOptions::default() }).unwrap();
+        let bytes = pdf(&book, book.first(), &PdfOptions { theme, ..PdfOptions::default() }, &[]).unwrap();
         let Some(pages) = read(&format!("contents-{theme:?}.pdf"), &bytes, "-layout") else { return };
         assert_eq!(pages.len() % 2, 0);
         let contents = pages.iter().position(|p| p.contains("İçindekiler")).unwrap();
@@ -292,17 +297,17 @@ fn comments_and_highlights_stay_out() {
     para.push("Marked words.", marked);
     let scene = book.scenes()[0];
     book.node_mut(scene).text = vec![para].into();
-    let marked = pdf(&book, book.first(), &PdfOptions::default()).unwrap();
+    let marked = pdf(&book, book.first(), &PdfOptions::default(), &[]).unwrap();
     book.node_mut(scene).text = "Marked words.".into();
-    assert_eq!(marked, pdf(&book, book.first(), &PdfOptions::default()).unwrap());
+    assert_eq!(marked, pdf(&book, book.first(), &PdfOptions::default(), &[]).unwrap());
 }
 
 #[test]
 fn the_same_book_gives_the_same_file() {
     let book = novel(Language::EnglishUs);
     assert_eq!(
-        pdf(&book, book.first(), &PdfOptions::default()).unwrap(),
-        pdf(&book, book.first(), &PdfOptions::default()).unwrap()
+        pdf(&book, book.first(), &PdfOptions::default(), &[]).unwrap(),
+        pdf(&book, book.first(), &PdfOptions::default(), &[]).unwrap()
     );
 }
 
@@ -345,7 +350,7 @@ fn odd_books_still_print() {
                 for paper in papers {
                     for font_size in [4.0, 11.0, 30.0, 72.0] {
                         for (i, book) in books.iter().enumerate() {
-                            let made = pdf(book, book.first(), &PdfOptions { paper, theme, font_size });
+                            let made = pdf(book, book.first(), &PdfOptions { paper, theme, font_size }, &[]);
                             let fine = made.is_ok_and(|b| b.starts_with(b"%PDF"));
                             assert!(fine, "{i} {paper:?} {theme:?} {font_size}");
                         }
@@ -362,7 +367,7 @@ fn a_broken_image_is_an_error_with_its_name() {
     let id = book.add_asset("map.png", "image/png", vec![1, 2, 3].into());
     let scene = book.scenes()[0];
     book.node_mut(scene).text = vec![Para::of(ParaKind::Image(id), "")].into();
-    let error = pdf(&book, book.first(), &PdfOptions::default()).unwrap_err().to_string();
+    let error = pdf(&book, book.first(), &PdfOptions::default(), &[]).unwrap_err().to_string();
     assert!(error.contains("map.png"), "{error}");
 }
 
@@ -373,13 +378,14 @@ fn samples() {
     for language in [Language::Turkish, Language::EnglishUs] {
         for theme in THEMES {
             let book = novel(language);
-            let bytes = pdf(&book, book.first(), &PdfOptions { theme, ..PdfOptions::default() }).unwrap();
+            let bytes =
+                pdf(&book, book.first(), &PdfOptions { theme, ..PdfOptions::default() }, &[]).unwrap();
             println!("{}", file(&format!("{language:?}-{theme:?}.pdf"), &bytes).display());
         }
         for words in [150_000, 300_000] {
             let book = varied(long(language, words));
             let start = Instant::now();
-            let bytes = pdf(&book, book.first(), &PdfOptions::default()).unwrap();
+            let bytes = pdf(&book, book.first(), &PdfOptions::default(), &[]).unwrap();
             let time = start.elapsed();
             let path = file(&format!("{language:?}-{words}.pdf"), &bytes);
             println!("{} {time:?} {} KB", path.display(), bytes.len() / 1024);

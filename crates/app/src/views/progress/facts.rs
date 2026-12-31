@@ -1,11 +1,11 @@
 //! The numbers behind the progress screen, computed once per change of the book.
 
 use crate::{
+    app::sentences,
     clock,
-    i18n::tr,
+    i18n::{count, number, tr},
     tree::titles,
     views::publish::books::{Shelved, shelf},
-    widgets::number,
 };
 use jiff::civil::Date;
 use loom_core::{Book, Counts, Day, NodeId, NodeKind, Rgb, progress};
@@ -128,27 +128,32 @@ impl Facts {
     /// Where the pace of the last weeks leads to.
     pub fn forecast(&self) -> Option<String> {
         let arrival = self.arrival?;
-        let start = if self.shared {
-            tr("If you stay with this book at your pace of")
-        } else {
-            tr("At your pace of")
-        };
-        let word = if self.pace == 1 { tr("word a day") } else { tr("words a day") };
         let day = clock::spoken(&arrival.to_string());
-        let mut out =
-            format!("{start} {} {word} {} {day}", number(self.pace), tr("you reach the goal around"));
-        if let Some(due) = self.deadline.as_ref().and_then(|d| d.parse::<Date>().ok())
-            && let Ok(span) = arrival.until(due)
-        {
-            let days = span.get_days();
-            let word = if days.abs() == 1 { tr("day") } else { tr("days") };
-            out += &match days {
-                0 => format!(", {}", tr("right on the day")),
-                1.. => format!(", {} {word} {}", number(days as usize), tr("before the deadline")),
-                _ => String::new(),
-            };
-        }
-        Some(out + ".")
+        let way = if self.shared {
+            count!(
+                self.pace,
+                "If you stay with this book at your pace of {n} word a day, you reach the goal around {day}.",
+                "If you stay with this book at your pace of {n} words a day, you reach the goal around {day}.",
+                day = day
+            )
+        } else {
+            count!(
+                self.pace,
+                "At your pace of {n} word a day you reach the goal around {day}.",
+                "At your pace of {n} words a day you reach the goal around {day}.",
+                day = day
+            )
+        };
+        let due = self.deadline.as_ref().and_then(|d| d.parse::<Date>().ok());
+        let early = due.and_then(|due| usize::try_from(arrival.until(due).ok()?.get_days()).ok());
+        Some(match early {
+            None => way,
+            Some(0) => sentences(&way, tr("That is right on the deadline.")),
+            Some(n) => sentences(
+                &way,
+                &count!(n, "That is {n} day before the deadline.", "That is {n} days before the deadline."),
+            ),
+        })
     }
 
     /// One friendly sentence about what is ahead.
@@ -166,21 +171,18 @@ impl Facts {
         if self.words >= goal {
             return tr("You have reached your goal. What a moment!").into();
         }
-        let left = format!("{} {}", number(goal - self.words), tr("words to go."));
-        match (&self.deadline, self.needed) {
-            (Some(day), Some(n)) => {
-                let words = if n == 1 { tr("word a day gets") } else { tr("words a day get") };
-                format!("{left} {} {words} {} {}.", number(n), tr("you there by"), clock::spoken(day))
-            }
-            (Some(day), None) => {
-                format!(
-                    "{left} {} {}",
-                    clock::spoken(day),
-                    tr("has gone by; choose a new day whenever you like.")
-                )
-            }
-            (None, _) => left,
-        }
+        let left = count!(goal - self.words, "{n} word to go.", "{n} words to go.");
+        let Some(day) = self.deadline.as_deref().map(clock::spoken) else { return left };
+        let then = match self.needed {
+            Some(n) => count!(
+                n,
+                "{n} word a day gets you there by {day}.",
+                "{n} words a day get you there by {day}.",
+                day = day
+            ),
+            None => tr!("{day} has gone by; choose a new day whenever you like.", day = day),
+        };
+        sentences(&left, &then)
     }
 }
 
@@ -248,7 +250,7 @@ fn povs(book: &Book, scenes: &[NodeId]) -> Vec<Share> {
     };
     let shares: Vec<Share> = book.sheets.iter().map(share).collect();
     let without = scenes.len() - shares.iter().map(|s| s.scenes).sum::<usize>();
-    sorted(shares, without, tr("Not chosen yet"))
+    sorted(shares, without, tr("Not chosen yet##scenes without a point of view"))
 }
 
 fn plotlines(book: &Book, scenes: &[NodeId]) -> Vec<Share> {
@@ -259,15 +261,16 @@ fn plotlines(book: &Book, scenes: &[NodeId]) -> Vec<Share> {
     };
     let known = |s: &&NodeId| book.node(**s).plotlines.iter().any(|p| book.plotlines.contains_key(p));
     let without = scenes.len() - scenes.iter().filter(known).count();
-    sorted(book.plotlines.iter().map(share).collect(), without, tr("In no plotline"))
+    sorted(book.plotlines.iter().map(share).collect(), without, tr("In no plotline##scenes without one"))
 }
 
 /// 95 as "1 h 35 min".
 pub fn duration(minutes: u64) -> String {
+    let hours = number((minutes / 60) as usize);
     match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} {}", tr("min")),
-        (h, 0) => format!("{} {}", number(h as usize), tr("h")),
-        (h, m) => format!("{} {} {m} {}", number(h as usize), tr("h"), tr("min")),
+        (0, m) => tr!("{n} min##minutes, short", n = m),
+        (_, 0) => tr!("{n} h##hours, short", n = hours),
+        (_, m) => tr!("{hours} h {minutes} min##short", hours = hours, minutes = m),
     }
 }
 
@@ -294,6 +297,8 @@ mod tests {
         assert_eq!(facts(&b).outlook(), "1,000 words to go.");
         b.volume_mut(first).deadline = Some("2027-03-05".into());
         assert_eq!(facts(&b).outlook(), "1,000 words to go. 500 words a day get you there by 5 March 2027.");
+        b.node_mut(first).word_goal = Some(5);
+        assert_eq!(facts(&b).outlook(), "1 word to go. 1 word a day gets you there by 5 March 2027.");
         b.volume_mut(first).deadline = Some("2027-03-01".into());
         assert!(facts(&b).outlook().contains("1 March 2027 has gone by"));
         b.node_mut(first).word_goal = Some(4);
@@ -317,10 +322,17 @@ mod tests {
             f.forecast().unwrap(),
             "At your pace of 75 words a day you reach the goal around 18 March 2027."
         );
-        b.volume_mut(first).deadline = Some("2027-03-20".into());
-        assert!(facts(&b).forecast().unwrap().ends_with("18 March 2027, 2 days before the deadline."));
+        let end = |b: &mut Book, deadline: &str| {
+            b.volume_mut(first).deadline = Some(deadline.into());
+            facts(b).forecast().unwrap().split_once("18 March 2027.").unwrap().1.to_owned()
+        };
+        assert_eq!(end(&mut b, "2027-03-20"), " That is 2 days before the deadline.");
+        assert_eq!(end(&mut b, "2027-03-19"), " That is 1 day before the deadline.");
+        assert_eq!(end(&mut b, "2027-03-18"), " That is right on the deadline.");
+        assert_eq!(end(&mut b, "2027-03-10"), "");
         b.add_volume(1, "Two");
         assert!(facts(&b).forecast().unwrap().starts_with("If you stay with this book"));
+        assert!(Facts { pace: 1, ..facts(&b) }.forecast().unwrap().contains("your pace of 1 word a day"));
         b.node_mut(first).word_goal = Some(u32::MAX);
         assert_eq!(facts(&b).forecast(), None, "too far away to say");
         b.node_mut(first).word_goal = Some(4);

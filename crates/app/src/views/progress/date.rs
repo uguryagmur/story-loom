@@ -2,7 +2,7 @@
 
 use crate::{
     clock,
-    i18n::{msg, tr},
+    i18n::{msg, number, tr},
     icons,
     theme::Theme,
     widgets::{self, line, paint_line, text},
@@ -56,15 +56,15 @@ fn calendar(ui: &mut Ui, t: &Theme, id: Id, value: Option<&str>) -> Option<Optio
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     ui.horizontal(|ui| {
         let steps = [
-            (icons::CHEVRONS_LEFT, tr("Year before"), -12),
-            (icons::CHEVRON_LEFT, tr("Month before"), -1),
+            (icons::CHEVRONS_LEFT, tr("Year before##button in a calendar"), -12),
+            (icons::CHEVRON_LEFT, tr("Month before##button in a calendar"), -1),
             (icons::CHEVRON_RIGHT, tr("Next month"), 1),
             (icons::CHEVRONS_RIGHT, tr("Next year"), 12),
         ];
         for (i, (icon, name, months)) in steps.into_iter().enumerate() {
             if i == 2 {
                 let (rect, _) = ui.allocate_exact_size(vec2(CELL * 7.0 - 120.0, 30.0), Sense::hover());
-                let month = first.strftime("%B %Y").to_string();
+                let month = clock::month_year(&first.to_string());
                 let l = line(ui, text(month, 13.5, 600.0, t.text), rect.width());
                 paint_line(ui, rect.center().x - l.size().x / 2.0, rect.center().y, l);
             }
@@ -115,7 +115,7 @@ fn calendar(ui: &mut Ui, t: &Theme, id: Id, value: Option<&str>) -> Option<Optio
         } else {
             t.text
         };
-        let label = (n + 1).to_string();
+        let label = number(n + 1);
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.0), color);
         let name = clock::spoken(&day.to_string());
         r.widget_info(|| WidgetInfo::selected(Role::Button, !past, on, &name));

@@ -109,7 +109,7 @@ impl TimelineView {
             width,
         );
         widgets::menu(&r, 240.0, |ui| {
-            for s in templates::structures(cx.book.language) {
+            for s in templates::structures(|text| tr_in(cx.book.language, text)) {
                 let on = now.as_ref() == Some(&s.name);
                 if widgets::menu_choice(ui, &t, "", &s.name, on).clicked() && !on {
                     let replaced = now.is_some();

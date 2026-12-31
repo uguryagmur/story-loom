@@ -381,20 +381,20 @@ fn the_checklist_leads_to_the_place() {
         assert_eq!(std::mem::take(&mut h.state_mut().commands), [Command::Write(scenes[6])]);
         click(&mut h, "2 scenes are left out");
         assert_eq!(std::mem::take(&mut h.state_mut().commands), [Command::Write(first)]);
-        assert!(h.query_by_label_contains("not marked Done").is_none());
+        assert!(h.query_by_label_contains("not marked “Done”").is_none());
 
         click(&mut h, "1 open comment will be visible in the document");
         assert!(h.query_by_label("“For …”, on a page of its own.").is_some());
         if size == SMALL {
             pick(&mut h, Role::Tab, "Export");
         }
-        click(&mut h, "The author's name is missing");
+        click(&mut h, "The author’s name is missing");
         write(&mut h, "Işıl Şen");
         assert_eq!(book(&h).volume(book(&h).first()).info.author, "Işıl Şen");
         if size == SMALL {
             pick(&mut h, Role::Tab, "Export");
         }
-        assert!(h.query_by_label("The author's name is missing").is_none());
+        assert!(h.query_by_label("The author’s name is missing").is_none());
         pick(&mut h, Role::RadioButton, "E-book (EPUB)");
         click(&mut h, "The e-book has no cover");
         h.get_by_label("Add cover…");

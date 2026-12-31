@@ -13,7 +13,7 @@ mod weave;
 
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{msg, tr},
     icons, tree,
     views::loom::{
         brief::Mark,
@@ -91,7 +91,7 @@ impl Characters {
     }
 
     fn change(cx: &mut Cx, who: SheetId, scene: loom_core::NodeId, on: bool) {
-        cx.edit(if on { "add character" } else { "take out character" }, |b| {
+        cx.edit(if on { msg!("add character") } else { msg!("take out character") }, |b| {
             let n = b.node_mut(scene);
             if on {
                 n.characters.insert(who);
@@ -118,7 +118,7 @@ impl Layer for Characters {
         About {
             id: "characters",
             icon: icons::USERS,
-            name: tr("Characters"),
+            name: tr("Characters##people in the story"),
             hint: tr("Who is where, and who meets whom"),
         }
     }
@@ -175,14 +175,17 @@ impl Layer for Characters {
             return;
         }
         ui.spacing_mut().item_spacing.x = 6.0;
-        let forms = [(true, "", tr("Rows")), (false, "", tr("Weave"))];
+        let forms = [
+            (true, "", tr("Rows##one for each character")),
+            (false, "", tr("Weave##threads of the characters")),
+        ];
         let mut changed = widgets::segmented(ui, &t, &mut self.rows, &forms);
         let total = self.total();
         if total > FEW {
             let label = if self.all {
-                tr("Show the most present").to_owned()
+                tr("Show fewer people").to_owned()
             } else {
-                format!("{} {}", tr("Show all"), widgets::number(total))
+                tr!("Show all {n}", n = widgets::number(total))
             };
             if widgets::quiet(ui, &t, icons::USERS, &label).clicked() {
                 self.all = !self.all;
@@ -258,10 +261,10 @@ impl Layer for Characters {
         let scene = stage.story.scenes[scene].id;
         let name = tree::name(cx.book, scene, None);
         let clicked = if on {
-            let label = format!("{} “{name}”", tr("Add to"));
+            let label = tr!("Add to “{name}”", name = name);
             widgets::menu_item(ui, &cx.theme, icons::PLUS, &label, None).clicked()
         } else {
-            let label = format!("{} “{name}”", tr("Take out of"));
+            let label = tr!("Take out of “{name}”", name = name);
             widgets::menu_danger(ui, &cx.theme, icons::X, &label).clicked()
         };
         if clicked {

@@ -2,8 +2,16 @@
 
 mod list;
 
-use super::{Added, count, footer, main_button};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, tree, views::publish::books, widgets};
+use super::{Added, footer, main_button};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    tree,
+    views::publish::books,
+    widgets,
+};
 use eframe::egui::{Layout as Flow, *};
 use list::rows;
 use loom_core::{Book, Node, NodeId, NodeKind, Para, ParaKind, Text};
@@ -67,8 +75,10 @@ impl Piece {
         let first = text.paras().iter().find(|p| !p.text.trim().is_empty());
         let start = match first {
             Some(p) => p.text.trim().chars().take(140).collect(),
-            None if text.paras().iter().any(|p| matches!(p.kind, ParaKind::Image(_))) => tr("Picture").into(),
-            None => tr("Empty").into(),
+            None if text.paras().iter().any(|p| matches!(p.kind, ParaKind::Image(_))) => {
+                tr("Picture##a scene that begins with one").into()
+            }
+            None => tr("Empty##a scene").into(),
         };
         Self { words: text.word_count(), text, start }
     }
@@ -228,12 +238,12 @@ impl Plan {
     pub fn size(&self) -> String {
         let parts = self.manuscript_parts();
         let mut facts = vec![
-            count(self.words(), tr("word"), tr("words")),
-            count(self.kept().count(), tr("chapter"), tr("chapters")),
-            count(self.kept().map(|c| c.scenes.len()).sum(), tr("scene"), tr("scenes")),
+            count!(self.words(), "{n} word", "{n} words"),
+            count!(self.kept().count(), "{n} chapter", "{n} chapters"),
+            count!(self.kept().map(|c| c.scenes.len()).sum(), "{n} scene", "{n} scenes"),
         ];
         if parts > 0 {
-            facts.insert(1, count(parts, tr("part"), tr("parts")));
+            facts.insert(1, count!(parts, "{n} part##of a book", "{n} parts##of a book"));
         }
         facts.join("  ·  ")
     }
@@ -299,7 +309,7 @@ impl Plan {
         let any = self.kept().next().is_some();
         footer(ui, |ui| {
             ui.add_enabled_ui(any, |ui| {
-                if main_button(ui, &t, icons::IMPORT, tr("Import")).clicked() {
+                if main_button(ui, &t, icons::IMPORT, tr("Import##verb")).clicked() {
                     out = Some(true);
                 }
             });
@@ -324,10 +334,10 @@ impl Plan {
             return;
         }
         ui.horizontal(|ui| {
-            let next = format!("{} {}", tr("As book"), cx.book.volumes().len() + 1);
+            let next = tr!("As book {n}##of a series", n = cx.book.volumes().len() + 1);
             let choices =
                 [(false, icons::BOOK_OPEN, tr("Into this book")), (true, icons::LIBRARY, next.as_str())];
-            let changed = widgets::segmented(ui, &cx.theme, &mut self.next, &choices);
+            let changed = widgets::choice(ui, &cx.theme, tr("Where it goes"), &mut self.next, &choices);
             if !self.next {
                 ui.add_space(4.0);
                 books::picker(ui, cx, ui.available_width().min(360.0));
@@ -346,24 +356,26 @@ impl Plan {
         let there = book.walk_in(volume).iter().filter(|n| inside(n)).count();
         if book.is_series() {
             let at = book.volumes().iter().position(|v| *v == volume).map(|i| i + 1);
-            let name = format!("“{}”", tree::name(book, volume, at));
+            let name = tree::name(book, volume, at);
             return match (fills, there) {
-                (true, _) => format!("{name} {}", tr("is still empty, so this becomes the book.")),
-                (false, 0) => format!("{} {name}.", tr("It goes after what is already in")),
-                (false, 1) => format!("{} {name}.", tr("It goes after the chapter that is already in")),
-                (false, n) => {
-                    let already = tr("chapters that are already in");
-                    format!("{} {n} {already} {name}.", tr("It goes after the"))
-                }
+                (true, _) => tr!("“{book}” is still empty, so this becomes the book.", book = name),
+                (false, 0) => tr!("It goes after what is already in “{book}”.", book = name),
+                (false, n) => count!(
+                    n,
+                    "It goes after the chapter that is already in “{book}”.",
+                    "It goes after the {n} chapters that are already in “{book}”.",
+                    book = name
+                ),
             };
         }
         match (fills, there) {
             (true, _) => tr("Your book is still empty, so this becomes the book.").into(),
             (false, 0) => tr("It goes after what is already in your book.").into(),
-            (false, 1) => tr("It goes after the chapter that is already in your book.").into(),
-            (false, n) => {
-                format!("{} {n} {}", tr("It goes after the"), tr("chapters that are already in your book."))
-            }
+            (false, n) => count!(
+                n,
+                "It goes after the chapter that is already in your book.",
+                "It goes after the {n} chapters that are already in your book."
+            ),
         }
     }
     fn manuscript_parts(&self) -> usize {
@@ -396,13 +408,12 @@ impl Plan {
 
 /// "It becomes book 3 of “The Salt Road Trilogy”."
 fn becomes(book: &Book, number: usize) -> String {
-    let start = format!("{} {number}", tr("It becomes book"));
-    if !book.is_series() {
-        return format!("{start}. {}", tr("Your project is a series then."));
-    }
     match book.title.trim() {
-        "" => format!("{start} {}.", tr("of your series")),
-        name => format!("{start} {} “{name}”.", tr("of")),
+        _ if !book.is_series() => {
+            tr!("It becomes book {n}. Your project is a series then.", n = number)
+        }
+        "" => tr!("It becomes book {n} of your series.", n = number),
+        name => tr!("It becomes book {n} of “{series}”.", n = number, series = name),
     }
 }
 

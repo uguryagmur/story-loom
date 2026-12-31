@@ -4,12 +4,9 @@ use super::{goal, include, long_field};
 use crate::{
     clock,
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons, tree,
-    views::{
-        progress::date,
-        write::volume::{self, Length},
-    },
+    views::{progress::date, write::volume},
     widgets,
 };
 use eframe::egui::*;
@@ -20,7 +17,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     ui.spacing_mut().item_spacing.y = 5.0;
     ui.add_space(6.0);
     let scenes = volume::scenes(cx.book.scenes_in(id).len());
-    let words = Length { goal: None, ..Length::of(cx, id) }.spoken();
+    let words = volume::words(cx.counts.words(cx.book, id));
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
         volume::spine(ui.painter(), &t, rect, t.tint(tree::color_of(cx.book, id)));
@@ -38,9 +35,9 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
             cx.history.end_run();
         }
     };
-    line(ui, tr("Title"), "book title", tr("Untitled book"), |i| &mut i.title);
+    line(ui, tr("Title##of a book, chapter or scene"), "book title", tr("Untitled book"), |i| &mut i.title);
     line(ui, tr("Subtitle"), "subtitle", tr("Only if it has one"), |i| &mut i.subtitle);
-    line(ui, tr("Author"), "author", tr("Your name or pen name"), |i| &mut i.author);
+    line(ui, tr("Author##of a book"), "author", tr("Your name or pen name"), |i| &mut i.author);
 
     widgets::section(ui, &t, tr("Colour"));
     let mut color = tree::color_of(cx.book, id);
@@ -59,7 +56,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     }
     let written = cx.counts.words(cx.book, id);
     if let Some(words) = progress::words_per_day(cx.book, id, &clock::today(), written).filter(|w| *w > 0) {
-        let pace = format!("{} {}", widgets::number(words as usize), tr("words a day until then"));
+        let pace = count!(words as usize, "{n} word a day until then", "{n} words a day until then");
         ui.label(widgets::text(pace, 11.5, 400.0, t.muted));
     }
     include(ui, cx, id);

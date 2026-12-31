@@ -164,7 +164,7 @@ fn the_menu_of_a_name_colours_and_deletes() {
     h.run_steps(10);
     menu(&mut h);
     click(&mut h, "Delete plotline…");
-    assert!(sees(&h, "scenes belong to “The debt”"));
+    assert!(sees(&h, "15 scenes belong to “The debt”"));
     click(&mut h, "Cancel");
     assert!(book(&mut h).plotlines.contains_key(&debt));
     menu(&mut h);

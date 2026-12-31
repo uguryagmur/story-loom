@@ -13,8 +13,9 @@ fn remove_para(t: &mut Text, at: usize) {
     paras.remove(at);
     *t = paras.into();
 }
+/// A picture or a table, whose text is its caption.
 fn is_image(p: &Para) -> bool {
-    matches!(p.kind, ParaKind::Image(_))
+    matches!(p.kind, ParaKind::Image(_) | ParaKind::Table)
 }
 fn set_shape(t: &mut Text, para: usize, kind: ParaKind, align: Align) {
     let p = t.para(para);
@@ -30,7 +31,7 @@ fn end_of(t: &Text, para: usize) -> Pos {
 /// [`Text::replace`] puts new text below an image; this puts it into the caption.
 fn caption(t: &mut Text, para: usize, bytes: Range<usize>, s: &str, format: Format) -> Pos {
     let old = t.para(para);
-    let mut new = Para { kind: old.kind, align: old.align, ..Para::default() };
+    let mut new = old.like();
     new.push_from(old, 0..bytes.start);
     new.push(&s.replace('\n', " "), format);
     let end = new.text.len();
@@ -99,7 +100,9 @@ pub fn paste(t: &mut Text, range: Range<Pos>, with: &Text) -> Pos {
     }
     let (kind, align) = (p.kind, p.align);
     let end = t.replace(at..at, with);
-    if words_only && !matches!(kind, ParaKind::Body | ParaKind::SceneBreak | ParaKind::Image(_)) {
+    if words_only
+        && !matches!(kind, ParaKind::Body | ParaKind::SceneBreak | ParaKind::Image(_) | ParaKind::Table)
+    {
         set_shape(t, at.para, kind, align);
     }
     end
@@ -110,7 +113,7 @@ pub fn enter(t: &mut Text, range: Range<Pos>) -> Pos {
     let p = t.para(at.para);
     let (kind, len) = (p.kind, p.text.len());
     match kind {
-        ParaKind::Image(_) | ParaKind::SceneBreak => {
+        ParaKind::Image(_) | ParaKind::Table | ParaKind::SceneBreak => {
             // Otherwise nothing could be written above a picture that starts the text.
             let above = at.para == 0 && t.paras().len() > 1;
             let new = if above { 0 } else { at.para + 1 };
@@ -169,11 +172,21 @@ pub fn insert_block(t: &mut Text, range: Range<Pos>, block: ParaKind) -> Pos {
     open_after(t, place)
 }
 
+/// What the backspace key deletes. In Arabic and Hindi a syllable is typed with several keys, so
+/// the last sign goes first and not the whole syllable.
+fn before(t: &Text, at: Pos) -> Pos {
+    let last = t.para(at.para).text[..at.byte].chars().next_back();
+    match last.filter(|c| ('\u{590}'..='\u{109F}').contains(c)) {
+        Some(c) => Pos::new(at.para, at.byte - c.len_utf8()),
+        None => t.prev(at),
+    }
+}
+
 pub fn backspace(t: &mut Text, at: Pos) -> Pos {
     let at = t.clamp(at);
     let p = t.para(at.para);
     if at.byte > 0 {
-        return delete(t, t.prev(at)..at);
+        return delete(t, before(t, at)..at);
     }
     match p.kind {
         ParaKind::Heading(_) | ParaKind::Quote | ParaKind::Bullet | ParaKind::Numbered => {
@@ -215,7 +228,7 @@ pub fn delete_forward(t: &mut Text, at: Pos) -> Pos {
     }
     match next {
         Some(ParaKind::SceneBreak) => remove_para(t, at.para + 1),
-        Some(ParaKind::Image(_)) | None => {}
+        Some(ParaKind::Image(_) | ParaKind::Table) | None => {}
         Some(_) if p.is_block() => {}
         Some(_) => _ = t.delete(at..t.next(at)),
     }
@@ -241,39 +254,6 @@ pub fn set_align(t: &mut Text, paras: Range<usize>, align: Align) {
         let kind = t.para(i).kind;
         set_shape(t, i, kind, if off { Align::Auto } else { align });
     }
-}
-
-/// What a character just typed in front of `at` turns into. Turkish and English use the
-/// same quotes, dashes and apostrophe, so this does not depend on the language.
-pub fn smart(text: &str, at: usize) -> Option<(Range<usize>, &'static str)> {
-    let typed = text.get(..at)?;
-    if typed.ends_with("...") && !typed.ends_with("....") {
-        return Some((at - 3..at, "…"));
-    }
-    if typed.ends_with("--") && !typed.ends_with("---") {
-        return Some((at - 2..at, "—"));
-    }
-    let (i, c) = typed.char_indices().next_back()?;
-    if !matches!(c, '"' | '\'') {
-        return None;
-    }
-    let before = &typed[..i];
-    let open = match before.chars().next_back() {
-        None | Some('(' | '[' | '{' | '“' | '‘' | '/' | '«') => true,
-        // “He was—” ends a speech that was cut off; other dashes come before one.
-        Some('—' | '–') => before.matches('“').count() <= before.matches('”').count(),
-        Some(b) => b.is_whitespace(),
-    };
-    Some((
-        i..at,
-        if c == '"' {
-            if open { "“" } else { "”" }
-        } else if open {
-            "‘"
-        } else {
-            "’"
-        },
-    ))
 }
 
 /// Text from another program with one line per paragraph and nothing invisible.
@@ -393,31 +373,6 @@ mod tests {
         assert_eq!(go("ab", p(0, 0)), (vec![SceneBreak, Body], "\nab".into(), p(1, 0)));
         assert_eq!(go("ab", p(0, 1)), (vec![Body, SceneBreak, Body], "a\n\nb".into(), p(2, 0)));
         assert_eq!(go("ab\nc", p(0, 2)), (vec![Body, SceneBreak, Body], "ab\n\nc".into(), p(2, 0)));
-    }
-
-    #[test]
-    fn smart_characters() {
-        let go = |s: &str| {
-            let (range, new) = smart(s, s.len())?;
-            Some(format!("{}{new}", &s[..range.start]))
-        };
-        for (typed, becomes) in [
-            ("\"", "“"),
-            ("dedi \"", "dedi “"),
-            ("“Geldim.\"", "“Geldim.”"),
-            ("(\"", "(“"),
-            ("“'", "“‘"),
-            ("İstanbul'", "İstanbul’"),
-            ("“He was—\"", "“He was—”"),
-            ("Then—\"", "Then—“"),
-            ("a--", "a—"),
-            ("a...", "a…"),
-        ] {
-            assert_eq!(go(typed).as_deref(), Some(becomes), "{typed}");
-        }
-        for typed in ["", "a", "a-", "---", "a..", "....", "ğ"] {
-            assert_eq!(go(typed), None, "{typed}");
-        }
     }
 
     #[test]

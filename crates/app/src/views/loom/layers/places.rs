@@ -5,7 +5,7 @@ mod paint;
 
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{msg, tr},
     icons, tree,
     views::loom::{
         brief::{Ink, Mark},
@@ -123,7 +123,12 @@ fn put(cx: &mut Cx, label: &'static str, scene: NodeId, place: Option<SheetId>) 
 
 impl Layer for Places {
     fn about(&self) -> About {
-        About { id: "places", icon: icons::MAP_PIN, name: tr("Places"), hint: tr("What happens where") }
+        About {
+            id: "places",
+            icon: icons::MAP_PIN,
+            name: tr("Places##in the story"),
+            hint: tr("What happens where"),
+        }
     }
     fn prepare(&mut self, line: &Line, cx: &Cx) {
         self.lanes = lanes::lanes(&line.story);
@@ -168,7 +173,7 @@ impl Layer for Places {
         let label = if self.all {
             tr("Show fewer").to_owned()
         } else {
-            format!("{} {}", tr("Show all"), widgets::number(self.lanes.len()))
+            tr!("Show all {n}", n = widgets::number(self.lanes.len()))
         };
         let icon = if self.all { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN };
         let r = widgets::quiet(ui, &cx.theme, icon, &label);
@@ -220,14 +225,14 @@ impl Layer for Places {
 
     fn click(&mut self, cx: &mut Cx, _: &Stage, target: Target) -> bool {
         let Target::Crossing(ThreadId::Place(place), scene) = target else { return false };
-        put(cx, "place of a scene", scene, Some(place));
+        put(cx, msg!("place of a scene"), scene, Some(place));
         true
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut Cx, stage: &Stage, target: Option<Target>, at: Pos2) {
         let Some((scene, row)) = self.at(stage, at).filter(|_| stage.detail > Detail::Far) else { return };
         let (t, id, lane) = (cx.theme, stage.story.scenes[scene].id, self.lane(row));
-        let title = format!("“{}”", tree::name(cx.book, id, None));
+        let scene = tree::name(cx.book, id, None);
         let now = cx.book.get(id).and_then(|n| n.place);
         let mut item = |icon, label: &str| widgets::menu_item(ui, &t, icon, label, None).clicked();
         if now == Some(lane.id) {
@@ -236,11 +241,11 @@ impl Layer for Places {
             {
                 cx.commands.push(Command::OpenSheet(lane.id));
             }
-            if item(icons::X, &format!("{} {title}", tr("Take away"))) {
-                put(cx, "take scene from place", id, None);
+            if item(icons::X, &tr!("Take away “{scene}”##from this place", scene = scene)) {
+                put(cx, msg!("take scene from place"), id, None);
             }
-        } else if item(icons::MAP_PIN, &format!("{} {title}", tr("Move here:"))) {
-            put(cx, "move scene to place", id, Some(lane.id));
+        } else if item(icons::MAP_PIN, &tr!("Move here: “{scene}”##to this place", scene = scene)) {
+            put(cx, msg!("move scene to place"), id, Some(lane.id));
         }
     }
 
@@ -260,7 +265,7 @@ impl Layer for Places {
             (Pull::Going, _) => self.drag = Some(drag),
             (Pull::Dropped, Some(row)) => {
                 let (scene, place) = (stage.story.scenes[drag.scene].id, self.lane(row).id);
-                put(cx, "move scene to place", scene, Some(place));
+                put(cx, msg!("move scene to place"), scene, Some(place));
             }
             _ => {}
         }

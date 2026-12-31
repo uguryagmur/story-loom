@@ -2,7 +2,13 @@
 //! card, panel and layers share.
 
 use super::{Names, layer::Target};
-use crate::{cx::Cx, i18n::tr, icons, theme::serif, tree, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::serif,
+    tree, widgets,
+};
 use eframe::egui::*;
 use loom_core::{
     Book, NodeId, NodeKind, SheetId,
@@ -29,7 +35,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, target: Targ
             {
                 small(ui, &sheet.tagline, 12.5, t.muted);
             }
-            small(ui, &count(thread.scenes.len(), tr("scene"), tr("scenes")), 12.0, t.muted);
+            small(ui, &count!(thread.scenes.len(), "{n} scene", "{n} scenes"), 12.0, t.muted);
             if let Some(line) = scene.and_then(|at| here(cx.book, story, thread, at)) {
                 small(ui, &line, 12.0, t.text);
             }
@@ -37,7 +43,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, target: Targ
         Target::Crossing(id, scene) => {
             let Some(thread) = story.thread(id) else { return };
             heading(ui, icon_of(id), &named(&thread.name), t.tint(thread.color));
-            let line = format!("{} “{}”", tr("Click to add"), scene_name(cx.book, scene));
+            let line = tr!("Click to add “{scene}”", scene = scene_name(cx.book, scene));
             small(ui, &line, 12.5, t.text);
         }
         Target::Note(id) => {
@@ -113,14 +119,10 @@ fn node(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, id: NodeId) {
                 NodeKind::Volume => scenes.count(),
                 _ => cx.book.scenes_in(id).len(),
             };
-            ui.label(widgets::text(count(scenes, tr("scene"), tr("scenes")), 12.0, 500.0, t.muted));
+            ui.label(widgets::text(count!(scenes, "{n} scene", "{n} scenes"), 12.0, 500.0, t.muted));
         }
-        ui.label(widgets::text(
-            format!("·  {}", count(words, tr("word"), tr("words"))),
-            12.0,
-            500.0,
-            t.muted,
-        ));
+        let words = count!(words, "{n} word", "{n} words");
+        ui.label(widgets::text(format!("·  {words}"), 12.0, 500.0, t.muted));
     });
 }
 
@@ -162,15 +164,12 @@ fn here(book: &Book, story: &Story, thread: &Thread, at: usize) -> Option<String
     let next = thread.scenes.partition_point(|s| (*s as usize) < at);
     let after = thread.scenes.get(next).copied();
     if after == Some(at as u32) {
-        return Some(format!("{} “{}”", tr("Here in"), scene(at as u32)));
+        return Some(tr!("Here in “{scene}”", scene = scene(at as u32)));
     }
     let before = thread.scenes.get(next.checked_sub(1)?).copied()?;
     let line = match after {
-        Some(after) => {
-            let away = count((after - before - 1) as usize, tr("scene"), tr("scenes"));
-            format!("{} {away} {} “{}”", tr("Away for"), tr("after"), scene(before))
-        }
-        None => format!("{} “{}”", tr("Last seen in"), scene(before)),
+        Some(after) => away((after - before - 1) as usize, &scene(before)),
+        None => tr!("Last seen in “{scene}”", scene = scene(before)),
     };
     Some(line)
 }
@@ -205,9 +204,14 @@ pub fn named(name: &str) -> String {
 pub fn scene_name(book: &Book, id: NodeId) -> String {
     if book.get(id).is_some() { tree::name(book, id, None) } else { tr("Deleted scene").into() }
 }
-/// "1 scene", "1,234 scenes".
-pub fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", widgets::number(n), if n == 1 { one } else { many })
+/// How long someone is not in the story, and since which scene.
+pub fn away(scenes: usize, since: &str) -> String {
+    count!(scenes, "Away for {n} scene after “{scene}”", "Away for {n} scenes after “{scene}”", scene = since)
+}
+/// The room short words before a list of fields need, so that the fields begin below each other.
+pub fn column(ui: &Ui, words: &[&str], size: f32) -> f32 {
+    let width = |s: &&str| widgets::line(ui, widgets::text(*s, size, 500.0, Color32::BLACK), 90.0).size().x;
+    words.iter().map(width).fold(28.0, f32::max) + 10.0
 }
 pub fn book_index(book: &Book, volume: NodeId) -> usize {
     book.volumes().iter().position(|v| *v == volume).unwrap_or(0)
@@ -250,6 +254,7 @@ mod tests {
         assert_eq!(here(last), if last == 7 { here(7) } else { format!("Last seen in “{}”", title(7)) });
         let late = Thread { scenes: vec![5], ..suna.clone() };
         assert_eq!(super::here(&b, &story, &late, 2), None, "not met yet");
+        assert_eq!(away(4, "Fog"), "Away for 4 scenes after “Fog”");
         assert_eq!(shorten("Işık söner", 4), "Işık…");
     }
 }

@@ -443,6 +443,9 @@ fn books_that_do_not_fit_are_in_a_menu() {
     assert!(shown(&mut h, 3) && !shown(&mut h, 2) && sees(&h, "4 books hidden"));
     click(&mut h, "Kitap 2");
     assert!(shown(&mut h, 2) && sees(&h, "3 books hidden"), "the menu stays open");
+    click(&mut h, "Kitap 4");
+    click(&mut h, "Kitap 1");
+    assert!(sees(&h, "1 book hidden"));
 }
 
 #[test]

@@ -15,7 +15,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{NodeId, NodeKind, lang};
+use loom_core::{MoveError, NodeId, NodeKind, lang};
 use std::collections::BTreeSet;
 
 const ROW: f32 = 30.0;
@@ -68,9 +68,27 @@ impl Binder {
     fn adding(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
         let kinds = [
-            (NodeKind::Scene, icons::FILE_PLUS, tr("Scene"), tr("New scene"), Some(NEW_SCENE)),
-            (NodeKind::Chapter, icons::BOOKMARK, tr("Chapter"), tr("New chapter"), Some(NEW_CHAPTER)),
-            (NodeKind::Part, icons::LAYERS, tr("Part"), tr("New part"), None),
+            (
+                NodeKind::Scene,
+                icons::FILE_PLUS,
+                tr("Scene##button that adds one"),
+                tr("New scene"),
+                Some(NEW_SCENE),
+            ),
+            (
+                NodeKind::Chapter,
+                icons::BOOKMARK,
+                tr("Chapter##button that adds one"),
+                tr("New chapter"),
+                Some(NEW_CHAPTER),
+            ),
+            (
+                NodeKind::Part,
+                icons::LAYERS,
+                tr("Part##button that adds a part of a book"),
+                tr("New part"),
+                None,
+            ),
         ];
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -125,7 +143,9 @@ impl Binder {
         let area = ui.available_rect_before_wrap();
         let id = Id::unique("binder-tree");
         let tree = ui.interact(area, id, Sense::focusable_noninteractive());
-        tree.widget_info(|| WidgetInfo::labeled(Role::Tree, true, tr("Manuscript")));
+        tree.widget_info(|| {
+            WidgetInfo::labeled(Role::Tree, true, tr("Manuscript##name of the list of chapters and scenes"))
+        });
         if tree.has_focus() {
             let arrows = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
             ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
@@ -264,7 +284,11 @@ impl Binder {
             let icon = if closed { icons::CHEVRON_RIGHT } else { icons::CHEVRON_DOWN };
             let color = if c.hovered() { t.text } else { t.faint };
             ui.painter().text(at.center(), Align2::CENTER_CENTER, icon, FontId::proportional(13.0), color);
-            let label = format!("{} {name}", if closed { tr("Open") } else { tr("Close") });
+            let label = if closed {
+                tr!("Open {name}##show the scenes inside a chapter", name = name)
+            } else {
+                tr!("Close {name}##hide the scenes inside a chapter", name = name)
+            };
             c.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
             if c.clicked() && !self.closed.remove(&r.id) {
                 self.closed.insert(r.id);
@@ -285,12 +309,12 @@ impl Binder {
         let mut right = rect.right() - 8.0;
         let mut hint = name.clone();
         if (scene && hovered) || (!scene && r.children > 0) {
-            let words = widgets::number(cx.counts.words(cx.book, r.id));
-            let g = widgets::line(ui, widgets::text(&words, 11.5, 450.0, t.muted), 80.0);
+            let words = cx.counts.words(cx.book, r.id);
+            let g = widgets::line(ui, widgets::text(widgets::number(words), 11.5, 450.0, t.muted), 80.0);
             // The title of a book comes first; its words are in the tooltip then.
             let title = widgets::line(ui, book_title(&name, t.text), f32::INFINITY).size().x;
             if volume && left + 20.0 + title + g.size().x + 12.0 > right {
-                hint = format!("{name}\n{words} {}", tr("words"));
+                hint = format!("{name}\n{}", volume::words(words));
             } else {
                 right -= g.size().x;
                 widgets::paint_line(ui, right, y, g);
@@ -315,7 +339,7 @@ impl Binder {
             && !cx.book.title_of(r.id).is_empty()
             && let Some(n) = r.number
         {
-            let g = widgets::line(ui, widgets::text(n.to_string(), 12.5, 500.0, t.muted), 40.0);
+            let g = widgets::line(ui, widgets::text(widgets::number(n), 12.5, 500.0, t.muted), 40.0);
             left = widgets::paint_line(ui, left, y, g) + 8.0;
         }
         let (size, weight) = if scene { (13.0, 450.0) } else { (13.0, 600.0) };
@@ -366,7 +390,7 @@ impl Binder {
             let volume = r.kind == NodeKind::Volume;
             if volume {
                 volume::menu(ui, cx, r.id);
-            } else if widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked() {
+            } else if widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate##verb"), None).clicked() {
                 let new = cx.edit("duplicate", |b| tree::duplicate(b, r.id));
                 cx.nav.node = new.or(cx.nav.node);
             }
@@ -426,7 +450,9 @@ impl Binder {
         let mut over = ui.new_child(UiBuilder::new().max_rect(rect).layout(middle));
         over.spacing_mut().interact_size.y = rect.height();
         let r = over.add(edit);
-        r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, tr("Title")));
+        r.widget_info(|| {
+            WidgetInfo::labeled(Role::TextInput, true, tr("Title##of a book, chapter or scene"))
+        });
         if !rename.started {
             rename.started = true;
             r.request_focus();
@@ -536,7 +562,17 @@ impl Binder {
             self.closed.remove(&p);
         }
         if let Err(e) = cx.edit("move", |b| tree::move_to(b, id, d.parent, d.index)) {
-            cx.say(e.to_string());
+            cx.say(cannot_move(e));
+        }
+    }
+}
+
+fn cannot_move(why: MoveError) -> &'static str {
+    match why {
+        MoveError::Missing => tr("That part of the book no longer exists."),
+        MoveError::IntoItself => tr("A chapter cannot be moved into itself."),
+        MoveError::WrongLevel => {
+            tr("It does not fit there: books hold parts and chapters, chapters hold scenes.")
         }
     }
 }

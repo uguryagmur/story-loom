@@ -1,9 +1,9 @@
 //! What the tables of an Excel workbook mean, shown over the tables themselves.
 
-use super::{Added, count, footer, main_button};
+use super::{Added, footer, main_button};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::Theme,
     views::publish::{
@@ -192,7 +192,7 @@ impl Tables {
         let mut out = None;
         footer(ui, |ui| {
             ui.add_enabled_ui(ready, |ui| {
-                if main_button(ui, &t, icons::IMPORT, tr("Import")).clicked() {
+                if main_button(ui, &t, icons::IMPORT, tr("Import##verb")).clicked() {
                     out = Some(true);
                 }
             });
@@ -207,16 +207,16 @@ impl Tables {
         let mut target = self.mappings[self.at].target;
         ui.horizontal(|ui| {
             ui.set_min_height(32.0);
-            let rows = count(sheet.rows.len(), tr("row, each is"), tr("rows, each is"));
+            let rows = count!(sheet.rows.len(), "{n} row. What is it?", "{n} rows. What are they?");
             ui.label(widgets::text(rows, 13.0, 450.0, t.muted));
             let options = [
-                (Target::Sheets(SheetKind::Character), icons::USER, tr("a character")),
-                (Target::Sheets(SheetKind::Place), icons::MAP_PIN, tr("a place")),
-                (Target::Sheets(SheetKind::Note), icons::STICKY_NOTE, tr("a note")),
-                (Target::Scenes, icons::FILE_TEXT, tr("a scene")),
-                (Target::Skip, icons::X, tr("left out")),
+                (Target::Sheets(SheetKind::Character), icons::USER, tr("Characters##people in the story")),
+                (Target::Sheets(SheetKind::Place), icons::MAP_PIN, tr("Places##in the story")),
+                (Target::Sheets(SheetKind::Note), icons::STICKY_NOTE, tr("Notes")),
+                (Target::Scenes, icons::FILE_TEXT, tr("Scenes")),
+                (Target::Skip, icons::X, tr("Leave out##verb")),
             ];
-            if widgets::segmented(ui, t, &mut target, &options) {
+            if widgets::choice(ui, t, tr("What the rows are"), &mut target, &options) {
                 self.set_target(target);
             }
         });
@@ -228,10 +228,11 @@ impl Tables {
         if titles.is_empty() || self.mappings[self.at].target == Target::Skip {
             return false;
         }
-        let (words, other) = if self.kept[self.at] {
-            (tr("Kept as rows:"), tr("Leave them out"))
+        let lines = titles.join(" · ").replace('\n', " ");
+        let (line, other) = if self.kept[self.at] {
+            (tr!("Kept as rows: {lines}", lines = lines), tr("Leave them out"))
         } else {
-            (tr("Left out above the column names:"), tr("Keep them as rows"))
+            (tr!("Left out above the column names: {lines}", lines = lines), tr("Keep them as rows"))
         };
         let mut change = false;
         ui.horizontal(|ui| {
@@ -240,7 +241,6 @@ impl Tables {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 change = widgets::quiet(ui, t, "", other).clicked();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let line = format!("{words} {}", titles.join(" · ").replace('\n', " "));
                     let label = Label::new(widgets::text(line, 12.5, 400.0, t.muted)).truncate();
                     ui.add(label).on_hover_text(titles.join("\n"));
                 });
@@ -318,36 +318,29 @@ impl Tables {
             ui.label(widgets::text(icon, 15.0, 400.0, t.accent));
             // Characters and places belong to the whole series, scenes to one book.
             let picks = scenes > 0 && cx.book.is_series();
-            let room = ui.available_width() - if picks { 330.0 } else { 0.0 };
-            ui.scope(|ui| {
-                ui.set_max_width(room);
-                ui.add(Label::new(widgets::text(words, 13.5, 600.0, t.text)).truncate());
-            });
-            if picks {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if picks {
                     books::picker(ui, cx, 210.0);
                     ui.label(widgets::text(tr("Scenes go into"), 13.0, 450.0, t.muted));
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(Label::new(widgets::text(words, 13.5, 600.0, t.text)).truncate());
                 });
-            }
+            });
         });
     }
 }
 
 /// "24 characters, 61 scenes for the plot"
 fn sentence(added: &Added) -> String {
-    let scenes = count(added.scenes, tr("scene"), tr("scenes"));
-    let mut parts: Vec<String> = added
-        .list()
-        .into_iter()
-        .map(|(_, s)| if s == scenes { format!("{s} {}", tr("for the plot")) } else { s })
-        .collect();
+    let mut parts: Vec<String> = added.list(true).into_iter().map(|(_, line)| line).collect();
     if added.completed > 0 {
-        parts.push(count(added.completed, tr("known entry completed"), tr("known entries completed")));
+        parts.push(count!(added.completed, "{n} known entry completed", "{n} known entries completed"));
     }
     if parts.is_empty() {
         tr("Nothing will be added, or it is in your book already.").into()
     } else {
-        parts.join(", ")
+        widgets::list(parts)
     }
 }
 
@@ -374,7 +367,7 @@ fn heading(ui: &mut Ui, t: &Theme, mapping: &Mapping, c: usize, name: &str, cell
     let ui = &mut ui.new_child(UiBuilder::new().id_salt(c).max_rect(place));
     let now = &mapping.columns[c];
     let (icon, label) = describe(mapping.target, now);
-    let button = format!("{}: {name}", tr("Meaning"));
+    let button = tr!("Meaning: {column}", column = name);
     let r = widgets::dropdown(ui, t, icon, &button, &label, place.width());
     let mut chosen = None;
     widgets::menu(&r, 230.0, |ui| {
@@ -402,24 +395,27 @@ fn choices(target: Target, name: &str) -> Vec<Column> {
 fn describe(target: Target, column: &Column) -> (&'static str, String) {
     let scenes = target == Target::Scenes;
     let (icon, label) = match column {
-        Column::Skip => (icons::X, tr("Leave out")),
+        Column::Skip => (icons::X, tr("Leave out##verb")),
         Column::Name if scenes => (icons::TYPE, tr("Scene title")),
-        Column::Name => (icons::TYPE, tr("Name")),
+        Column::Name => (icons::TYPE, tr("Name##column of a table")),
         Column::Summary if scenes => (icons::ALIGN_JUSTIFY, tr("What happens")),
-        Column::Summary => (icons::ALIGN_JUSTIFY, tr("In one line")),
+        Column::Summary => (icons::ALIGN_JUSTIFY, tr("In one line##short description")),
         Column::Notes => (icons::STICKY_NOTE, tr("Notes")),
         Column::Chapter => (icons::BOOKMARK, tr("Chapter")),
         Column::When => (icons::CALENDAR, tr("Date in the story")),
-        Column::Place => (icons::MAP_PIN, tr("Place")),
-        Column::Characters => (icons::USERS, tr("Characters")),
+        Column::Place => (icons::MAP_PIN, tr("Place##in the story")),
+        Column::Characters => (icons::USERS, tr("Characters##people in the story")),
         Column::Pov => (icons::EYE, tr("Point of view")),
         Column::Plotlines => (icons::WAYPOINTS, tr("Plotlines")),
         Column::Keywords => (icons::TAG, tr("Keywords")),
         Column::Field(name) => {
-            let label = if scenes { tr("Note") } else { tr("Detail") };
-            return (icons::LIST, format!("{label} “{name}”"));
+            let label = match scenes {
+                true => tr!("Note “{name}”", name = name),
+                false => tr!("Detail “{name}”##field of a sheet", name = name),
+            };
+            return (icons::LIST, label);
         }
-        Column::Plotline(name) => return (icons::ROUTE, format!("{} “{name}”", tr("Scenes of"))),
+        Column::Plotline(name) => return (icons::ROUTE, tr!("Scenes of “{plotline}”", plotline = name)),
     };
     (icon, label.into())
 }

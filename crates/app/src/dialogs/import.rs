@@ -11,7 +11,7 @@ mod table;
 
 use crate::{
     cx::{Command, Cx, View},
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::Theme,
     views::publish::job::Job,
@@ -67,24 +67,30 @@ pub struct Added {
 
 impl Added {
     /// "24 characters", "61 scenes" and so on, without what is not there.
-    fn list(&self) -> Vec<(&'static str, String)> {
+    /// With `plot` the scenes come from a table and have no text yet.
+    fn list(&self, plot: bool) -> Vec<(&'static str, String)> {
+        let scenes = match plot {
+            true => count!(self.scenes, "{n} scene for the plot", "{n} scenes for the plot"),
+            false => count!(self.scenes, "{n} scene", "{n} scenes"),
+        };
+        let people = count!(
+            self.characters,
+            "{n} character##person in the story",
+            "{n} characters##people in the story"
+        );
         let all = [
-            (icons::LIBRARY, self.books, tr("book"), tr("books")),
-            (icons::LAYERS, self.parts, tr("part"), tr("parts")),
-            (icons::BOOKMARK, self.chapters, tr("chapter"), tr("chapters")),
-            (icons::USERS, self.characters, tr("character"), tr("characters")),
-            (icons::MAP_PIN, self.places, tr("place"), tr("places")),
-            (icons::STICKY_NOTE, self.notes, tr("note"), tr("notes")),
-            (icons::FILE_TEXT, self.scenes, tr("scene"), tr("scenes")),
-            (icons::WAYPOINTS, self.plotlines, tr("plotline"), tr("plotlines")),
-            (icons::PEN_LINE, self.words, tr("word"), tr("words")),
+            (icons::LIBRARY, self.books, count!(self.books, "{n} book", "{n} books")),
+            (icons::LAYERS, self.parts, count!(self.parts, "{n} part##of a book", "{n} parts##of a book")),
+            (icons::BOOKMARK, self.chapters, count!(self.chapters, "{n} chapter", "{n} chapters")),
+            (icons::USERS, self.characters, people),
+            (icons::MAP_PIN, self.places, count!(self.places, "{n} place", "{n} places")),
+            (icons::STICKY_NOTE, self.notes, count!(self.notes, "{n} note", "{n} notes")),
+            (icons::FILE_TEXT, self.scenes, scenes),
+            (icons::WAYPOINTS, self.plotlines, count!(self.plotlines, "{n} plotline", "{n} plotlines")),
+            (icons::PEN_LINE, self.words, count!(self.words, "{n} word", "{n} words")),
         ];
-        all.into_iter().filter(|a| a.1 > 0).map(|(icon, n, one, many)| (icon, count(n, one, many))).collect()
+        all.into_iter().filter(|a| a.1 > 0).map(|(icon, _, line)| (icon, line)).collect()
     }
-}
-
-fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", widgets::number(n), if n == 1 { one } else { many })
 }
 
 impl Default for Import {
@@ -165,7 +171,7 @@ impl Import {
         let t = cx.theme;
         let top = ui.cursor().top();
         let head = match self.step {
-            Step::Choose(_) | Step::Reading(_) => tr("Import"),
+            Step::Choose(_) | Step::Reading(_) => tr("Import##heading of a dialog"),
             Step::Manuscript(_) | Step::Tables(_) | Step::Several(_) => tr("This is what was found"),
             Step::Done(Added { books: 0, .. }) => tr("It is in your book"),
             Step::Done(Added { books: 1, .. }) => tr("The new book is in your series"),
@@ -265,7 +271,7 @@ fn choose(ui: &mut Ui, t: &Theme, file: &str, why: Option<&str>) -> (bool, bool)
                 ui.label(widgets::text(icons::CIRCLE_ALERT, 18.0, 400.0, t.danger));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    let head = format!("“{file}” {}", tr("could not be read"));
+                    let head = tr!("“{file}” could not be read", file = file);
                     ui.add(Label::new(widgets::text(head, 13.5, 600.0, t.text)).truncate());
                     ui.add(Label::new(widgets::text(why, 13.0, 400.0, t.muted)).wrap());
                 });
@@ -322,9 +328,9 @@ fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
     frame.inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 10.0;
-        let mut lines = added.list();
+        let mut lines = added.list(false);
         if added.completed > 0 {
-            let more = count(added.completed, tr("entry was completed"), tr("entries were completed"));
+            let more = count!(added.completed, "{n} entry was completed", "{n} entries were completed");
             lines.push((icons::CIRCLE_CHECK, more));
         }
         for (icon, line) in lines {

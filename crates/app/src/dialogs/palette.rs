@@ -1,6 +1,6 @@
 //! Go anywhere and do anything by typing a few letters.
 
-use crate::tree::{Titled, titles};
+use crate::tree::{self, Titled, titles};
 use crate::{
     cx::{Command, Cx, View},
     i18n::tr,
@@ -50,7 +50,7 @@ struct Entry {
     book: Option<Shelved>,
     /// The name as [`plain`] writes it, and other words for it.
     plain: String,
-    also: &'static str,
+    also: String,
 }
 
 #[derive(Default)]
@@ -238,7 +238,7 @@ fn entries(cx: &Cx) -> Vec<Entry> {
             shortcut: None,
             target,
             plain: plain(name),
-            also: "",
+            also: String::new(),
         });
     };
     let titles = titles(cx.book);
@@ -246,12 +246,14 @@ fn entries(cx: &Cx) -> Vec<Entry> {
     let mut book = None;
     for (_, id) in cx.book.outline() {
         book = shelf.iter().find(|b| b.id == id).or(book);
-        let (icon, kind) = match cx.book.node(id).kind {
-            NodeKind::Volume => (icons::BOOK_UP, tr("Book")),
-            NodeKind::Part => (icons::BOOKMARK, tr("Part")),
-            NodeKind::Chapter => (icons::BOOK_OPEN, tr("Chapter")),
-            NodeKind::Scene => (icons::FILE_TEXT, tr("Scene")),
+        let kind = cx.book.node(id).kind;
+        let icon = match kind {
+            NodeKind::Volume => icons::BOOK_UP,
+            NodeKind::Part => icons::BOOKMARK,
+            NodeKind::Chapter => icons::BOOK_OPEN,
+            NodeKind::Scene => icons::FILE_TEXT,
         };
+        let kind = tree::kind_name(kind);
         let Titled { name, up } = &titles[&id];
         // The book has its own sign.
         let above = !up.is_empty() && book.is_none_or(|b| b.name != *up);
@@ -260,9 +262,9 @@ fn entries(cx: &Cx) -> Vec<Entry> {
     }
     for (id, s) in &cx.book.sheets {
         let (icon, kind) = match s.kind {
-            SheetKind::Character => (icons::USER, tr("Character")),
-            SheetKind::Place => (icons::MAP_PIN, tr("Place")),
-            SheetKind::Note => (icons::STICKY_NOTE, tr("Note")),
+            SheetKind::Character => (icons::USER, tr("Character##person in the story")),
+            SheetKind::Place => (icons::MAP_PIN, tr("Place##in the story")),
+            SheetKind::Note => (icons::STICKY_NOTE, tr("Note##on the story")),
         };
         let name = if s.name.trim().is_empty() { tr("Without a name") } else { &s.name };
         push(icon, name, kind.into(), Target::Sheet(*id), None);
@@ -276,30 +278,150 @@ fn actions(cx: &Cx) -> Vec<Entry> {
     let shift = |key| Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key));
     let (undo, redo) = (cx.history.undo_label(), cx.history.redo_label());
     let mut all = vec![
-        (Add(NodeKind::Scene), icons::FILE_PLUS, tr("New scene"), key(Key::N), "add"),
-        (Add(NodeKind::Chapter), icons::PLUS, tr("New chapter"), shift(Key::N), "add"),
-        (Add(NodeKind::Volume), icons::LIBRARY, tr("New book in this series"), None, "add volume"),
-        (AddCharacter, icons::USER_PLUS, tr("New character"), None, "add person"),
-        (Find, icons::SEARCH, tr("Find and replace"), key(Key::F), "search"),
-        (Snapshots, icons::HISTORY, tr("Kept versions"), None, "snapshots compare restore"),
-        (Focus, icons::MAXIMIZE_2, tr("Focus mode"), None, "full screen"),
+        (
+            Add(NodeKind::Scene),
+            icons::FILE_PLUS,
+            tr("New scene"),
+            key(Key::N),
+            tr("add##more words to find it by: New scene"),
+        ),
+        (
+            Add(NodeKind::Chapter),
+            icons::PLUS,
+            tr("New chapter"),
+            shift(Key::N),
+            tr("add##more words to find it by: New scene"),
+        ),
+        (
+            Add(NodeKind::Volume),
+            icons::LIBRARY,
+            tr("New book in this series"),
+            None,
+            tr("add volume##more words to find it by: New book in this series"),
+        ),
+        (
+            AddCharacter,
+            icons::USER_PLUS,
+            tr("New character"),
+            None,
+            tr("add person##more words to find it by: New character"),
+        ),
+        (
+            Find,
+            icons::SEARCH,
+            tr("Find and replace"),
+            key(Key::F),
+            tr("search##more words to find it by: Find and replace"),
+        ),
+        (
+            Snapshots,
+            icons::HISTORY,
+            tr("Kept versions"),
+            None,
+            tr("snapshots compare restore##more words to find it by: Kept versions"),
+        ),
+        (
+            Focus,
+            icons::MAXIMIZE_2,
+            tr("Focus mode"),
+            None,
+            tr("full screen##more words to find it by: Focus mode"),
+        ),
         (Undo, icons::UNDO_2, tr("Undo"), key(Key::Z), ""),
         (Redo, icons::REDO_2, tr("Redo"), shift(Key::Z), ""),
-        (Import, icons::IMPORT, tr("Import…"), None, "word excel open"),
-        (Go(View::Publish), icons::BOOK_UP, tr("Publish and export"), None, "word pdf epub print"),
-        (Go(View::Write), icons::PEN_LINE, tr("Write"), None, "editor text"),
-        (Go(View::Loom), icons::SPOOL, tr("Loom"), None, "series books overview threads"),
-        (Go(View::Board), icons::LAYOUT_GRID, tr("Board"), None, "cards outline"),
-        (Go(View::Timeline), icons::CHART_GANTT, tr("Timeline"), None, "plot"),
-        (Go(View::World), icons::USERS, tr("World"), None, "characters places notes"),
-        (Go(View::Relations), icons::WAYPOINTS, tr("Relations"), None, "chart family"),
-        (Go(View::Map), icons::MAP, tr("Map"), None, "places"),
-        (Go(View::Progress), icons::TARGET, tr("Progress"), None, "goals words statistics"),
-        (Theme(ThemeKind::Light), icons::SUN, tr("Light colours"), None, "theme"),
-        (Theme(ThemeKind::Parchment), icons::SCROLL, tr("Parchment colours"), None, "theme"),
-        (Theme(ThemeKind::Dark), icons::MOON, tr("Dark colours"), None, "theme night"),
-        (Settings, icons::SETTINGS, tr("Settings"), None, "font size preferences"),
-        (Password, icons::LOCK, tr("Password…"), None, "lock protect"),
+        (Import, icons::IMPORT, tr("Import…"), None, tr("word excel open##more words to find it by: Import")),
+        (
+            Go(View::Publish),
+            icons::BOOK_UP,
+            tr("Publish and export"),
+            None,
+            tr("word pdf epub print##more words to find it by: Publish and export"),
+        ),
+        (
+            Go(View::Write),
+            icons::PEN_LINE,
+            tr("Write##verb: a screen"),
+            None,
+            tr("editor text##more words to find it by: Write"),
+        ),
+        (
+            Go(View::Loom),
+            icons::SPOOL,
+            tr("Loom"),
+            None,
+            tr("series books overview threads##more words to find it by: Loom"),
+        ),
+        (
+            Go(View::Board),
+            icons::LAYOUT_GRID,
+            tr("Board##with cards"),
+            None,
+            tr("cards outline##more words to find it by: Board"),
+        ),
+        (
+            Go(View::Timeline),
+            icons::CHART_GANTT,
+            tr("Timeline"),
+            None,
+            tr("plot##more words to find it by: Timeline"),
+        ),
+        (
+            Go(View::World),
+            icons::USERS,
+            tr("World##of the story"),
+            None,
+            tr("characters places notes##more words to find it by: World"),
+        ),
+        (
+            Go(View::Relations),
+            icons::WAYPOINTS,
+            tr("Relations##between characters"),
+            None,
+            tr("chart family##more words to find it by: Relations"),
+        ),
+        (Go(View::Map), icons::MAP, tr("Map"), None, tr("places##more words to find it by: Map")),
+        (
+            Go(View::Progress),
+            icons::TARGET,
+            tr("Progress"),
+            None,
+            tr("goals words statistics##more words to find it by: Progress"),
+        ),
+        (
+            Theme(ThemeKind::Light),
+            icons::SUN,
+            tr("Light colours"),
+            None,
+            tr("theme##more words to find it by: Light colours"),
+        ),
+        (
+            Theme(ThemeKind::Parchment),
+            icons::SCROLL,
+            tr("Parchment colours"),
+            None,
+            tr("theme##more words to find it by: Light colours"),
+        ),
+        (
+            Theme(ThemeKind::Dark),
+            icons::MOON,
+            tr("Dark colours"),
+            None,
+            tr("theme night##more words to find it by: Dark colours"),
+        ),
+        (
+            Settings,
+            icons::SETTINGS,
+            tr("Settings"),
+            None,
+            tr("font size language preferences##more words to find it by: Settings"),
+        ),
+        (
+            Password,
+            icons::LOCK,
+            tr("Password…"),
+            None,
+            tr("lock protect##more words to find it by: Password"),
+        ),
     ];
     all.retain(|a| match a.0 {
         Undo => undo.is_some(),
@@ -308,20 +430,20 @@ fn actions(cx: &Cx) -> Vec<Entry> {
         Theme(kind) => kind != cx.theme.kind,
         _ => true,
     });
-    let entry = |(action, icon, name, shortcut, also): (Action, _, &str, _, _)| Entry {
+    let entry = |(action, icon, name, shortcut, also): (Action, _, &str, _, &str)| Entry {
         icon,
         name: name.into(),
         detail: match action {
             Undo => undo.map(tr).unwrap_or_default().into(),
             Redo => redo.map(tr).unwrap_or_default().into(),
-            Go(_) => tr("Go to").into(),
+            Go(_) => tr("Go to##a screen").into(),
             _ => String::new(),
         },
         shortcut,
         target: Target::Do(action),
         book: None,
         plain: plain(name),
-        also,
+        also: plain(also),
     };
     all.into_iter().map(entry).collect()
 }
@@ -436,7 +558,7 @@ mod tests {
             target: Target::Sheet(SheetId(i as u64)),
             book: None,
             plain: plain(n),
-            also: "",
+            also: String::new(),
         };
         let entries = names.iter().enumerate().map(entry).collect();
         let mut p = Palette { query: query.into(), entries, ..Palette::default() };

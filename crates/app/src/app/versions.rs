@@ -2,12 +2,13 @@
 
 use super::{
     jobs::Source,
+    names,
     prompts::{Answer, words},
 };
 use crate::{
     clock,
     dialogs::{buttons, question},
-    i18n::{msg, tr},
+    i18n::{decimal, number, tr},
     icons,
     prefs::file_name,
     theme::Theme,
@@ -16,8 +17,6 @@ use crate::{
 use eframe::egui::*;
 use loom_core::store::{Backup, Backups};
 use std::path::Path;
-
-const UNSAVED: &str = msg!("Changes that could not be saved");
 
 /// Changes that could not be saved in the file at `path` and are not in it yet. `rescued`: they
 /// come from the last time, whatever the disk did with the file after that.
@@ -29,21 +28,18 @@ pub fn kept(backups: &Backups, uid: &str, path: &Path, rescued: bool) -> Option<
 
 /// Opens a version as a copy next to the book.
 fn open(book: &Path, version: &Backup) -> Answer {
-    let when = version.created.replace('T', " ").replace(':', "");
-    let name = format!("{} ({} {when})", file_name(book), tr("version"));
+    let name = names::earlier(&file_name(book), &names::stamp(&version.created));
     let folder = book.parent().unwrap_or(Path::new(".")).to_owned();
     Answer::Open(Source { path: version.path.clone(), copy: Some((folder, name)) }, None)
 }
 
 pub fn offer(ui: &mut Ui, t: &Theme, book: &Path, version: &Backup) -> Answer {
     let mut answer = Answer::Stay;
-    let time = version.created.get(11..).unwrap_or_default();
-    let when = format!("{}, {time}", clock::spoken(&version.created));
-    let kept = tr("StoryLoom has kept them apart:");
-    let body = tr(
-        "They open as a copy next to the book, so that you can compare the two. If you do not open them now, you find them under Settings, Safety, Earlier versions.",
+    let body = tr!(
+        "StoryLoom has kept them apart: {when}. They open as a copy next to the book, so that you can compare the two. If you do not open them now, you find them under Settings, Safety, Earlier versions.",
+        when = date_and_time(&version.created)
     );
-    words(ui, t, tr("Some changes could not be saved in this file"), &format!("{kept} {when}. {body}"));
+    words(ui, t, tr("Some changes could not be saved in this file"), &body);
     buttons(ui, |ui| {
         if widgets::primary(ui, t, icons::HISTORY, tr("Open the kept changes")).clicked() {
             answer = open(book, version);
@@ -107,7 +103,7 @@ fn version_line(ui: &mut Ui, t: &Theme, version: &Backup, first: bool) -> bool {
     let time = version.created.get(11..).unwrap_or_default();
     let mut y = y;
     if version.unsaved {
-        let what = format!("{}  {}", icons::HISTORY, tr(UNSAVED));
+        let what = format!("{}  {}", icons::HISTORY, tr("Changes that could not be saved"));
         let what = widgets::line(
             ui,
             widgets::text(what, 12.0, 500.0, t.accent),
@@ -127,29 +123,58 @@ fn version_line(ui: &mut Ui, t: &Theme, version: &Backup, first: bool) -> bool {
     let builder =
         UiBuilder::new().max_rect(button).layout(Layout::right_to_left(Align::Center)).id_salt(&version.path);
     ui.scope_builder(builder, |ui| {
-        let mut name = format!("{} {} {time}", tr("Open"), clock::spoken(&version.created));
-        if version.unsaved {
-            name = format!("{name}: {}", tr(UNSAVED));
-        }
-        widgets::quiet_named(ui, t, "", tr("Open"), &name, None).clicked()
+        let when = date_and_time(&version.created);
+        let name = if version.unsaved {
+            tr!("Open the changes that could not be saved: {when}", when = when)
+        } else {
+            tr!("Open the version: {when}", when = when)
+        };
+        widgets::quiet_named(ui, t, "", tr("Open##verb"), &name, None).clicked()
     })
     .inner
 }
 
-/// "Today", "Yesterday" or the date.
-pub fn day_name(when: &str) -> String {
+/// How many days ago it was, for a date or a time.
+pub fn days_ago(when: &str) -> Option<i32> {
     let day = |s: &str| s.get(..10)?.parse::<jiff::civil::Date>().ok();
-    match day(&clock::today()).zip(day(when)) {
-        Some((today, day)) if today == day => tr("Today").into(),
-        Some((today, day)) if today.yesterday().ok() == Some(day) => tr("Yesterday").into(),
+    Some(day(when)?.until(day(&clock::today())?).ok()?.get_days())
+}
+/// "Today", "Yesterday" or the date.
+fn day_name(when: &str) -> String {
+    match days_ago(when) {
+        Some(0) => tr("Today").into(),
+        Some(1) => tr("Yesterday").into(),
         _ => clock::spoken(when),
+    }
+}
+/// "4 March 2027, 09:30"
+pub fn date_and_time(when: &str) -> String {
+    let date = clock::spoken(when);
+    match when.get(11..16) {
+        Some(time) => tr!("{date}, {time}", date = date, time = time),
+        None => date,
     }
 }
 
 fn size(bytes: u64) -> String {
     if bytes < 1_000_000 {
-        format!("{} KB", bytes.div_ceil(1000))
+        tr!("{n} KB", n = number(bytes.div_ceil(1000) as usize))
     } else {
-        format!("{:.1} MB", bytes as f64 / 1e6)
+        tr!("{n} MB", n = decimal(bytes as f64 / 1e6, 1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_say_when_and_how_large() {
+        clock::fix("2027-03-01T09:30");
+        let days = ["2027-03-01T08:00", "2027-02-28", "2027-02-27T10:00"].map(day_name);
+        assert_eq!(days, ["Today", "Yesterday", "27 February 2027"]);
+        assert_eq!(date_and_time("2027-03-04T09:30"), "4 March 2027, 09:30");
+        assert_eq!([date_and_time("2027-03-04"), date_and_time("")], ["4 March 2027", ""]);
+        assert_eq!([1, 999_000, 12_340_000].map(size), ["1 KB", "999 KB", "12.3 MB"]);
     }
 }

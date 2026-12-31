@@ -63,7 +63,11 @@ pub fn chips<K: Clone + PartialEq>(
                 pick = Some(Pick::Remove(o.key.clone()));
             }
         }
-        let label = if many || chosen.is_empty() { tr("Add") } else { tr("Change") };
+        let (label, said) = if many || chosen.is_empty() {
+            (tr("Add##verb"), tr!("Add: {name}", name = name))
+        } else {
+            (tr("Change##verb"), tr!("Change: {name}", name = name))
+        };
         let b = Button::new(text(join(icons::PLUS, label), 12.0, 500.0, t.muted))
             .fill(Color32::TRANSPARENT)
             .corner_radius(11)
@@ -71,7 +75,7 @@ pub fn chips<K: Clone + PartialEq>(
             .min_size(vec2(0.0, 22.0));
         ui.spacing_mut().button_padding = vec2(8.0, 2.0);
         let r = ui.add(b);
-        let r = named(r, &format!("{label}: {name}"));
+        let r = named(r, &said);
         let popup = Popup::from_toggle_button_response(&r)
             .id(ui.make_persistent_id((name, "list"))) // the button moves when chips are added
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -112,7 +116,7 @@ fn pick_list<K: Clone + PartialEq>(
         (key(Key::ArrowUp), key(Key::ArrowDown), key(Key::Enter))
     });
     let hint = tr("Type to find or create");
-    let input = search(ui, t, &format!("{}: {name}", tr("Find")), hint, &mut query);
+    let input = search(ui, t, &tr!("Find: {name}", name = name), hint, &mut query);
     if just_opened {
         input.request_focus();
     }
@@ -143,7 +147,7 @@ fn pick_list<K: Clone + PartialEq>(
             }
         }
         if create {
-            let label = format!("{} “{}”", tr("Create"), query.trim());
+            let label = tr!("Create “{name}”", name = query.trim());
             let on = at == found.len();
             let r = list_row(ui, t, Sign::Icon(icons::PLUS), &label, t.accent, None, on);
             if r.clicked() || (enter && on) {

@@ -363,11 +363,11 @@ fn replacing_keeps_to_the_scope_and_says_where() {
     click(&mut h, "Replace");
     write(&mut h, "lion");
     click(&mut h, "All…");
-    assert!(h.query_by_label_contains("2 scenes in 2 books").is_some());
+    assert!(h.query_by_label_contains("in 2 scenes. This is in 2 books of the series.").is_some());
     click(&mut h, "Cancel");
     click(&mut h, "This book");
     click(&mut h, "All…");
-    assert!(h.query_by_label_contains("1 scene of “The Salt Road”").is_some());
+    assert!(h.query_by_label_contains("in 1 scene. All of it is in “The Salt Road”").is_some());
     click(&mut h, "Replace all");
     let text = |b: &Book, i: usize| b.node(b.scenes_in(b.volumes()[i])[1]).text.plain();
     assert_eq!(text(book(&h), 0), "A lion. lion!");
@@ -584,4 +584,36 @@ fn unchanged_scenes_are_shared_after_replacing() {
     let same = |id| Arc::ptr_eq(book(&h).get(id).unwrap(), before.get(id).unwrap());
     assert!(!same(scenes[0]) && same(scenes[1]) && same(scenes[2]));
     assert_eq!(book(&h).node(scenes[0]).text.para(0).text, "IŞIK .");
+}
+
+#[test]
+fn the_question_says_one_or_several() {
+    let mut b = Book::new("Tuz", "", Language::EnglishUk);
+    let chapter = b.children(b.first())[0];
+    let scenes = [b.scenes()[0], b.add_node(chapter, 9, NodeKind::Scene, "Two").unwrap()];
+    b.node_mut(scenes[0]).text = "A zebra.".into();
+    b.node_mut(scenes[1]).text = "One yak, two yaks.".into();
+    b.node_mut(scenes[0]).title = "One yak".into();
+    let mut h = open(b);
+    let asks = |h: &mut Ui, head: &str, body: &str| {
+        click(h, "All…");
+        assert!(h.query_by_label(head).is_some(), "{head}");
+        assert!(h.query_by_label_contains(body).is_some(), "{body}");
+        click(h, "Cancel");
+    };
+    write(&mut h, "zebra");
+    click(&mut h, "Replace");
+    asks(&mut h, "Remove 1 match?", "“zebra” will be taken out of 1 scene.");
+    h.get_by_role_and_label(Role::TextInput, "Replace with").focus();
+    h.run_steps(2);
+    write(&mut h, "lion");
+    asks(&mut h, "Replace 1 match?", "“zebra” becomes “lion” in 1 scene.");
+    let scene = scenes[1];
+    h.state_mut().session.book.node_mut(scene).text = "A zebra, a zebra.".into();
+    h.state_mut().session.revision += 1;
+    h.run_steps(30);
+    asks(&mut h, "Replace 3 matches?", "“zebra” becomes “lion” in 2 scenes.");
+    click(&mut h, "All…");
+    click(&mut h, "Replace all");
+    assert_eq!(h.state().said, ["Replaced 3 matches."]);
 }

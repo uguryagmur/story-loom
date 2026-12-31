@@ -4,7 +4,7 @@ use super::{long, section, title, way_row};
 use crate::{
     cx::Cx,
     filter_bar::pick,
-    i18n::tr,
+    i18n::{count, msg, tr},
     icons,
     theme::Theme,
     tree,
@@ -33,20 +33,22 @@ impl LoomView {
             return;
         }
         self.path(ui, cx, id);
-        title(ui, cx, "title", tr("Untitled scene"), |b| Some(b.title_mut(id)));
+        title(ui, cx, msg!("title##undo"), tr("Untitled scene"), |b| Some(b.title_mut(id)));
         let hint = tr("What happens, in a sentence or two");
-        long(ui, cx, ("synopsis", tr("Synopsis"), hint), 2, |b| Some(&mut b.node_mut(id).synopsis));
+        long(ui, cx, (msg!("synopsis##undo"), tr("Synopsis"), hint), 2, |b| {
+            Some(&mut b.node_mut(id).synopsis)
+        });
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             status(ui, cx, id);
             let words = cx.counts.words(cx.book, id);
-            let words = card::count(words, tr("word"), tr("words"));
+            let words = count!(words, "{n} word", "{n} words");
             ui.label(widgets::text(words, 12.5, 500.0, t.muted));
         });
         for (part, heading) in [
-            (Part::Teller, tr("Told by")),
-            (Part::People, tr("Also there")),
-            (Part::Place, tr("Place")),
+            (Part::Teller, tr("Told by##a character")),
+            (Part::People, tr("Also there##characters")),
+            (Part::Place, tr("Place##in the story")),
             (Part::Plots, tr("Plotlines")),
         ] {
             section(ui, &t, heading);
@@ -85,7 +87,7 @@ impl LoomView {
                     if r.hovered() || r.has_focus() {
                         ui.painter().hline(words.x_range(), rect.bottom(), Stroke::new(1.0, color));
                     }
-                    let label = format!("{}: {name}", tr("Go to"));
+                    let label = tr!("Go to: {name}", name = name);
                     r.widget_info(|| WidgetInfo::labeled(Role::Link, true, label.clone()));
                     if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                         self.follow_to(cx, up);
@@ -119,12 +121,12 @@ impl LoomView {
                 }
             }
             let one = matches!(part, Part::Teller | Part::Place);
-            let (icon, verb) = if one && !chosen.is_empty() {
-                (icons::PENCIL, tr("Change"))
+            let (icon, name) = if one && !chosen.is_empty() {
+                (icons::PENCIL, tr!("Change: {name}", name = heading))
             } else {
-                (icons::PLUS, tr("Add"))
+                (icons::PLUS, tr!("Add: {name}", name = heading))
             };
-            let button = small_button(ui, &t, icon, &format!("{verb}: {heading}"));
+            let button = small_button(ui, &t, icon, &name);
             let popup = Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);
             popup.show(|ui| {
                 let options = if part == Part::People {
@@ -176,9 +178,10 @@ impl LoomView {
 
     fn links_here(&mut self, ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         let t = cx.theme;
-        for (heading, icon, causes) in
-            [(tr("Caused by"), icons::ARROW_LEFT, true), (tr("Leads to"), icons::ARROW_RIGHT, false)]
-        {
+        for (heading, icon, causes) in [
+            (tr("Caused by##scenes"), icons::ARROW_LEFT, true),
+            (tr("Leads to##scenes"), icons::ARROW_RIGHT, false),
+        ] {
             let links = cx.book.links.iter().filter(|l| if causes { l.to == id } else { l.from == id });
             let links: Vec<_> = links.map(|l| (if causes { l.from } else { l.to }, l.note.clone())).collect();
             if links.is_empty() {
@@ -213,7 +216,7 @@ fn status(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         for s in Status::ALL {
             let color = widgets::status_color(&t, s);
             if widgets::menu_color(ui, &t, color, widgets::status_name(s), s == now).clicked() && s != now {
-                cx.edit("status", |b| b.node_mut(id).status = s);
+                cx.edit("status##undo", |b| b.node_mut(id).status = s);
             }
         }
     });
@@ -240,10 +243,10 @@ fn options(cx: &Cx, part: Part) -> Vec<Choice<ThreadId>> {
 
 fn change(cx: &mut Cx, scene: NodeId, part: Part, pick: Pick<ThreadId>) {
     let label = match part {
-        Part::Teller => "point of view",
-        Part::People => "characters",
-        Part::Place => "place",
-        Part::Plots => "plotlines",
+        Part::Teller => msg!("point of view"),
+        Part::People => msg!("characters##undo"),
+        Part::Place => msg!("place##undo"),
+        Part::Plots => msg!("plotlines##undo"),
     };
     cx.edit(label, |b| {
         let (id, on) = match pick {
@@ -305,8 +308,8 @@ fn chip(ui: &mut Ui, t: &Theme, icon: &str, name: &str, ink: Color32, wash: Colo
     let cross_ink = if x.hovered() || x.has_focus() { t.text } else { ink.gamma_multiply(0.6) };
     let at = cross.center() - vec2(1.0, 0.0);
     ui.painter().text(at, Align2::CENTER_CENTER, icons::X, FontId::proportional(10.5), cross_ink);
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", tr("Show"))));
-    x.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", tr("Take off"))));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr!("Show: {name}", name = name)));
+    x.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr!("Take off: {name}##a scene", name = name)));
     let gone = x.on_hover_text(tr("Take off this scene")).clicked();
     let shown = r.on_hover_text(tr("Show on the loom")).clicked();
     if gone { Some(Chip::Remove) } else { shown.then_some(Chip::Show) }

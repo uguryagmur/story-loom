@@ -16,6 +16,14 @@ serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "wayland", "x11"] }
 image.workspace = true
 jiff.workspace = true
+# Fonts of the system are large: they are mapped into memory instead of read, and skrifa, which egui
+# draws with, finds the right one in a collection.
+memmap2 = "0.9"
+skrifa = { version = "0.49", default-features = false, features = ["std"] }
+# The order of Arabic text with numbers and Latin words in it.
+unicode-bidi = "0.3"
+unicode-segmentation.workspace = true
+sys-locale = "0.3"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 
 # The graphics interface each system supports best.
