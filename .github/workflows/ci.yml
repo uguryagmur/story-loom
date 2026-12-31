@@ -118,7 +118,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends xvfb x11-xkb-utils libegl1 libgl1 libgl1-mesa-dri \
+          sudo apt-get install -qy --no-install-recommends xvfb poppler-utils x11-xkb-utils libegl1 libgl1 libgl1-mesa-dri \
             libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
       - run: python3 tools/test.py
         if: runner.os != 'Windows'
