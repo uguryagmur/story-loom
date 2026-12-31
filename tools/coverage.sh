@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Percent of the lines of each crate. Raise them when the tests get better.
-least='{"core": 95.5, "io": 96.0, "spell": 97.6, "app": 92.8}'
+least='{"core": 97.0, "io": 97.2, "spell": 98.0, "app": 94.5}'
 
 sysroot=$(rustc --print sysroot)
 llvm=$(rustc -vV | sed -n 's/^LLVM version: \([0-9]*\).*/\1/p')

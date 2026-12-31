@@ -8,6 +8,7 @@ mod archive;
 mod dates;
 mod docx;
 mod encoding;
+mod parts;
 mod plain;
 mod split;
 mod styles;

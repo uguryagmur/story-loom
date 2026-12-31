@@ -1,7 +1,7 @@
-//! The parts inside a Word file and how they refer to each other.
+//! The parts inside a Word or Excel file and how they refer to each other.
 
-use super::super::archive::{Archive, damaged};
-use super::super::{encoding, styles::attr, words::fold};
+use super::archive::{Archive, damaged};
+use super::{encoding, styles::attr, words::fold};
 use crate::IoError;
 use loom_core::lang;
 use quick_xml::{
@@ -114,6 +114,22 @@ pub fn properties(xml: &str) -> Result<(String, String), IoError> {
         author.clear();
     }
     Ok((title.trim().into(), author.trim().into()))
+}
+
+/// Whether a header or footer says more than the number of the page.
+pub fn has_words(xml: &str) -> Result<bool, IoError> {
+    let (mut xml, mut in_text) = (Xml::new(xml), false);
+    while let Some(event) = xml.event()? {
+        if in_text && characters(&event).is_some_and(|s| s.contains(char::is_alphabetic)) {
+            return Ok(true);
+        }
+        match event {
+            Event::Start(e) => in_text = e.local_name().as_ref() == "t",
+            Event::End(_) => in_text = false,
+            _ => {}
+        }
+    }
+    Ok(false)
 }
 
 /// The text in an event, with `&amp;` and the like resolved.

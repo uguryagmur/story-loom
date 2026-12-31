@@ -3,6 +3,8 @@
 use super::*;
 
 const TITLE: &[u8] = include_bytes!("title.xlsx");
+/// Written by LibreOffice.
+const COMMENTS: &[u8] = include_bytes!("comments.xlsx");
 
 /// A workbook with one sheet, given as its shared texts, the XML of its rows and merged cells.
 fn xlsx(strings: &[&str], rows: &str, merged: &str) -> Vec<u8> {
@@ -12,6 +14,10 @@ fn xlsx(strings: &[&str], rows: &str, merged: &str) -> Vec<u8> {
     workbook(&format!("<sst>{strings}</sst>"), &sheet)
 }
 fn workbook(strings: &str, sheet: &str) -> Vec<u8> {
+    workbook_with(strings, sheet, &[])
+}
+/// Also takes parts that belong to the sheet, each with name, kind and content.
+fn workbook_with(strings: &str, sheet: &str, parts: &[(&str, &str, &str)]) -> Vec<u8> {
     const KIND: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let link = |kind: &str, to: &str| {
         format!("<Relationships><Relationship Id='r1' Type='{KIND}/{kind}' Target='{to}'/></Relationships>")
@@ -19,13 +25,21 @@ fn workbook(strings: &str, sheet: &str) -> Vec<u8> {
     let book = format!(
         "<workbook xmlns:r='{KIND}'><sheets><sheet name='Sayfa1' sheetId='1' r:id='r1'/></sheets></workbook>"
     );
-    zip(&[
-        ("_rels/.rels", link("officeDocument", "xl/workbook.xml").as_bytes()),
-        ("xl/workbook.xml", book.as_bytes()),
-        ("xl/_rels/workbook.xml.rels", link("worksheet", "worksheets/sheet1.xml").as_bytes()),
-        ("xl/sharedStrings.xml", strings.as_bytes()),
-        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
-    ])
+    let links: String = (parts.iter().enumerate())
+        .map(|(i, (name, kind, _))| {
+            format!("<Relationship Id='c{i}' Type='{KIND}/{kind}' Target='../{name}'/>")
+        })
+        .collect();
+    let mut files = vec![
+        ("_rels/.rels".to_owned(), link("officeDocument", "xl/workbook.xml")),
+        ("xl/workbook.xml".into(), book),
+        ("xl/_rels/workbook.xml.rels".into(), link("worksheet", "worksheets/sheet1.xml")),
+        ("xl/sharedStrings.xml".into(), strings.into()),
+        ("xl/worksheets/sheet1.xml".into(), sheet.into()),
+        ("xl/worksheets/_rels/sheet1.xml.rels".into(), format!("<Relationships>{links}</Relationships>")),
+    ];
+    files.extend(parts.iter().map(|(name, _, content)| (format!("xl/{name}"), (*content).into())));
+    zip(&files.iter().map(|(name, content)| (name.as_str(), content.as_bytes())).collect::<Vec<_>>())
 }
 fn cell(at: &str, text: &str) -> String {
     format!("<c r='{at}' t='inlineStr'><is><t>{text}</t></is></c>")
@@ -154,4 +168,50 @@ fn a_workbook_that_ends_in_the_middle_is_an_error() {
     for (cut, _) in strings.char_indices() {
         assert!(read_xlsx(&workbook(&strings[..cut], sheet)).is_err(), "{}", &strings[..cut]);
     }
+}
+
+#[test]
+fn comments_on_cells_come_along() {
+    let book = read_xlsx(COMMENTS).unwrap();
+    let sheet = &book.sheets[0];
+    assert_eq!(sheet.header, ["Ad", "Yaş", "Yorumlar"]);
+    assert_eq!(sheet.rows[0], ["Işıl", "42", "Yaş: İkinci kitapta 43 oluyor\nDoğum günü kışın"]);
+    assert_eq!(sheet.rows[1], ["Can", "17", ""]);
+    assert_eq!(book.left_out[0], ["Yaş: İlk kitabın başında"]);
+    assert_eq!(guess_mapping(sheet).columns[2], Column::Notes);
+}
+
+/// The form Excel writes: the author in front, and conversations a second time in a newer part.
+#[test]
+fn comments_as_excel_writes_them() {
+    let old = "<comments><authors><author>Elif Kaya</author><author>tc={1}</author></authors><commentList>
+        <comment ref='B2' authorId='0'><text><r><rPr><b/></rPr><t>Elif Kaya:</t></r><r><t xml:space='preserve'>
+she lies &amp; knows it</t></r></text></comment>
+        <comment ref='A3' authorId='1'><text><t>[Threaded comment] Your version of Excel … Comment: dies?</t></text></comment>
+        <comment ref='C5' authorId='0'><text><t>beside nothing</t></text></comment></commentList></comments>";
+    let new = "<ThreadedComments><threadedComment ref='A3' id='{1}'><text>dies?</text></threadedComment>
+        <threadedComment ref='A3' id='{2}' parentId='{1}'><text>No, in book two</text></threadedComment></ThreadedComments>";
+    let cells =
+        rows(&[&["Chapter", "The debt", "The sisters"], &["1", "Signed", ""], &["2", "", "They meet"]]);
+    let sheet = format!("<worksheet><sheetData>{cells}</sheetData></worksheet>");
+    let parts = [
+        ("comments1.xml", "comments", old),
+        ("threadedComments/threadedComment1.xml", "threadedComment", new),
+    ];
+    let sheet = read_xlsx(&workbook_with("<sst/>", &sheet, &parts)).unwrap().sheets.remove(0);
+    assert_eq!(sheet.header, ["Chapter", "The debt", "The sisters", "Comments"]);
+    assert_eq!(
+        sheet.rows,
+        [
+            ["1", "Signed", "", "The debt: she lies & knows it"],
+            ["2", "", "They meet", "Chapter: dies?\nNo, in book two"],
+            ["", "", "", "The sisters: beside nothing"]
+        ]
+    );
+    // It is still a plot map, and the comments are no plotline.
+    let plotline = |s: &str| Column::Plotline(s.into());
+    assert_eq!(
+        guess_mapping(&sheet).columns,
+        [Column::Chapter, plotline("The debt"), plotline("The sisters"), Column::Notes]
+    );
 }

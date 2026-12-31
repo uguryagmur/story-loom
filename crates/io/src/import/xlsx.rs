@@ -1,5 +1,7 @@
 //! Character notes and plot maps kept in Excel.
 
+mod comments;
+
 use super::archive::{Archive, Budget, damaged};
 use super::dates::{self, Moment};
 use super::words::{self, fold, squeeze};
@@ -16,10 +18,12 @@ const MAX_TITLES: usize = 5;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
-    /// For every sheet the lines above the column names that are not among its rows.
+    /// For every sheet the lines above the column names that are not among its rows, and the
+    /// comments on them.
     pub left_out: Vec<Vec<String>>,
 }
-/// One worksheet as text. The first row holds the column names; empty rows are gone.
+/// One worksheet as text. The first row holds the column names; empty rows are gone. Comments on
+/// cells have a column of their own at the end.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sheet {
     pub name: String,
@@ -76,6 +80,7 @@ pub fn read_xlsx(bytes: &[u8]) -> Result<Workbook, IoError> {
         .map(|s| s.name.clone())
         .collect();
     let mut budget = Budget::default();
+    let mut comments = comments::read(bytes, &mut budget)?;
     let mut grids = vec![];
     for name in names {
         let mut cells: Vec<((u32, u32), Data)> = vec![];
@@ -125,7 +130,10 @@ pub fn read_xlsx(bytes: &[u8]) -> Result<Workbook, IoError> {
                 rows.entry(row).or_default().insert(m.start.1, value.clone());
             }
         }
-        let (sheet, left_out) = table(name, rows, &mut budget)?;
+        let (sheet, left_out) = {
+            let comments = comments.remove(&name).unwrap_or_default();
+            table(name, rows, comments, turkish, &mut budget)?
+        };
         out.sheets.push(sheet);
         out.left_out.push(left_out);
     }
@@ -169,25 +177,57 @@ fn cell_text(value: &Data, code: Option<&str>, turkish: bool) -> String {
 fn table(
     name: String,
     rows: BTreeMap<u32, BTreeMap<u32, String>>,
+    comments: comments::Comments,
+    turkish: bool,
     budget: &mut Budget,
 ) -> Result<(Sheet, Vec<String>), IoError> {
-    let mut rows: Vec<BTreeMap<u32, String>> = rows.into_values().collect();
+    let (mut numbers, mut rows): (Vec<u32>, Vec<BTreeMap<u32, String>>) = rows.into_iter().unzip();
     // A title above the table is not part of it, but only names that are known show where it starts.
     let above = rows.iter().take_while(|r| r.len() < 2).count();
     let is_title = above <= MAX_TITLES && rows.get(above).is_some_and(has_known_name);
-    let left_out = rows.drain(..if is_title { above } else { 0 }).flat_map(BTreeMap::into_values).collect();
+    let above = if is_title { above } else { 0 };
+    let mut left_out: Vec<String> = rows.drain(..above).flat_map(BTreeMap::into_values).collect();
     let names = if starts_with_names(&rows) { rows.remove(0) } else { BTreeMap::new() };
+    let first = numbers.drain(..numbers.len() - rows.len()).next_back().map_or(0, |last| last + 1);
     let mut columns: Vec<u32> = rows.iter().chain([&names]).flat_map(|r| r.keys().copied()).collect();
     columns.sort_unstable();
     columns.dedup();
     budget.take(columns.len().saturating_mul(rows.len()).saturating_mul(CELL))?;
-    let header = columns
+    let mut header: Vec<String> = columns
         .iter()
         .map(|c| names.get(c).map_or_else(|| format!("Column {}", letters(*c)), |n| squeeze(n)))
         .collect();
     let cells =
         |mut r: BTreeMap<u32, String>| columns.iter().map(|c| r.remove(c).unwrap_or_default()).collect();
-    Ok((Sheet { name, header, rows: rows.into_iter().map(cells).collect() }, left_out))
+    let mut rows: Vec<Vec<String>> = rows.into_iter().map(cells).collect();
+
+    let mut beside: BTreeMap<u32, String> = BTreeMap::new();
+    for ((row, column), text) in comments {
+        let text = match columns.binary_search(&column) {
+            Ok(i) if names.contains_key(&column) => format!("{}: {text}", header[i]),
+            _ => text,
+        };
+        if row < first {
+            left_out.push(text);
+        } else {
+            let all = beside.entry(row).or_default();
+            *all = if all.is_empty() { text } else { format!("{all}\n{text}") };
+        }
+    }
+    if !beside.is_empty() {
+        budget.take((rows.len() + beside.len() * (columns.len() + 1)).saturating_mul(CELL))?;
+        header.push(if turkish { "Yorumlar" } else { "Comments" }.into());
+        rows.iter_mut().for_each(|r| r.push(String::new()));
+        for (row, text) in beside {
+            let at = numbers.binary_search(&row).unwrap_or_else(|at| {
+                numbers.insert(at, row);
+                rows.insert(at, vec![String::new(); header.len()]);
+                at
+            });
+            rows[at][columns.len()] = text;
+        }
+    }
+    Ok((Sheet { name, header, rows }, left_out))
 }
 
 fn has_known_name(row: &BTreeMap<u32, String>) -> bool {
@@ -255,9 +295,8 @@ fn meaning(name: &str) -> Option<Column> {
         "summary" | "synopsis" | "ozet" | "sahne ozeti" | "kisa ozet" | "description" | "aciklama"
         | "tanim" | "what happens" | "ne olur" | "ne oluyor" | "olay" | "olaylar" | "event" | "events"
         | "action" | "konu" | "tagline" => Column::Summary,
-        "note" | "notes" | "not" | "notlar" | "comment" | "comments" | "yorum" | "remarks" | "ek notlar" => {
-            Column::Notes
-        }
+        "note" | "notes" | "not" | "notlar" | "comment" | "comments" | "yorum" | "remarks" | "ek notlar"
+        | "yorumlar" => Column::Notes,
         "chapter" | "chapters" | "chapter no" | "chapter number" | "bolum" | "bolumler" | "bolum no"
         | "bolum numarasi" | "bolum adi" => Column::Chapter,
         "date" | "dates" | "time" | "when" | "day" | "year" | "story date" | "tarih" | "zaman" | "gun"
@@ -421,7 +460,7 @@ mod tests {
             let cells = r.iter().enumerate().filter(|c| !c.1.is_empty());
             (i as u32, cells.map(|(c, v)| (c as u32, (*v).to_owned())).collect())
         });
-        table(name.into(), rows.collect(), &mut Budget::default()).unwrap().0
+        table(name.into(), rows.collect(), BTreeMap::new(), false, &mut Budget::default()).unwrap().0
     }
     fn field(s: &str) -> Column {
         Field(s.into())

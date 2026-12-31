@@ -12,6 +12,7 @@ pub struct Dropped {
     pub symbols: usize,
     pub documents: usize,
     pub contents: bool,
+    pub headers: bool,
     pub hidden: bool,
 }
 
@@ -47,6 +48,9 @@ impl Dropped {
         }
         if self.contents {
             notes.push("The table of contents was left out; the app makes its own".into());
+        }
+        if self.headers {
+            notes.push("Headers and footers were left out; the printed book gets its own".into());
         }
         if self.hidden {
             notes.push("Hidden text is now visible".into());

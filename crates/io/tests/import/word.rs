@@ -181,3 +181,15 @@ fn endless_comments_and_breaks_do_not_hang() {
     let m = with_picture(&format!("<w:p>{spaces}{breaks}</w:p>"));
     assert_eq!(paras(&m).len(), n);
 }
+
+#[test]
+fn headers_with_words_are_left_out_and_said() {
+    let said = |content: &str| {
+        let part = format!("<w:hdr><w:p>{content}</w:p></w:hdr>");
+        let m = checked(&docx_with(&p("Kar yağdı."), &[("header1.xml", "header", part.as_bytes())]));
+        m.notes.iter().any(|n| n.contains("Headers and footers"))
+    };
+    assert!(said(&run("<w:t>Tuz Yolu</w:t>")));
+    // A page number alone is nothing to talk about.
+    assert!(!said(&run("<w:instrText> PAGE </w:instrText><w:t>12</w:t>")));
+}

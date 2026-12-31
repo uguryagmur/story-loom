@@ -1,6 +1,6 @@
 //! Formatting of a Word document: properties of runs and paragraphs, styles and lists.
 
-use super::docx::parts::Xml;
+use super::parts::Xml;
 use super::words::fold;
 use crate::IoError;
 use loom_core::{Format, Highlight, ParaKind, Style as Look};

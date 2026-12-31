@@ -18,7 +18,7 @@ StoryLoom asks where to keep the file. From then on it saves by itself, after ev
 - join it with the chapter before,
 - leave it out.
 
-Choose **Import** when it looks right. Your Word file is only read, never changed. Good to know: footnotes become text in brackets, tables become plain text, and tracked changes are accepted.
+Choose **Import** when it looks right. Your Word file is only read, never changed. Good to know: footnotes become text in brackets, tables become plain text, tracked changes are accepted, and headers and footers stay behind. StoryLoom removes a chapter number only when the line is clearly a heading, such as “Chapter 3” or “3. Bölüm: Deniz”; any other line keeps all its words.
 
 ## 3. Bring your Excel sheet
 
@@ -27,7 +27,7 @@ Open **Import…** again and drop the workbook (.xlsx) onto the window. StoryLoo
 - **A list**, with one row for each character, place or scene. The columns become the fields of its page: age, eyes, secret, whatever you wrote down.
 - **A plot grid**, with chapters on one side and plotlines on the other. It becomes plotlines and scenes.
 
-You see what each table will become and can correct it first. If the result is not what you wanted, choose **Take it back**, or **Undo** later: one step takes back the whole import.
+You see what each table will become and can correct it first. A title above the column names is left out; the preview shows it, and **Keep them as rows** brings it back. Comments on cells come along as notes. If the result is not what you wanted, choose **Take it back**, or **Undo** later: one step takes back the whole import.
 
 ## 4. Write
 
@@ -87,6 +87,8 @@ In a series, each book is published on its own.
 ## Keeping it safe
 
 - **Earlier versions**: StoryLoom keeps copies of every ten minutes of the last day, every day of two weeks, every week of half a year and every month. You find them under **Settings**, **Safety**.
+- Changes that could not be saved in the file, because a disk was full or gone, are kept there for good. StoryLoom offers them when you open the book again.
+- What you restore from the trash returns to its old place in the book and in the story. If that place is gone, it goes to the nearest one in the same book.
 - These copies lie on the same computer. Copy your book to a second disk from time to time.
 - **Password**: under **Settings**, **This book**. The file is then encrypted. Nobody can open it without the password, and nobody can recover the password, so write it down somewhere safe.
 - StoryLoom never connects to the internet. If you keep the file in a folder that another program syncs, open it on one computer at a time.

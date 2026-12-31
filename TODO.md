@@ -23,12 +23,23 @@ Every text goes through `tr("…")` already. Missing: the table of Turkish texts
 - **Reading Word comments** and tracked changes of an editor, as comments in the text. Today tracked changes are accepted on import.
 - **Screenplay**: paragraph styles for scene heading, action, character and dialogue, and a page layout for them.
 
+- **"Bölüm 3 Deniz"** without a mark between number and title keeps all its words as the title on import, so the printed chapter may say "Chapter 3: Bölüm 3 Deniz".
+- **Two comments on one heading** of a Word file: only the first stays attached to the text.
+
 ## The series
 
 - **Series bible**: export characters, places, relations, maps and notes as one document, with or without secrets.
 - **Map with changing territories**: areas with a colour that belong to somebody from one scene to another, like the relations do.
 
+## The window
+
+- **Emoji picker of macOS and Windows**: winit, the library under egui, drops some of the text such panels insert. Look again when egui moves to a newer winit; pasting an emoji works.
+- **wgpu** in `Cargo.toml` must have the version egui uses, or the packaged apps for macOS and Windows have no graphics. The rule `there_is_only_one_wgpu` says so when an update forgets it.
+- **Two running programs** share `settings.json`: the lists of recent books are merged, all other settings are those of the program that wrote last.
+
 ## Release
+
+- **Try by hand on a real Mac**, because no machine of GitHub can: Cmd+Q with unsaved words, closing the window, a trackpad pinch on the loom, dictation and the accent menu, and the message box when the graphics do not start.
 
 - **Signed installers**: a developer certificate and notarisation for macOS, a code-signing certificate for Windows. Without them both systems warn before the first start. The build needs the network for this, the app does not.
 - When the first release is out, delete the line with `class="soon"` in `site/index.html` and the sentence about it in `README.md`.

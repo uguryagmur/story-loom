@@ -1,6 +1,6 @@
 //! A book with a password leaves nothing readable that StoryLoom has made.
 
-use super::keeping::{block, close_anyway};
+use super::keeping::{BLOCKED, block, close_anyway};
 use super::*;
 
 fn is_locked(path: &Path) -> bool {
@@ -45,7 +45,7 @@ fn saving_elsewhere_with_a_new_password_protects_the_versions() {
     block(&path, true);
     set_password(&mut d, None, "ığdır");
     d.until_sees("Not saved");
-    d.click("Not saved: the file cannot be written");
+    d.click(BLOCKED[0]);
     let other = d.dir.path().join("stick");
     d.picks.borrow_mut().push(other.clone());
     d.click("Save as…");

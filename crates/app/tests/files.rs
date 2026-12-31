@@ -356,6 +356,12 @@ fn pass(d: &mut Desk, seconds: f32) {
     d.h.run_steps((seconds * 60.0) as usize);
     std::thread::sleep(Duration::from_millis(60));
     d.h.run_steps(1);
+    for _ in 0..20 {
+        if d.app().session.as_ref().is_some_and(Session::is_saving) {
+            std::thread::sleep(Duration::from_millis(100));
+            d.h.run_steps(1);
+        }
+    }
 }
 
 #[test]
@@ -381,6 +387,19 @@ fn saves_after_a_pause_and_at_least_every_ten_seconds() {
     d.until_saved();
 }
 
+/// Seconds on the clock of the app until everything is saved. It goes on in small steps, so that
+/// a slow disk has time.
+fn saved_after(d: &mut Desk) -> f64 {
+    let time = |d: &Desk| d.h.ctx.input(|i| i.time);
+    let start = time(d);
+    d.h.run_steps(1);
+    while d.session().unsaved() {
+        std::thread::sleep(Duration::from_millis(100));
+        d.h.run_steps(1);
+    }
+    time(d) - start
+}
+
 #[test]
 fn saves_at_once_when_asked_or_when_the_window_loses_the_focus() {
     let mut d = Desk::new();
@@ -389,16 +408,10 @@ fn saves_at_once_when_asked_or_when_the_window_loses_the_focus() {
     d.open(&path);
     d.write("bir");
     d.command(Key::S);
-    let start = d.h.ctx.input(|i| i.time);
-    std::thread::sleep(Duration::from_millis(150));
-    d.h.run_steps(2);
-    assert!(!d.session().unsaved(), "without waiting two seconds");
+    assert!(saved_after(&mut d) < 1.0, "without waiting two seconds");
     d.write(" iki");
     d.h.event(Event::WindowFocused(false));
-    d.h.run_steps(1);
-    std::thread::sleep(Duration::from_millis(150));
-    d.h.run_steps(2);
-    assert!(!d.session().unsaved() && d.h.ctx.input(|i| i.time) - start < 1.0);
+    assert!(saved_after(&mut d) < 1.0);
     d.command(Key::S);
     assert!(d.sees("Everything is saved."));
     d.app().exit();
@@ -442,7 +455,7 @@ fn a_read_only_folder_is_told_and_save_as_goes_on() {
     allow(&folder, false);
     d.write("bir");
     d.command(Key::S);
-    d.until_sees("Not saved: the folder is read-only");
+    d.until_sees("Not saved: the system does not allow it");
     pass(&mut d, 25.0);
     assert!(d.session().unsaved() && d.sees("Not saved"), "it keeps trying and says so");
 
@@ -450,7 +463,7 @@ fn a_read_only_folder_is_told_and_save_as_goes_on() {
     d.until_sees("Your last changes are not saved yet");
     d.click("Back to the book");
     assert!(d.is_open());
-    d.click("Not saved: the folder is read-only");
+    d.click("Not saved: the system does not allow it");
     let other = d.dir.path().join("stick");
     d.picks.borrow_mut().push(other.clone());
     d.click("Save as…");

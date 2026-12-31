@@ -52,7 +52,8 @@ fn short(problem: &StoreError) -> String {
         StoreError::ChangedOutside => tr("the file was changed elsewhere"),
         StoreError::Io(e) => match e.kind() {
             StorageFull | QuotaExceeded => tr("the disk is full"),
-            PermissionDenied | ReadOnlyFilesystem => tr("the folder is read-only"),
+            PermissionDenied => tr("the system does not allow it"),
+            ReadOnlyFilesystem => tr("the disk is read-only"),
             NotFound => tr("the folder is gone"),
             TimedOut => tr("the disk does not answer"),
             _ => tr("the file cannot be written"),

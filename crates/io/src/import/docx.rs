@@ -1,16 +1,14 @@
 //! Word documents. One pass over the XML collects paragraphs; `split` divides them.
 
 mod dropped;
-pub mod parts;
-
-use super::archive::{Archive, Budget, too_big};
+pub use super::archive::{Archive, Budget, too_big};
+use super::parts::{self, Relation, Xml, characters, properties, relations};
 use super::split::{self, Line, Role};
 use super::styles::{Lists, Props, Purpose, Side, Style, Styles, attr};
 use super::{Image, Manuscript};
 use crate::IoError;
 use dropped::Dropped;
 use loom_core::{Align, AssetId, CommentId, Format, Mark, Para, ParaKind};
-use parts::{Relation, Xml, characters, properties, relations};
 use quick_xml::events::{BytesStart, Event};
 use std::{
     collections::{HashMap, HashSet},
@@ -46,6 +44,13 @@ pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, IoError> {
         if let Some((name, x)) = part(&mut zip, kind)? {
             let links = relations(&mut zip, &name)?;
             doc.read(&x, &links, &mut zip)?;
+        }
+    }
+    for link in links.iter().filter(|r| r.kind == "header" || r.kind == "footer") {
+        if !doc.dropped.headers
+            && let Some(x) = parts::text(&mut zip, &link.target)?
+        {
+            doc.dropped.headers = parts::has_words(&x)?;
         }
     }
     let lines = doc.read(&document, &links, &mut zip)?;

@@ -12,6 +12,12 @@ pub fn block(path: &Path, on: bool) {
         fs::remove_dir_all(folder).unwrap();
     }
 }
+/// What the app says while a book is blocked: Windows forbids it, other systems see a folder.
+pub const BLOCKED: [&str; 2] = if cfg!(windows) {
+    ["Not saved: the system does not allow it", "StoryLoom may not use this folder"]
+} else {
+    ["Not saved: the file cannot be written", "The system says:"]
+};
 /// Writes, and leaves the book with "Close anyway" because it cannot be saved.
 pub fn close_anyway(d: &mut Desk, path: &Path, text: &str) {
     block(path, true);
@@ -138,7 +144,7 @@ fn the_other_version_opens_although_keeping_hers_has_failed() {
     d.until_sees("There are two versions of this book");
     block(&path, true);
     d.click("Keep mine");
-    d.until_sees("The system says:");
+    d.until_sees(BLOCKED[1]);
     block(&path, false);
     d.click("Open the other version");
     d.until("another version is open", |d| d.is_open() && !d.session().unsaved());
@@ -159,7 +165,7 @@ fn deciding_later_takes_back_what_has_failed() {
     d.until_sees("There are two versions of this book");
     block(&path, true);
     d.click("Keep mine");
-    d.until_sees("The system says:");
+    d.until_sees(BLOCKED[1]);
     block(&path, false);
     d.click("Decide later");
     pass(&mut d, 12.0);
@@ -224,7 +230,7 @@ fn a_book_that_was_saved_elsewhere_keeps_its_versions() {
     d.write(" Ela bekledi.");
     d.command(Key::S);
     d.until_sees("Not saved");
-    d.click("Not saved: the file cannot be written");
+    d.click(BLOCKED[0]);
     let other = d.dir.path().join("stick");
     d.picks.borrow_mut().push(other.clone());
     d.click("Save as…");
