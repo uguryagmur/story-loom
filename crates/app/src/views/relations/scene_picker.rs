@@ -83,7 +83,7 @@ fn list(
             picked = Some(None);
         }
         if let Some(now) = moment.scene() {
-            let label = format!("{} {}", tr("Now:"), title(book, now));
+            let label = tr!("Now: {scene}", scene = title(book, now));
             if widgets::menu_choice(ui, t, icons::CIRCLE_DOT, &label, false).clicked() {
                 picked = Some(Some(now));
             }

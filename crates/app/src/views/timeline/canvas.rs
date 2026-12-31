@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{msg, tr},
     playback::{self, Moment},
 };
 use eframe::egui::{self, *};
@@ -109,7 +109,7 @@ impl TimelineView {
         let plan = self.plan(&moment.line, cx, ui.input(|i| i.time));
         let id = ui.make_persistent_id("canvas");
         let canvas = ui.interact(all, id, Sense::click_and_drag());
-        canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, tr("Timeline")));
+        canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, tr("Timeline##name of a screen")));
 
         // Before anything reacts to the end of the drag.
         if self.drag.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, egui::Key::Escape)) {
@@ -450,7 +450,7 @@ fn gap(plan: &Plan, column: usize) -> Option<Beside> {
 pub fn toggle(cx: &mut Cx, plan: &Plan, column: usize, lane: usize) {
     let (id, key, on) = (plan.columns[column].id, plan.lanes[lane].key, !plan.holds(column, lane));
     let told = matches!(key, Key::Sheet(s) if cx.book.node(id).pov == Some(s));
-    let label = if on { "add to lane" } else { "remove from lane" };
+    let label = if on { msg!("add to lane") } else { msg!("remove from lane") };
     cx.edit(label, |b| edit::set_lane(b, id, key, on));
     if told && !on {
         cx.say(tr("This scene has no point of view now."));

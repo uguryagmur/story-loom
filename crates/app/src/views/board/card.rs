@@ -2,7 +2,7 @@
 
 use super::{cards::Size, desk, fields::Set};
 use crate::{
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::{Theme, mix, serif},
     tree, widgets,
@@ -77,9 +77,9 @@ pub fn paint(ui: &Ui, book: &Book, t: &Theme, rect: Rect, face: &Face) -> Parts 
     let y = area.bottom() - 7.0;
     let mut right = area.right();
     if face.words > 0 {
-        let number = widgets::number(face.words);
-        let words = if small { number } else { format!("{number} {}", tr("words")) };
-        let words = widgets::line(ui, widgets::text(words, 12.0, 450.0, t.muted), 90.0);
+        let words =
+            if small { widgets::number(face.words) } else { count!(face.words, "{n} word", "{n} words") };
+        let words = widgets::line(ui, widgets::text(words, 12.0, 450.0, t.muted), 120.0);
         right -= words.size().x;
         widgets::paint_line(ui, right, y, words);
         right -= 10.0;
@@ -147,8 +147,8 @@ fn marks(ui: &Ui, book: &Book, t: &Theme, n: &Node, end: Pos2) -> Rect {
 /// The names behind the marks, for the tooltip.
 pub fn marks_text(book: &Book, n: &Node) -> String {
     let names = |set: Set| {
-        let all: Vec<&str> = set.of(book, n).iter().map(|s| s.0).collect();
-        (!all.is_empty()).then(|| format!("{}: {}", set.name(), all.join(", ")))
+        let all: Vec<String> = set.of(book, n).iter().map(|s| s.0.to_owned()).collect();
+        (!all.is_empty()).then(|| tr!("{label}: {value}", label = set.name(), value = widgets::list(all)))
     };
     [names(Set::Labels), names(Set::Plotlines)].into_iter().flatten().collect::<Vec<_>>().join("\n")
 }

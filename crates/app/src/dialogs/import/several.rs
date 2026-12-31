@@ -2,7 +2,7 @@
 
 use super::{
     Added, footer, main_button,
-    manuscript::{Plan, is_empty},
+    manuscript::{Plan, came::Came, is_empty},
     read::Found,
 };
 use crate::{
@@ -119,6 +119,7 @@ impl Several {
                 widgets::field(ui, tr("Name of the series"), tr("All books together"), &mut self.series);
             });
         }
+        self.kept().map(|f| f.plan.came).fold(Came::default(), Came::and).ui(ui, &t);
         let mut act = None;
         let room = (bottom - ui.cursor().top() - super::FOOTER - 8.0).max(ROW * 2.0);
         ScrollArea::vertical().max_height(room).min_scrolled_height(room).auto_shrink([false, true]).show(
@@ -153,12 +154,19 @@ impl Several {
         out
     }
 
+    /// What was not taken over, of files that are no manuscripts and of those that are.
     fn others(&self, ui: &mut Ui, t: &Theme) {
-        for (name, why) in &self.others {
+        let left = self
+            .others
+            .iter()
+            .map(|(name, why)| tr!("“{file}” is left out. {reason}", file = name, reason = why));
+        let told = self
+            .kept()
+            .flat_map(|f| f.plan.told().map(move |s| tr!("“{file}”: {notice}", file = f.name, notice = s)));
+        for words in left.chain(told) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 ui.label(widgets::text(icons::INFO, 13.0, 400.0, t.accent));
-                let words = tr!("“{file}” is left out. {reason}", file = name, reason = why);
                 ui.add(Label::new(widgets::text(words, 12.5, 400.0, t.muted)).wrap());
             });
         }

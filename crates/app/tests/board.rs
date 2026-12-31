@@ -9,6 +9,9 @@ use loom_core::{Book, Filter, Language, NodeId, NodeKind, SavedFilter, SheetId, 
 use std::time::Instant;
 use storyloom::{app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind};
 
+#[path = "board/words.rs"]
+mod words;
+
 type Ui = Harness<'static, Option<App>>;
 
 fn open_with(book: Book, size: Vec2, theme: ThemeKind, shots: bool) -> Ui {

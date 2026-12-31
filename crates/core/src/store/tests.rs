@@ -12,6 +12,7 @@ use tempfile::TempDir;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 mod edits;
+mod rich;
 
 /// A book that uses every part of the model.
 fn sample() -> Book {

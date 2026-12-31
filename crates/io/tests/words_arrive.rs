@@ -5,6 +5,8 @@ mod sample;
 
 use loom_core::*;
 use loom_io::{export::*, import::*};
+use std::io::{Cursor, Write};
+use zip::{ZipWriter, write::SimpleFileOptions};
 
 // --- import --------------------------------------------------------------------------------
 
@@ -59,6 +61,161 @@ fn sentences_that_begin_like_headings_arrive_whole() {
             assert!(got.contains(line), "{place}: {line}: {got}");
         }
     }
+}
+
+/// Puts another word for each `@`, so that a lost one has a name.
+fn with_words(source: &str, from: usize) -> (String, Vec<String>) {
+    let words: Vec<_> = (0..source.matches('@').count()).map(|n| format!("söz{}k", from + n)).collect();
+    let mut words_left = words.iter();
+    let place = |c: char| if c == '@' { words_left.next().cloned().unwrap_or_default() } else { c.into() };
+    (source.chars().map(place).collect(), words)
+}
+
+/// Everything of a manuscript that is in the book afterwards, and what the author is told.
+fn all_with_remarks(m: &Manuscript) -> String {
+    let told = format!("{:?}", m.notes);
+    let mut book = Book::new("", "", Language::Turkish);
+    let first = book.first();
+    let texts = m.clone().add_to_book(&mut book, first);
+    assert!(!texts.is_empty());
+    book.check();
+    let info = &book.volume(first).info;
+    let mut out = vec![told, info.title.clone(), info.author.clone()];
+    for (_, id) in book.walk() {
+        out.push(book.node(id).title.clone());
+        out.extend(book.node(id).text.readable());
+    }
+    for c in book.comments.values() {
+        out.push(c.text.clone());
+        let Some(from) = &c.from else { continue };
+        out.push(from.author.clone());
+        if let Some(Edit::Deleted(w) | Edit::DeletedBefore(w) | Edit::Replaced(w)) = &from.change {
+            out.push(w.clone());
+        }
+    }
+    out.join("\n")
+}
+
+/// A Word file with everything an author and her editor can put in, at every place.
+fn full_docx() -> (Vec<u8>, Vec<String>) {
+    let run = |text: &str| format!("<w:r><w:t xml:space='preserve'>{text} </w:t></w:r>");
+    let by = "w:id='1' w:author='@' w:date='2027-01-31T18:20:00Z'";
+    let new = format!("<w:ins {by}>{}</w:ins>", run("@"));
+    let gone = format!("<w:del {by}><w:r><w:delText>@ </w:delText></w:r></w:del>");
+    let moved = format!("<w:moveFrom {by}>{}</w:moveFrom><w:moveTo {by}>{}</w:moveTo>", run("@"), run("@"));
+    let foot = |id| format!("<w:r><w:footnoteReference w:id='{id}'/></w:r>");
+    let end = "<w:r><w:endnoteReference w:id='1'/></w:r>";
+    let on = |id, inner: &str| {
+        format!(
+            "<w:commentRangeStart w:id='{id}'/>{inner}<w:commentRangeEnd w:id='{id}'/><w:r><w:commentReference w:id='{id}'/></w:r>"
+        )
+    };
+    let p = |inner: &str| format!("<w:p>{inner}</w:p>");
+    let styled = |style, inner: &str| format!("<w:p><w:pPr><w:pStyle w:val='{style}'/></w:pPr>{inner}</w:p>");
+    let cell = |inner: &str| format!("<w:tc>{inner}</w:tc>");
+    let nested = format!("<w:tbl><w:tr>{}{}</w:tr></w:tbl>", cell(&p(&run("@"))), cell(&p(&run("@"))));
+    let table = format!(
+        "<w:tbl><w:tr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>",
+        cell(&p(&(run("@") + &foot(3)))),
+        cell(&(p(&on(2, &run("@"))) + &p(&run("@")))),
+        cell(&(nested + &p(&run("@")))),
+        cell(&p(&(new.clone() + &gone))),
+    );
+    let frame = format!("<w:tbl><w:tr>{}</w:tr></w:tbl>", cell(&(p(&run("@")) + &p(&run("@")))));
+    let box_ = p(&format!(
+        "<w:r><w:pict><w:txbxContent>{}</w:txbxContent></w:pict></w:r>{}",
+        p(&run("@")),
+        run("@")
+    ));
+    let lost = format!("<w:p><w:pPr><w:rPr><w:del {by}/></w:rPr></w:pPr>{gone}</w:p>");
+    let body = [
+        p(&run("@ @")),
+        styled("Heading1", &(on(0, &on(1, &run("@"))) + &foot(1))),
+        p(&(run("@") + &new + &gone + &run("@") + &foot(2) + &run("@") + end)),
+        p(&(gone.clone() + &run("@") + &moved)),
+        lost,
+        p(&run("@")),
+        table,
+        frame,
+        box_,
+        p(&run("* * *")),
+        p(&on(3, &(gone.clone() + &new))),
+        styled("Heading1", &run("@")),
+        p(&run("@")),
+        "<w:sectPr><w:headerReference r:id='rId4'/></w:sectPr>".into(),
+    ];
+    let note = |kind: &str, id: usize, inner: &str| format!("<w:{kind} w:id='{id}'>{inner}</w:{kind}>");
+    let two = p(&run("@")) + &p(&(run("@") + &new));
+    let feet =
+        note("footnote", 1, &p(&run("@"))) + &note("footnote", 2, &two) + &note("footnote", 3, &p(&run("@")));
+    let comment = |id| {
+        format!(
+            "<w:comment {}>{}</w:comment>",
+            by.replace("'1'", &format!("'{id}'")),
+            p(&run("@")) + &p(&run("@"))
+        )
+    };
+    let sources = [
+        ("document.xml", "officeDocument", body.concat()),
+        ("footnotes.xml", "footnotes", feet),
+        ("endnotes.xml", "endnotes", note("endnote", 1, &p(&run("@")))),
+        ("comments.xml", "comments", (0..4).map(comment).collect()),
+        ("header1.xml", "header", p(&run("@"))),
+    ];
+    let mut z = ZipWriter::new(Cursor::new(vec![]));
+    let mut add = |name: &str, xml: &str| {
+        z.start_file(name, SimpleFileOptions::default()).unwrap();
+        z.write_all(xml.as_bytes()).unwrap();
+    };
+    let mut all = vec![];
+    let mut links = String::new();
+    for (i, (name, kind, source)) in sources.iter().enumerate() {
+        let (xml, words) = with_words(source, all.len());
+        all.extend(words);
+        let root = name.split('.').next().unwrap();
+        let xml = match i {
+            0 => format!("<w:document><w:body>{xml}</w:body></w:document>"),
+            _ => format!("<w:{root}>{xml}</w:{root}>"),
+        };
+        add(&format!("word/{name}"), &xml);
+        links += &format!("<Relationship Id='rId{i}' Type='http://x/{kind}' Target='{name}'/>");
+    }
+    add("word/_rels/document.xml.rels", &format!("<Relationships>{links}</Relationships>"));
+    add(
+        "_rels/.rels",
+        "<Relationships><Relationship Id='r1' Type='x/officeDocument' Target='word/document.xml'/></Relationships>",
+    );
+    (z.finish().unwrap().into_inner(), all)
+}
+
+#[track_caller]
+fn all_there(kind: &str, m: &Manuscript, words: &[String]) {
+    let got = all_with_remarks(m);
+    let lost: Vec<_> = words.iter().filter(|w| !got.contains(w.as_str())).collect();
+    assert!(lost.is_empty(), "{kind}: {lost:?} are missing in\n{got}");
+}
+
+#[test]
+fn every_word_of_a_word_file_is_in_the_book_or_told() {
+    let (file, words) = full_docx();
+    assert!(words.len() > 60, "{}", words.len());
+    let m = read_docx(&file).unwrap();
+    all_there("docx", &m, &words);
+    let inners = || m.chapters.iter().flat_map(|c| &c.scenes).flat_map(|s| s.inners());
+    assert!(inners().count() > 5, "footnotes and tables stay what they are");
+}
+
+#[test]
+fn every_word_of_markdown_and_fountain_is_in_the_book_or_told() {
+    let source = "---\ntitle: @\nauthor: @\nmood: @\n---\n\n# @ [^a]\n\n@ **@**[^b] ~~@~~ <!-- @ -->\n\n\
+        | @ | @ |\n|---|---|\n| @[^c] | *@* |\n\n- @\n  - @\n\n> @\n\n![@](x.png) [@](http://x)\n\n\
+        [^a]: @\n[^b]: @\n\n    @\n[^c]: @\n[^d]: @\n";
+    let (source, words) = with_words(source, 0);
+    all_there("md", &read_markdown(&source), &words);
+    let source = "Title: @\nAuthor: @\nDraft: @\n\n# @\n\nINT. @ - DAY #@#\n\n= @\n\n@ *@* [[@]]\n\n\
+        AYŞE @ ^\n(@)\n@\n\n> @ <\n\n> @:\n\n/* @\n@ */\n\n~@\n\n.@\n\n!@\n";
+    let (source, words) = with_words(source, 0);
+    all_there("fountain", &read_fountain(source.as_bytes()), &words);
 }
 
 // --- export --------------------------------------------------------------------------------

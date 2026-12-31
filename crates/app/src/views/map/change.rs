@@ -1,7 +1,11 @@
 //! Everything on this screen that changes the book.
 
 use super::camera::Share;
-use crate::{cx::Cx, i18n::tr, images};
+use crate::{
+    cx::Cx,
+    i18n::{msg, tr},
+    images,
+};
 use loom_core::{AssetId, Book, MapId, Pin, PinTarget, SheetId, SheetKind, StoryMap};
 
 fn map_mut(book: &mut Book, id: MapId) -> Option<&mut StoryMap> {
@@ -12,7 +16,7 @@ fn map_mut(book: &mut Book, id: MapId) -> Option<&mut StoryMap> {
 fn checked(cx: &mut Cx, bytes: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
     let ok = images::prepare(bytes);
     if ok.is_none() {
-        cx.say(tr("Only PNG and JPEG images can be added, and this file is neither or damaged."));
+        cx.say(tr("Only PNG and JPEG pictures can be added, and this file is neither or damaged."));
     }
     ok
 }
@@ -70,7 +74,7 @@ fn put(book: &mut Book, map: MapId, target: PinTarget, pos: Share) {
 /// Pins something or moves its pin.
 pub fn pin(cx: &mut Cx, map: MapId, target: PinTarget, pos: Share) {
     let known = cx.book.maps.iter().any(|m| m.id == map && m.pins.iter().any(|p| p.target == target));
-    cx.edit(if known { "move pin" } else { "add pin" }, |b| put(b, map, target, pos));
+    cx.edit(if known { msg!("move pin") } else { msg!("add pin") }, |b| put(b, map, target, pos));
 }
 pub fn unpin(cx: &mut Cx, map: MapId, target: PinTarget) {
     cx.edit("remove pin", |b| {
@@ -80,7 +84,7 @@ pub fn unpin(cx: &mut Cx, map: MapId, target: PinTarget) {
     });
 }
 pub fn new_place(cx: &mut Cx, map: MapId, name: &str, pos: Share) {
-    cx.edit("new place", |b| {
+    cx.edit("add place", |b| {
         let id = b.add_sheet(SheetKind::Place, name);
         put(b, map, PinTarget::Place(id), pos);
     });

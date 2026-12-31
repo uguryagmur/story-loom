@@ -1,6 +1,7 @@
 [
   [
-    "(copy)"
+    "+{n} more",
+    "+{n} more"
   ],
   [
     "A PDF is made of finished pages, so chapters cannot be read from it. Please look for the Word document it was made from."
@@ -13,6 +14,9 @@
   ],
   [
     "A chapter cannot be moved into itself."
+  ],
+  [
+    "A comment has no place in the text: “{comment}”"
   ],
   [
     "A convincing explanation leads in the wrong direction."
@@ -34,6 +38,9 @@
   ],
   [
     "A few lines about you, on the last page."
+  ],
+  [
+    "A footnote has no place in the text: “{footnote}”"
   ],
   [
     "A great success or a great failure raises the stakes, and neither is what it seems."
@@ -66,6 +73,10 @@
     "A new relationship begins, and it carries the theme."
   ],
   [
+    "A new scene starts after {n} single empty line.",
+    "New scenes start after {n} single empty lines."
+  ],
+  [
     "A novel"
   ],
   [
@@ -85,6 +96,9 @@
   ],
   [
     "A scene that mirrors the first one shows how much has changed."
+  ],
+  [
+    "A screenplay"
   ],
   [
     "A second crime or a new fact overturns the theory."
@@ -124,7 +138,7 @@
     "Acknowledgements##page of a book"
   ],
   [
-    "Add"
+    "Action##paragraph style of a screenplay"
   ],
   [
     "Add a beat"
@@ -133,7 +147,7 @@
     "Add a chapter"
   ],
   [
-    "Add a chapter to"
+    "Add a chapter to {name}"
   ],
   [
     "Add a field"
@@ -157,10 +171,10 @@
     "Add a scene"
   ],
   [
-    "Add a scene to"
+    "Add a scene to see your story here."
   ],
   [
-    "Add a scene to see your story here."
+    "Add a scene to {chapter}"
   ],
   [
     "Add a scene, or choose another book below."
@@ -175,7 +189,7 @@
     "Add everybody"
   ],
   [
-    "Add field"
+    "Add field: {name}"
   ],
   [
     "Add picture…"
@@ -190,13 +204,19 @@
     "Add suggested fields"
   ],
   [
-    "Add to"
-  ],
-  [
     "Add to dictionary"
   ],
   [
+    "Add to {name}##a scene, to a lane"
+  ],
+  [
     "Add to “{name}”"
+  ],
+  [
+    "Add {lane} to “{scene}”##a character, plotline or place"
+  ],
+  [
+    "Add {name}##a character, to the chart"
   ],
   [
     "Add##verb"
@@ -367,7 +387,7 @@
     "Begin your book"
   ],
   [
-    "Below"
+    "Below##in a family tree"
   ],
   [
     "Beside the text"
@@ -442,10 +462,7 @@
     "Capital letters or whole words may be too strict."
   ],
   [
-    "Cards"
-  ],
-  [
-    "Cause"
+    "Cards##view of the board"
   ],
   [
     "Cause and effect"
@@ -454,16 +471,16 @@
     "Cause##and effect"
   ],
   [
-    "Caused by"
+    "Cause##of another scene"
+  ],
+  [
+    "Caused by##heading above scenes"
   ],
   [
     "Caused by##scenes"
   ],
   [
     "Centred##alignment of a paragraph"
-  ],
-  [
-    "Change"
   ],
   [
     "Change cover…"
@@ -487,10 +504,16 @@
     "Change the password, or remove it so that the book opens without one."
   ],
   [
+    "Change the table"
+  ],
+  [
     "Change theme"
   ],
   [
     "Change this map"
+  ],
+  [
+    "Change##the picture"
   ],
   [
     "Change##verb"
@@ -532,13 +555,7 @@
     "Chapters and scenes appear on the left. Start with the first one."
   ],
   [
-    "Character"
-  ],
-  [
     "Character##person in the story"
-  ],
-  [
-    "Characters"
   ],
   [
     "Characters and their relations stay in the book."
@@ -616,9 +633,6 @@
     "Classic##design of a printed book"
   ],
   [
-    "Clear"
-  ],
-  [
     "Clear all filters"
   ],
   [
@@ -626,6 +640,9 @@
   ],
   [
     "Clear search"
+  ],
+  [
+    "Clear##all filters"
   ],
   [
     "Click a book to see more"
@@ -637,7 +654,10 @@
     "Click or drag to add."
   ],
   [
-    "Click the map to pin"
+    "Click the character {name} is tied to. Escape cancels."
+  ],
+  [
+    "Click the map to pin “{name}”. Escape cancels."
   ],
   [
     "Click the scene this one leads to. Escape cancels."
@@ -682,9 +702,6 @@
     "Click to show these lines"
   ],
   [
-    "Click who is tied to"
-  ],
-  [
     "Climax##of a story"
   ],
   [
@@ -700,10 +717,16 @@
     "Close {name}##hide the scenes inside a chapter"
   ],
   [
+    "Close {name}##hide what is in this chapter"
+  ],
+  [
     "Colour"
   ],
   [
     "Colour by"
+  ],
+  [
+    "Colour by: {what}"
   ],
   [
     "Colour in lists, on the chart and on the timeline"
@@ -718,13 +741,29 @@
     "Colour {n}"
   ],
   [
+    "Column width"
+  ],
+  [
+    "Column {letter}##of a table"
+  ],
+  [
     "Columns"
+  ],
+  [
+    "Columns ({n} hidden)",
+    "Columns ({n} hidden)"
+  ],
+  [
+    "Columns of the same width"
+  ],
+  [
+    "Columns × rows"
   ],
   [
     "Coming together (ketsu)"
   ],
   [
-    "Command"
+    "Command##kind of relation: one gives the orders"
   ],
   [
     "Comment"
@@ -736,10 +775,13 @@
     "Comment##the note itself"
   ],
   [
+    "Comments"
+  ],
+  [
     "Comments##on words of the text"
   ],
   [
-    "Connected"
+    "Connected##some relation"
   ],
   [
     "Contact##how to reach the author"
@@ -773,9 +815,6 @@
   ],
   [
     "Cover picture"
-  ],
-  [
-    "Create"
   ],
   [
     "Create and choose the file…"
@@ -817,10 +856,13 @@
     "Date in the story"
   ],
   [
-    "Dates"
+    "Dates##in the story"
   ],
   [
     "Day 2, winter…"
+  ],
+  [
+    "Day 2, winter…##example of a date in the story"
   ],
   [
     "Dead end##of an investigation"
@@ -853,13 +895,16 @@
     "Dedication##page of a book"
   ],
   [
-    "Delete"
+    "Delete column"
   ],
   [
     "Delete comment"
   ],
   [
-    "Delete filter"
+    "Delete filter {name}"
+  ],
+  [
+    "Delete footnote"
   ],
   [
     "Delete link"
@@ -881,6 +926,12 @@
   ],
   [
     "Delete relation"
+  ],
+  [
+    "Delete row"
+  ],
+  [
+    "Delete table"
   ],
   [
     "Delete this map?"
@@ -907,6 +958,9 @@
     "Delete…"
   ],
   [
+    "Delete…##verb"
+  ],
+  [
     "Detail “{name}”##field of a sheet"
   ],
   [
@@ -914,6 +968,9 @@
   ],
   [
     "Development (shō)"
+  ],
+  [
+    "Dialogue##paragraph style of a screenplay"
   ],
   [
     "Dictionaries"
@@ -964,9 +1021,6 @@
     "Drop it here"
   ],
   [
-    "Duplicate"
-  ],
-  [
     "Duplicate##verb"
   ],
   [
@@ -988,19 +1042,19 @@
     "Easy to guess. Three or four unusual words are better."
   ],
   [
-    "Edit"
-  ],
-  [
     "Edit link"
   ],
   [
     "Edit note"
   ],
   [
-    "Effect"
+    "Edit##verb"
   ],
   [
     "Effect##of a cause"
+  ],
+  [
+    "Effect##of another scene"
   ],
   [
     "Effects that happen before their cause. Click to go through them."
@@ -1027,13 +1081,13 @@
     "Empty##a scene"
   ],
   [
+    "Enter##key"
+  ],
+  [
     "Epigraph"
   ],
   [
     "Epigraph##page of a book"
-  ],
-  [
-    "Escape cancels."
   ],
   [
     "Even right edge, like in a printed book"
@@ -1078,13 +1132,13 @@
     "Everybody is on the chart"
   ],
   [
-    "Everyone"
-  ],
-  [
     "Everyone at this computer can open this book."
   ],
   [
     "Everyone at this computer can open this series."
+  ],
+  [
+    "Everyone##instead of following one character"
   ],
   [
     "Everything has its spot. Double-click the map to add a new place."
@@ -1124,13 +1178,13 @@
     "Facts to keep in mind while you write:"
   ],
   [
-    "Fade"
+    "Fade##verb"
   ],
   [
     "False trail"
   ],
   [
-    "Family"
+    "Family##kind of relation"
   ],
   [
     "Family, friends and rivals you draw on the relations chart are listed here."
@@ -1166,16 +1220,13 @@
     "Fill the window"
   ],
   [
-    "Filter"
-  ],
-  [
     "Filter by label"
   ],
   [
     "Filter deleted. Undo brings it back."
   ],
   [
-    "Find"
+    "Filter##button that opens a menu of them"
   ],
   [
     "Find a character"
@@ -1220,9 +1271,6 @@
     "Finds a good place for everybody: parents and leaders above"
   ],
   [
-    "First"
-  ],
-  [
     "First clues"
   ],
   [
@@ -1239,6 +1287,9 @@
   ],
   [
     "First plot turn"
+  ],
+  [
+    "First row is a heading"
   ],
   [
     "First scene"
@@ -1259,9 +1310,6 @@
     "First##scene"
   ],
   [
-    "Fit all"
-  ],
-  [
     "Focus mode"
   ],
   [
@@ -1271,16 +1319,19 @@
     "Follow a character"
   ],
   [
-    "Follow through the story"
-  ],
-  [
-    "Follows"
+    "Follow through the story##a character"
   ],
   [
     "Font"
   ],
   [
     "Footnote"
+  ],
+  [
+    "Footnote {n}"
+  ],
+  [
+    "Footnote##button that adds one"
   ],
   [
     "For Kindle, Kobo, Apple Books"
@@ -1307,7 +1358,7 @@
     "Fri##Friday"
   ],
   [
-    "Friend"
+    "Friend##kind of relation"
   ],
   [
     "From scene"
@@ -1346,6 +1397,9 @@
     "Go to a chapter"
   ],
   [
+    "Go to a chapter: {name}"
+  ],
+  [
     "Go to or do"
   ],
   [
@@ -1364,9 +1418,6 @@
     "Go to: {name}"
   ],
   [
-    "Goal"
-  ],
-  [
     "Goal and export"
   ],
   [
@@ -1374,6 +1425,9 @@
   ],
   [
     "Goal##about a character"
+  ],
+  [
+    "Goal##words to reach"
   ],
   [
     "Goal: {n} word",
@@ -1419,6 +1473,9 @@
     "Growing closer"
   ],
   [
+    "Headers and footers were left out, because the printed book gets its own: {words}"
+  ],
+  [
     "Heading 1"
   ],
   [
@@ -1440,13 +1497,16 @@
     "Hesitation##before the decision"
   ],
   [
-    "Hide"
+    "Hidden text can be seen now."
   ],
   [
     "Hide password"
   ],
   [
     "Hide this layer"
+  ],
+  [
+    "Hide##verb"
   ],
   [
     "Highlight"
@@ -1568,7 +1628,22 @@
     "Include in export"
   ],
   [
+    "Insert column to the left"
+  ],
+  [
+    "Insert column to the right"
+  ],
+  [
+    "Insert row above"
+  ],
+  [
+    "Insert row below"
+  ],
+  [
     "Inspector##the panel with the details of a scene"
+  ],
+  [
+    "Instead of “{words}”"
   ],
   [
     "Interface size"
@@ -1621,7 +1696,7 @@
     "It is not an Excel (.xlsx) file."
   ],
   [
-    "It is used"
+    "It is used {places}.##such as: It is used in 5 scenes and on 1 map."
   ],
   [
     "It may be asleep, busy or no longer connected. Connect it again, or save the book in another place."
@@ -1690,6 +1765,21 @@
     "June##month alone"
   ],
   [
+    "Keep all changes"
+  ],
+  [
+    "Keep all changes in the book"
+  ],
+  [
+    "Keep all changes in this scene"
+  ],
+  [
+    "Keep all in the book"
+  ],
+  [
+    "Keep all in this scene"
+  ],
+  [
     "Keep mine"
   ],
   [
@@ -1699,10 +1789,16 @@
     "Keep them as rows"
   ],
   [
+    "Keep this change##of an editor"
+  ],
+  [
     "Keep this version"
   ],
   [
     "Keep your text as it is now before you change a lot, and compare or go back later."
+  ],
+  [
+    "Keep##a change that an editor made"
   ],
   [
     "Kept as rows: {lines}"
@@ -1711,19 +1807,23 @@
     "Kept versions"
   ],
   [
+    "Kept {n} change.",
+    "Kept {n} changes."
+  ],
+  [
     "Keywords"
   ],
   [
-    "Kind"
+    "Kind##of relation"
   ],
   [
     "Kishōtenketsu (four parts)"
   ],
   [
-    "Label"
+    "Label##coloured mark for scenes"
   ],
   [
-    "Labels"
+    "Label##word on the line of a relation"
   ],
   [
     "Labels and keywords"
@@ -1741,16 +1841,13 @@
     "Language of the menus"
   ],
   [
-    "Large"
-  ],
-  [
     "Large print"
   ],
   [
     "Large##size"
   ],
   [
-    "Last"
+    "Large##size of the cards"
   ],
   [
     "Last picture"
@@ -1774,10 +1871,7 @@
     "Layer: {name}"
   ],
   [
-    "Leads"
-  ],
-  [
-    "Leads to"
+    "Leads to##heading above scenes"
   ],
   [
     "Leads to##scenes"
@@ -1846,10 +1940,7 @@
     "Links between scenes show what leads to what."
   ],
   [
-    "Links to check"
-  ],
-  [
-    "List"
+    "List##of characters, places or notes"
   ],
   [
     "Look at the characters"
@@ -1873,10 +1964,10 @@
     "Loom##name of the screen with the story woven of threads"
   ],
   [
-    "Lost at sea"
+    "Lost at sea##on an example map"
   ],
   [
-    "Love"
+    "Love##kind of relation"
   ],
   [
     "Making the book…"
@@ -1936,7 +2027,7 @@
     "Meaning: {column}"
   ],
   [
-    "Medium"
+    "Medium##size of the cards"
   ],
   [
     "Meeting the mentor"
@@ -1972,10 +2063,10 @@
     "Mood##about a place"
   ],
   [
-    "More"
+    "More formatting"
   ],
   [
-    "More formatting"
+    "More##menu"
   ],
   [
     "More##more words, below a calendar"
@@ -1990,16 +2081,13 @@
     "Motivation##about a character"
   ],
   [
-    "Move"
-  ],
-  [
     "Move down"
   ],
   [
     "Move earlier"
   ],
   [
-    "Move here:"
+    "Move here: “{name}”"
   ],
   [
     "Move here: “{scene}”##to this place"
@@ -2020,6 +2108,9 @@
     "Move up"
   ],
   [
+    "Move {field}##a line of the profile"
+  ],
+  [
     "Move “{name}” to the trash?"
   ],
   [
@@ -2032,7 +2123,10 @@
     "My map"
   ],
   [
-    "My structure"
+    "My map {n}"
+  ],
+  [
+    "My structure##of a plot"
   ],
   [
     "Mystery and crime"
@@ -2044,7 +2138,7 @@
     "Name of the author##in the copyright of a book"
   ],
   [
-    "Name of the beat"
+    "Name of the beat##turning point of a plot"
   ],
   [
     "Name of the filter"
@@ -2074,16 +2168,16 @@
     "Name##of a plotline"
   ],
   [
+    "Name##of who speaks, paragraph style of a screenplay"
+  ],
+  [
     "Name, if you like"
   ],
   [
     "Never connects to the internet"
   ],
   [
-    "New"
-  ],
-  [
-    "New beat"
+    "New beat##turning point of a plot"
   ],
   [
     "New book"
@@ -2134,7 +2228,7 @@
     "New relation"
   ],
   [
-    "New relation from"
+    "New relation from {name}"
   ],
   [
     "New relation…"
@@ -2155,7 +2249,7 @@
     "New scene here"
   ],
   [
-    "New scene here for"
+    "New scene here for {lane}"
   ],
   [
     "New structure. Undo brings the old beats back."
@@ -2164,10 +2258,22 @@
     "New title"
   ],
   [
+    "New##button that adds one"
+  ],
+  [
+    "New##starts in this scene"
+  ],
+  [
     "Newer changes in earlier versions"
   ],
   [
     "News, a stranger or a loss asks the hero to leave."
+  ],
+  [
+    "Next change or comment of an editor"
+  ],
+  [
+    "Next in the book"
   ],
   [
     "Next match"
@@ -2185,7 +2291,7 @@
     "Next##scene, chapter or book"
   ],
   [
-    "No character"
+    "No character##scenes without one"
   ],
   [
     "No comments here"
@@ -2215,10 +2321,10 @@
     "No map yet"
   ],
   [
-    "No place"
+    "No place##scenes without one"
   ],
   [
-    "No plotline"
+    "No plotline##scenes without one"
   ],
   [
     "No scene belongs to it yet. Choose it under Plotlines beside a scene, and the scene appears here."
@@ -2278,10 +2384,10 @@
     "Not chosen yet##scenes without a point of view"
   ],
   [
-    "Not in"
+    "Not in any of these scenes yet."
   ],
   [
-    "Not in any of these scenes yet."
+    "Not in {book}"
   ],
   [
     "Not now"
@@ -2297,9 +2403,6 @@
   ],
   [
     "Not saved: {why}"
-  ],
-  [
-    "Note"
   ],
   [
     "Note deleted. Undo brings it back."
@@ -2383,10 +2486,10 @@
     "November##month alone"
   ],
   [
-    "Now in"
+    "Now in {book}"
   ],
   [
-    "Now:"
+    "Now: {scene}"
   ],
   [
     "Numbered list"
@@ -2461,9 +2564,6 @@
     "Only the words, readable anywhere"
   ],
   [
-    "Open"
-  ],
-  [
     "Open a book"
   ],
   [
@@ -2488,9 +2588,6 @@
     "Open scene"
   ],
   [
-    "Open sheet"
-  ],
-  [
     "Open the changes that could not be saved: {when}"
   ],
   [
@@ -2512,10 +2609,16 @@
     "Open the version: {when}"
   ],
   [
+    "Open {name} in the editor"
+  ],
+  [
     "Open {name}##a book"
   ],
   [
     "Open {name}##show the scenes inside a chapter"
+  ],
+  [
+    "Open {name}##show what is in this chapter"
   ],
   [
     "Open##verb"
@@ -2551,10 +2654,10 @@
     "Ordinary world"
   ],
   [
-    "Other"
+    "Other##kind of relation"
   ],
   [
-    "Outline"
+    "Outline##view of the board"
   ],
   [
     "Outlined##status of a scene"
@@ -2566,7 +2669,7 @@
     "Outside of the parts"
   ],
   [
-    "Over"
+    "Over##ends in this scene"
   ],
   [
     "Overview"
@@ -2608,6 +2711,9 @@
     "Parchment##theme"
   ],
   [
+    "Parenthetical##how something is said, paragraph style of a screenplay"
+  ],
+  [
     "Part {n}##of a book"
   ],
   [
@@ -2615,9 +2721,6 @@
   ],
   [
     "Part##of a book"
-  ],
-  [
-    "Parts"
   ],
   [
     "Parts##of a book"
@@ -2641,7 +2744,7 @@
     "Paste"
   ],
   [
-    "Pause"
+    "Pause##button"
   ],
   [
     "People and place"
@@ -2665,16 +2768,10 @@
     "Pins and journeys"
   ],
   [
-    "Place"
-  ],
-  [
     "Place##in the story"
   ],
   [
     "Place##where a scene is set"
-  ],
-  [
-    "Places"
   ],
   [
     "Places with the most scenes are shown first"
@@ -2686,10 +2783,10 @@
     "Plain text"
   ],
   [
-    "Play"
+    "Play and pause"
   ],
   [
-    "Play and pause"
+    "Play##the story, scene by scene"
   ],
   [
     "Playing the story"
@@ -2722,6 +2819,12 @@
     "Pressure from outside grows while doubts and quarrels grow within."
   ],
   [
+    "Previous change or comment of an editor"
+  ],
+  [
+    "Previous in the book"
+  ],
+  [
     "Previous match"
   ],
   [
@@ -2737,7 +2840,7 @@
     "Print book (PDF)"
   ],
   [
-    "Profile"
+    "Profile##facts about a character or place"
   ],
   [
     "Progress"
@@ -2770,6 +2873,9 @@
     "Put everybody on the chart"
   ],
   [
+    "Put in##words, by an editor"
+  ],
+  [
     "Quote"
   ],
   [
@@ -2788,25 +2894,19 @@
     "Refusal of the call##the hero says no"
   ],
   [
-    "Relation"
-  ],
-  [
     "Relation deleted. Undo brings it back."
   ],
   [
-    "Relation:"
+    "Relation##between characters"
   ],
   [
-    "Relations"
+    "Relation: {what}"
   ],
   [
     "Relations##between characters"
   ],
   [
     "Relations##name of the screen that shows how characters are linked"
-  ],
-  [
-    "Remove"
   ],
   [
     "Remove all"
@@ -2821,7 +2921,7 @@
     "Remove field"
   ],
   [
-    "Remove from chart"
+    "Remove from the chart"
   ],
   [
     "Remove from the list"
@@ -2837,6 +2937,9 @@
   ],
   [
     "Remove structure"
+  ],
+  [
+    "Remove {field}##a line of the profile"
   ],
   [
     "Remove {n} match?",
@@ -2867,9 +2970,6 @@
     "Repeat password"
   ],
   [
-    "Replace"
-  ],
-  [
     "Replace all"
   ],
   [
@@ -2887,6 +2987,9 @@
   [
     "Replace {n} match?",
     "Replace {n} matches?"
+  ],
+  [
+    "Replace##the saved filter with this name"
   ],
   [
     "Replace##verb"
@@ -2941,7 +3044,7 @@
     "Rising trouble"
   ],
   [
-    "Rival"
+    "Rival##kind of relation"
   ],
   [
     "Rock bottom"
@@ -2998,9 +3101,6 @@
     "Save this filter"
   ],
   [
-    "Saved"
-  ],
-  [
     "Saved filters"
   ],
   [
@@ -3013,10 +3113,10 @@
     "Saved##everything is on the disk"
   ],
   [
-    "Saving…"
+    "Saved##filters"
   ],
   [
-    "Scene"
+    "Saving…"
   ],
   [
     "Scene break"
@@ -3025,10 +3125,16 @@
     "Scene details"
   ],
   [
-    "Scene in"
+    "Scene heading##paragraph style of a screenplay"
+  ],
+  [
+    "Scene in {book}"
   ],
   [
     "Scene title"
+  ],
+  [
+    "Scene {n} of {all}"
   ],
   [
     "Scene {words}##how many words the scene has"
@@ -3061,10 +3167,10 @@
     "Scenes shown"
   ],
   [
-    "Screens##heading above the shortcuts of the screens"
+    "Screenplay"
   ],
   [
-    "Search"
+    "Screens##heading above the shortcuts of the screens"
   ],
   [
     "Search all books"
@@ -3083,6 +3189,9 @@
   ],
   [
     "Search titles"
+  ],
+  [
+    "Search##verb"
   ],
   [
     "Second pinch##pressure from the other side"
@@ -3106,10 +3215,10 @@
     "See who loves, leads or betrays whom, and how it changes from scene to scene. Drag characters from the list, or start with all of them."
   ],
   [
-    "Select"
+    "Select words in the text and choose Comment to leave yourself a note there."
   ],
   [
-    "Select words in the text and choose Comment to leave yourself a note there."
+    "Select {name}##a character"
   ],
   [
     "Sep##September"
@@ -3151,9 +3260,6 @@
     "Shortcuts##keys"
   ],
   [
-    "Show all"
-  ],
-  [
     "Show all books"
   ],
   [
@@ -3172,9 +3278,6 @@
     "Show everybody"
   ],
   [
-    "Show everyone"
-  ],
-  [
     "Show everything"
   ],
   [
@@ -3182,6 +3285,9 @@
   ],
   [
     "Show fewer people"
+  ],
+  [
+    "Show fewer##scenes"
   ],
   [
     "Show in folder"
@@ -3223,7 +3329,14 @@
     "Show the whole map"
   ],
   [
+    "Show the whole story"
+  ],
+  [
     "Show this stretch"
+  ],
+  [
+    "Show {n} scene",
+    "Show all {n} scenes"
   ],
   [
     "Show##verb"
@@ -3244,13 +3357,13 @@
     "Simple text with # for headings and * for italics. Comments and highlights stay here."
   ],
   [
-    "Small"
-  ],
-  [
     "Small caps"
   ],
   [
     "Small##size"
+  ],
+  [
+    "Small##size of the cards"
   ],
   [
     "Some changes could not be saved in this file"
@@ -3316,9 +3429,6 @@
     "Start writing…"
   ],
   [
-    "Status"
-  ],
-  [
     "Status of the scene"
   ],
   [
@@ -3328,7 +3438,7 @@
     "Status##of a scene"
   ],
   [
-    "Stop following"
+    "Stop following##a character"
   ],
   [
     "Story order"
@@ -3355,7 +3465,7 @@
     "StoryLoom never connects to the internet."
   ],
   [
-    "StoryLoom reads Word (.docx), Excel (.xlsx), Markdown and text files."
+    "StoryLoom reads Word (.docx), Excel (.xlsx), Markdown, Fountain and text files."
   ],
   [
     "StoryLoom saves by itself: after every pause, and when you leave the window."
@@ -3364,7 +3474,10 @@
     "Strikethrough"
   ],
   [
-    "Structure"
+    "Structure removed. Undo brings its beats back."
+  ],
+  [
+    "Structure##of the plot, such as three acts"
   ],
   [
     "Style##of a paragraph"
@@ -3382,7 +3495,19 @@
     "Synopsis"
   ],
   [
+    "Tab##key"
+  ],
+  [
+    "Table"
+  ],
+  [
     "Table cell"
+  ],
+  [
+    "Table##button that adds one"
+  ],
+  [
+    "Table: {columns} × {rows}##columns and rows"
   ],
   [
     "Tables are for the whole series. Import them by themselves."
@@ -3391,10 +3516,10 @@
     "Tagline"
   ],
   [
-    "Take"
+    "Take away “{scene}”##from this place"
   ],
   [
-    "Take away “{scene}”##from this place"
+    "Take back##a change that an editor made"
   ],
   [
     "Take it back"
@@ -3406,7 +3531,7 @@
     "Take off: {name}##a scene"
   ],
   [
-    "Take out of"
+    "Take out of {name}##a scene, out of a lane"
   ],
   [
     "Take out of “{name}”"
@@ -3418,7 +3543,16 @@
     "Take this book in again"
   ],
   [
+    "Take this change back##of an editor"
+  ],
+  [
     "Take this chapter in again"
+  ],
+  [
+    "Take {lane} out of “{scene}”##a character, plotline or place"
+  ],
+  [
+    "Taken out: “{words}”"
   ],
   [
     "Takes over the names of the fields, not what is in them"
@@ -3474,9 +3608,6 @@
   ],
   [
     "The author’s name is missing"
-  ],
-  [
-    "The beats are gone. You can undo this."
   ],
   [
     "The book goes there with everything in it: {scenes}, {words}. Until you empty the trash, you can bring it back."
@@ -3584,9 +3715,6 @@
     "The file could not be made: {reason}"
   ],
   [
-    "The file could not be read: {reason}"
-  ],
-  [
     "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password."
   ],
   [
@@ -3647,7 +3775,7 @@
     "The folder does not exist any more. Choose another one."
   ],
   [
-    "The harbour"
+    "The harbour##on an example map"
   ],
   [
     "The hero comes close to death, or loses what mattered most, and is changed by it."
@@ -3668,9 +3796,6 @@
     "The hero wins an object, a truth or a new strength."
   ],
   [
-    "The image could not be read:"
-  ],
-  [
     "The image could not be read: {error}"
   ],
   [
@@ -3689,7 +3814,7 @@
     "The last changes are kept among the earlier versions of the book."
   ],
   [
-    "The last chapter"
+    "The last chapter##on an example map"
   ],
   [
     "The last effort"
@@ -3755,7 +3880,7 @@
     "The picture could not be read."
   ],
   [
-    "The picture could not be read:"
+    "The picture could not be read: {error}"
   ],
   [
     "The picture could not be read: {reason}"
@@ -3774,9 +3899,6 @@
   ],
   [
     "The same password again"
-  ],
-  [
-    "The scene is in the trash. You can undo this."
   ],
   [
     "The scenes stay, only the plotline goes. You can undo this."
@@ -3804,6 +3926,15 @@
   ],
   [
     "The system says: {error}"
+  ],
+  [
+    "The table of contents was left out. StoryLoom makes its own."
+  ],
+  [
+    "The text before the first chapter is its first scene now."
+  ],
+  [
+    "The text is as if every tracked change was accepted. Each change is a comment in its place."
   ],
   [
     "The text of the whole book"
@@ -3876,6 +4007,9 @@
   ],
   [
     "There is nothing in the tables of this file."
+  ],
+  [
+    "These lines at the top were left out: {lines}"
   ],
   [
     "These scenes are linked already."
@@ -3974,7 +4108,7 @@
     "This version is kept."
   ],
   [
-    "Threads"
+    "Threads##plotlines and labels"
   ],
   [
     "Three acts##kind of story structure"
@@ -4058,6 +4192,9 @@
     "Traces and statements do not quite fit together."
   ],
   [
+    "Transition##paragraph style of a screenplay"
+  ],
+  [
     "Trash##the place for deleted scenes"
   ],
   [
@@ -4083,6 +4220,9 @@
   ],
   [
     "Turn around"
+  ],
+  [
+    "Turn around##the link"
   ],
   [
     "Two lives"
@@ -4271,7 +4411,7 @@
     "Where in the book"
   ],
   [
-    "Where it begins"
+    "Where it begins##on an example map"
   ],
   [
     "Where it goes"
@@ -4283,7 +4423,7 @@
     "Where to search"
   ],
   [
-    "Who and what is not there"
+    "Who and what is not there##before the switch Hide or Fade"
   ],
   [
     "Who carries it"
@@ -4325,9 +4465,6 @@
     "Whole series"
   ],
   [
-    "Whole story"
-  ],
-  [
     "Whole words only"
   ],
   [
@@ -4337,10 +4474,10 @@
     "Why it leads there"
   ],
   [
-    "Width"
+    "Width of the page"
   ],
   [
-    "Width of the page"
+    "Width: {column}"
   ],
   [
     "With a password"
@@ -4367,10 +4504,7 @@
     "Word manuscript for agents and editors"
   ],
   [
-    "Word, Markdown or text. Chapters and scenes are found for you. Choose several files, and each becomes a book of a series."
-  ],
-  [
-    "Words"
+    "Word, Markdown, Fountain or text. Chapters and scenes are found for you. Choose several files, and each becomes a book of a series."
   ],
   [
     "Words for the book"
@@ -4397,19 +4531,25 @@
     "Words you added to the dictionary"
   ],
   [
+    "Words##number of words"
+  ],
+  [
     "World##name of the screen with characters and places"
   ],
   [
     "World##of the story"
   ],
   [
-    "Write"
+    "Write a caption##below a table"
   ],
   [
     "Write a caption…"
   ],
   [
     "Write a comment"
+  ],
+  [
+    "Write the footnote…"
   ],
   [
     "Write the usual text"
@@ -4511,6 +4651,9 @@
     "Zoom out"
   ],
   [
+    "accept word tracked##more words to find it by: changes and comments of an editor"
+  ],
+  [
     "add beat"
   ],
   [
@@ -4529,10 +4672,19 @@
     "add image"
   ],
   [
+    "add label"
+  ],
+  [
     "add link"
   ],
   [
     "add map"
+  ],
+  [
+    "add note"
+  ],
+  [
+    "add note##more words to find it by: Footnote"
   ],
   [
     "add part"
@@ -4541,10 +4693,28 @@
     "add person##more words to find it by: New character"
   ],
   [
+    "add pin"
+  ],
+  [
+    "add place"
+  ],
+  [
+    "add plotline"
+  ],
+  [
+    "add relation"
+  ],
+  [
+    "add rows columns##more words to find it by: Table"
+  ],
+  [
     "add scene"
   ],
   [
     "add to dictionary"
+  ],
+  [
+    "add to lane"
   ],
   [
     "add to plotline"
@@ -4559,7 +4729,7 @@
     "add##more words to find it by: New scene"
   ],
   [
-    "and"
+    "after the scene"
   ],
   [
     "and {n} more",
@@ -4576,7 +4746,8 @@
     "another title##changed since"
   ],
   [
-    "as point of view"
+    "as point of view##below a large number of scenes",
+    "as point of view##below a large number of scenes"
   ],
   [
     "at most {n} day in a row",
@@ -4589,7 +4760,10 @@
     "average words"
   ],
   [
-    "beat"
+    "beat##undo"
+  ],
+  [
+    "before the scene"
   ],
   [
     "book title"
@@ -4601,21 +4775,6 @@
     "cards outline##more words to find it by: Board"
   ],
   [
-    "chapter"
-  ],
-  [
-    "chapters"
-  ],
-  [
-    "character"
-  ],
-  [
-    "characters"
-  ],
-  [
-    "characters are off the chart, but stay in the book with all relations."
-  ],
-  [
     "characters places notes##more words to find it by: World"
   ],
   [
@@ -4625,16 +4784,10 @@
     "chart family##more words to find it by: Relations"
   ],
   [
-    "colour"
-  ],
-  [
     "colour of the book"
   ],
   [
     "colour##undo"
-  ],
-  [
-    "comes into the story"
   ],
   [
     "comment"
@@ -4655,13 +4808,22 @@
     "date"
   ],
   [
+    "date##undo"
+  ],
+  [
     "deadline"
+  ],
+  [
+    "delete character"
   ],
   [
     "delete comment"
   ],
   [
     "delete filter"
+  ],
+  [
+    "delete footnote"
   ],
   [
     "delete label"
@@ -4676,13 +4838,13 @@
     "delete note"
   ],
   [
+    "delete place"
+  ],
+  [
     "delete plotline"
   ],
   [
     "delete relation"
-  ],
-  [
-    "delete sheet"
   ],
   [
     "delete version"
@@ -4706,6 +4868,9 @@
     "font size language preferences##more words to find it by: Settings"
   ],
   [
+    "footnote"
+  ],
+  [
     "full screen##more words to find it by: Focus mode"
   ],
   [
@@ -4713,12 +4878,6 @@
   ],
   [
     "goals words statistics##more words to find it by: Progress"
-  ],
-  [
-    "has left the story"
-  ],
-  [
-    "hidden"
   ],
   [
     "image"
@@ -4730,22 +4889,25 @@
     "important note"
   ],
   [
-    "in"
+    "in {n} chapter##in: It is used in 5 scenes and on 1 map",
+    "in {n} chapters##in: It is used in 5 scenes and on 1 map"
   ],
   [
-    "in the trash"
+    "in {n} scene in the trash##in: It is used in 5 scenes and on 1 map",
+    "in {n} scenes in the trash##in: It is used in 5 scenes and on 1 map"
+  ],
+  [
+    "in {n} scene##in: It is used in 5 scenes and on 1 map",
+    "in {n} scenes##in: It is used in 5 scenes and on 1 map"
   ],
   [
     "include in export"
   ],
   [
-    "into the book"
+    "keep all changes"
   ],
   [
-    "is not in this scene."
-  ],
-  [
-    "is off the chart, but stays in the book with all relations."
+    "keep change"
   ],
   [
     "keep version"
@@ -4757,13 +4919,10 @@
     "label of relation"
   ],
   [
-    "labels"
+    "labels##undo"
   ],
   [
     "language"
-  ],
-  [
-    "leads"
   ],
   [
     "leads to “{scene}”"
@@ -4775,28 +4934,10 @@
     "link scenes"
   ],
   [
-    "link to check"
-  ],
-  [
-    "links to check"
-  ],
-  [
     "lock protect##more words to find it by: Password"
   ],
   [
-    "map"
-  ],
-  [
-    "maps"
-  ],
-  [
     "mark note"
-  ],
-  [
-    "more"
-  ],
-  [
-    "more scenes here"
   ],
   [
     "move"
@@ -4814,6 +4955,9 @@
     "move on the chart"
   ],
   [
+    "move pin"
+  ],
+  [
     "move scene"
   ],
   [
@@ -4826,22 +4970,10 @@
     "name##undo"
   ],
   [
-    "new character"
-  ],
-  [
-    "new label"
-  ],
-  [
     "new note"
   ],
   [
-    "new place"
-  ],
-  [
     "new plotline"
-  ],
-  [
-    "new relation"
   ],
   [
     "no longer in the book"
@@ -4854,16 +4986,7 @@
     "not seen in the last {n} scenes"
   ],
   [
-    "note"
-  ],
-  [
     "note##undo"
-  ],
-  [
-    "notes"
-  ],
-  [
-    "of"
   ],
   [
     "of the goal##below a large “45 %”"
@@ -4876,40 +4999,31 @@
     "of {n} words##below a large number: words written today, of the goal"
   ],
   [
-    "on"
+    "on the chart with {n} relation##in: It is used in 5 scenes and on 1 map",
+    "on the chart with {n} relations##in: It is used in 5 scenes and on 1 map"
   ],
   [
-    "on the chart"
+    "on the chart##in: It is used in 5 scenes and on 1 map"
   ],
   [
-    "on the chart with"
+    "on {n} map##in: It is used in 5 scenes and on 1 map",
+    "on {n} maps##in: It is used in 5 scenes and on 1 map"
   ],
   [
-    "out of"
-  ],
-  [
-    "page"
-  ],
-  [
-    "pages"
+    "on {n} page##in: It is used in 5 scenes and on 1 map",
+    "on {n} pages##in: It is used in 5 scenes and on 1 map"
   ],
   [
     "paste"
   ],
   [
-    "picture"
-  ],
-  [
-    "place"
+    "picture##undo"
   ],
   [
     "place of a scene"
   ],
   [
     "place##undo"
-  ],
-  [
-    "places"
   ],
   [
     "places##more words to find it by: Map"
@@ -4927,10 +5041,7 @@
     "point of view"
   ],
   [
-    "relation"
-  ],
-  [
-    "relations"
+    "point of view##undo"
   ],
   [
     "remove beat"
@@ -4943,6 +5054,9 @@
   ],
   [
     "remove from dictionary"
+  ],
+  [
+    "remove from lane"
   ],
   [
     "remove from the chart"
@@ -4997,22 +5111,11 @@
     "save filter"
   ],
   [
-    "scene"
-  ],
-  [
-    "scene belongs"
-  ],
-  [
     "scene break"
   ],
   [
-    "scene on this map"
-  ],
-  [
-    "scenes"
-  ],
-  [
-    "scenes belong"
+    "scene##below a large number",
+    "scenes##below a large number"
   ],
   [
     "scenes of relation"
@@ -5021,7 +5124,7 @@
     "scenes on the chart"
   ],
   [
-    "scenes on this map"
+    "screenplay"
   ],
   [
     "search##more words to find it by: Find and replace"
@@ -5037,6 +5140,9 @@
   ],
   [
     "short description"
+  ],
+  [
+    "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms"
   ],
   [
     "snapshots compare restore##more words to find it by: Kept versions"
@@ -5060,7 +5166,7 @@
     "stretch of the note"
   ],
   [
-    "structure"
+    "structure##undo"
   ],
   [
     "swap direction"
@@ -5069,7 +5175,13 @@
     "synopsis##undo"
   ],
   [
+    "table"
+  ],
+  [
     "tagline##undo"
+  ],
+  [
+    "take back change"
   ],
   [
     "take out character"
@@ -5120,9 +5232,6 @@
     "title##undo"
   ],
   [
-    "to"
-  ],
-  [
     "turn link"
   ],
   [
@@ -5132,19 +5241,10 @@
     "until {date}##the deadline"
   ],
   [
-    "was deleted. Undo brings it back."
-  ],
-  [
-    "was removed. Undo brings it back."
-  ],
-  [
     "with this book##above it stands how long"
   ],
   [
     "with this series##above it stands how long"
-  ],
-  [
-    "word"
   ],
   [
     "word excel open##more words to find it by: Import"
@@ -5160,9 +5260,6 @@
     "words##below a large number"
   ],
   [
-    "words"
-  ],
-  [
     "your goal for the day is done"
   ],
   [
@@ -5173,6 +5270,9 @@
   ],
   [
     "{book} (version {when})##name of a file, without / and :"
+  ],
+  [
+    "{columns} × {rows}##size of a table, columns and rows"
   ],
   [
     "{date}, {time}"
@@ -5302,10 +5402,38 @@
     "{hours} h {minutes} min##short"
   ],
   [
+    "{label}: {value}"
+  ],
+  [
     "{list}, {item}##joins the parts of a list"
   ],
   [
+    "{name} (copy)##name of a copied page"
+  ],
+  [
+    "{name} comes into the story"
+  ],
+  [
+    "{name} has left the story"
+  ],
+  [
+    "{name} is not in this scene."
+  ],
+  [
+    "{name} is off the chart, but stays in the book with all relations."
+  ],
+  [
+    "{name}: {n} scene on this map",
+    "{name}: {n} scenes on this map"
+  ],
+  [
+    "{name}: {scenes}, {words}##such as: Whole book: 8 scenes, 900 words"
+  ],
+  [
     "{n} %"
+  ],
+  [
+    "{n} % into the book##where a beat stands"
   ],
   [
     "{n} % of the goal"
@@ -5325,12 +5453,32 @@
     "{n} books hidden"
   ],
   [
+    "{n} change by an editor",
+    "{n} changes by an editor"
+  ],
+  [
     "{n} chapter",
     "{n} chapters"
   ],
   [
+    "{n} character",
+    "{n} characters"
+  ],
+  [
+    "{n} character is off the chart, but stays in the book with all relations.",
+    "{n} characters are off the chart, but stay in the book with all relations."
+  ],
+  [
     "{n} character##person in the story",
     "{n} characters##people in the story"
+  ],
+  [
+    "{n} comment",
+    "{n} comments"
+  ],
+  [
+    "{n} comment by an editor",
+    "{n} comments by an editor"
   ],
   [
     "{n} day",
@@ -5341,8 +5489,24 @@
     "{n} days of writing"
   ],
   [
+    "{n} document inside the file could not be read.",
+    "{n} documents inside the file could not be read."
+  ],
+  [
+    "{n} empty line was left out. If it separated two scenes, split the scene there.",
+    "{n} single empty lines were left out. If they separated scenes, split the scenes there."
+  ],
+  [
     "{n} entry was completed",
     "{n} entries were completed"
+  ],
+  [
+    "{n} footnote",
+    "{n} footnotes"
+  ],
+  [
+    "{n} footnote stands in brackets behind its word, because cells and captions have no footnotes.",
+    "{n} footnotes stand in brackets behind their words, because cells and captions have no footnotes."
   ],
   [
     "{n} h##hours, short"
@@ -5360,6 +5524,10 @@
     "{n} layers hidden"
   ],
   [
+    "{n} link to check",
+    "{n} links to check"
+  ],
+  [
     "{n} link##from cause to effect",
     "{n} links##from cause to effect"
   ],
@@ -5375,12 +5543,19 @@
     "{n} more notes here"
   ],
   [
+    "{n} more scene here",
+    "{n} more scenes here"
+  ],
+  [
     "{n} more##note",
     "{n} more##notes"
   ],
   [
     "{n} note",
     "{n} notes"
+  ],
+  [
+    "{n} of {all}##scene 3 of 12"
   ],
   [
     "{n} open comment",
@@ -5399,12 +5574,24 @@
     "{n} pages"
   ],
   [
+    "{n} page break inside a chapter starts a new scene.",
+    "{n} page breaks inside chapters start new scenes."
+  ],
+  [
     "{n} paragraph without a change",
     "{n} paragraphs without a change"
   ],
   [
     "{n} part##of a book",
     "{n} parts##of a book"
+  ],
+  [
+    "{n} picture is not in this file. Its description is in the text instead.",
+    "{n} pictures are not in this file. Their descriptions are in the text instead."
+  ],
+  [
+    "{n} picture was left out. Only PNG and JPEG pictures can be taken over.",
+    "{n} pictures were left out. Only PNG and JPEG pictures can be taken over."
   ],
   [
     "{n} place",
@@ -5421,6 +5608,10 @@
   [
     "{n} scene",
     "{n} scenes"
+  ],
+  [
+    "{n} scene belongs to “{name}”.",
+    "{n} scenes belong to “{name}”."
   ],
   [
     "{n} scene belongs to “{name}”. The scene stays, only the plotline goes. You can undo this.",
@@ -5467,6 +5658,26 @@
     "{n} signs print as empty boxes, the first after “{word}”"
   ],
   [
+    "{n} symbol from a special font may look different.",
+    "{n} symbols from a special font may look different."
+  ],
+  [
+    "{n} table",
+    "{n} tables"
+  ],
+  [
+    "{n} table only drew a frame around text, so its words are ordinary text now.",
+    "{n} tables only drew a frame around text, so their words are ordinary text now."
+  ],
+  [
+    "{n} tracked change",
+    "{n} tracked changes"
+  ],
+  [
+    "{n} tracked change of the formatting was accepted and has no comment.",
+    "{n} tracked changes of the formatting were accepted and have no comments."
+  ],
+  [
     "{n} word",
     "{n} words"
   ],
@@ -5498,6 +5709,12 @@
     "{n} {status}##scenes: 5 Draft"
   ],
   [
+    "{one} and {other}##two people"
+  ],
+  [
+    "{one} leads {other}##gives the orders"
+  ],
+  [
     "{on} of {n} book",
     "{on} of {n} books"
   ],
@@ -5512,6 +5729,10 @@
     "{series}, book {n}##on the cover of a book"
   ],
   [
+    "{shown} of {n} scene",
+    "{shown} of {n} scenes"
+  ],
+  [
     "{size} pixels. E-book covers stand upright, best with {best} pixels."
   ],
   [
@@ -5519,6 +5740,9 @@
   ],
   [
     "{size} pixels. Shops will show it blurred; {best} pixels are better."
+  ],
+  [
+    "{some} and {last}##such as: in 5 scenes, on 1 page and on 1 map"
   ],
   [
     "{time} of it today"
@@ -5544,6 +5768,15 @@
   ],
   [
     "“{file}” is left out. {reason}"
+  ],
+  [
+    "“{file}”: {notice}"
+  ],
+  [
+    "“{name}” was deleted. Undo brings it back."
+  ],
+  [
+    "“{name}” was removed. Undo brings it back."
   ],
   [
     "“{word}” becomes “{new}” in {n} scene.",

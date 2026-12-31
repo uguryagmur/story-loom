@@ -16,12 +16,12 @@ pub const ALL: [RelationKind; 6] = [
 
 pub fn name(kind: RelationKind) -> &'static str {
     match kind {
-        RelationKind::Family => tr("Family"),
-        RelationKind::Love => tr("Love"),
-        RelationKind::Friend => tr("Friend"),
-        RelationKind::Rival => tr("Rival"),
-        RelationKind::Command => tr("Command"),
-        RelationKind::Other => tr("Other"),
+        RelationKind::Family => tr("Family##kind of relation"),
+        RelationKind::Love => tr("Love##kind of relation"),
+        RelationKind::Friend => tr("Friend##kind of relation"),
+        RelationKind::Rival => tr("Rival##kind of relation"),
+        RelationKind::Command => tr("Command##kind of relation: one gives the orders"),
+        RelationKind::Other => tr("Other##kind of relation"),
     }
 }
 pub fn icon(kind: RelationKind) -> &'static str {
@@ -110,19 +110,50 @@ fn evenly(line: &[Pos2], length: f32, parts: usize) -> Vec<Pos2> {
 }
 
 /// A short piece of the line of a kind.
-fn example(ui: &Ui, kind: RelationKind, from: Pos2, color: Color32) {
-    let line: Vec<Pos2> = (0..=12).map(|i| from + vec2(i as f32 * 26.0 / 12.0, 0.0)).collect();
+fn example(ui: &Ui, kind: RelationKind, from: Pos2, length: f32, color: Color32) {
+    let line: Vec<Pos2> = (0..=12).map(|i| from + vec2(i as f32 * length / 12.0, 0.0)).collect();
     paint(ui.painter(), &line, kind, color, 1.0);
+}
+
+/// The name of a kind in the legend.
+fn legend_label(ui: &Ui, kind: RelationKind, ink: Color32, room: f32) -> std::sync::Arc<Galley> {
+    widgets::line(ui, widgets::text(name(kind), 12.5, 500.0, ink), room)
+}
+/// What a kind takes in the legend beside its name and the piece of its line.
+const GAPS: f32 = 27.0;
+/// The usual length of that piece, and the one where names need the room.
+const LINE: f32 = 26.0;
+const SHORT_LINE: f32 = 15.0;
+
+/// The room the [`legend`] needs to show every name in full.
+pub fn legend_width(ui: &Ui) -> f32 {
+    ALL.iter().map(|k| legend_label(ui, *k, Color32::PLACEHOLDER, 120.0).size().x + GAPS + LINE).sum()
+}
+
+/// How long a name may be so that all fit into `room`: only the longest are shortened.
+fn longest(mut widths: [f32; ALL.len()], mut room: f32) -> f32 {
+    widths.sort_by(f32::total_cmp);
+    for (i, width) in widths.into_iter().enumerate() {
+        let share = room / (widths.len() - i) as f32;
+        if width > share {
+            return share.max(20.0);
+        }
+        room -= width;
+    }
+    120.0
 }
 
 /// The kinds as buttons that show and hide their lines.
 pub fn legend(ui: &mut Ui, t: &Theme, hidden: &mut HashSet<RelationKind>) {
     ui.spacing_mut().item_spacing.x = 2.0;
+    let sample = if legend_width(ui) > ui.available_width() { SHORT_LINE } else { LINE };
+    let widths = ALL.map(|k| legend_label(ui, k, t.text, 120.0).size().x);
+    let most = longest(widths, ui.available_width() - (GAPS + sample) * ALL.len() as f32);
     for kind in ALL {
         let on = !hidden.contains(&kind);
         let ink = if on { t.text } else { t.faint };
-        let label = widgets::line(ui, widgets::text(name(kind), 12.5, 500.0, ink), 120.0);
-        let width = 8.0 + 26.0 + 7.0 + label.size().x + 10.0;
+        let label = legend_label(ui, kind, ink, most);
+        let (width, label_cut) = (8.0 + sample + 7.0 + label.size().x + 10.0, label.elided);
         let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
         if r.hovered() {
             ui.painter().rect_filled(rect, 8.0, t.hover);
@@ -131,14 +162,15 @@ pub fn legend(ui: &mut Ui, t: &Theme, hidden: &mut HashSet<RelationKind>) {
             ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
         }
         let color = if on { color(t, kind) } else { t.line };
-        example(ui, kind, pos2(rect.left() + 8.0, rect.center().y), color);
+        example(ui, kind, pos2(rect.left() + 8.0, rect.center().y), sample, color);
         let y = rect.center().y;
-        let end = widgets::paint_line(ui, rect.left() + 41.0, y, label);
+        let end = widgets::paint_line(ui, rect.left() + 15.0 + sample, y, label);
         if !on {
-            ui.painter().hline(rect.left() + 41.0..=end, y, Stroke::new(1.0, t.faint));
+            ui.painter().hline(rect.left() + 15.0 + sample..=end, y, Stroke::new(1.0, t.faint));
         }
         r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name(kind)));
         let hint = if on { tr("Click to hide these lines") } else { tr("Click to show these lines") };
+        let hint = if label_cut { format!("{}\n{hint}", name(kind)) } else { hint.into() };
         if r.on_hover_text(hint).clicked() && !hidden.remove(&kind) {
             hidden.insert(kind);
         }
@@ -165,10 +197,13 @@ pub fn picker(ui: &mut Ui, t: &Theme, value: &mut RelationKind) -> bool {
                 let edge = if on || r.has_focus() { t.accent } else { t.line };
                 ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
                 let y = rect.center().y;
-                example(ui, kind, pos2(rect.left() + 10.0, y), color(t, kind));
+                example(ui, kind, pos2(rect.left() + 10.0, y), LINE, color(t, kind));
                 let label = widgets::text(name(kind), 12.5, if on { 600.0 } else { 500.0 }, t.text);
-                widgets::paint_line(ui, rect.left() + 44.0, y, widgets::line(ui, label, width - 50.0));
+                let label = widgets::line(ui, label, width - 50.0);
+                let cut = label.elided;
+                widgets::paint_line(ui, rect.left() + 44.0, y, label);
                 r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name(kind)));
+                let r = if cut { r.on_hover_text(name(kind)) } else { r };
                 if r.clicked() && !on {
                     (*value, changed) = (kind, true);
                 }
@@ -176,4 +211,16 @@ pub fn picker(ui: &mut Ui, t: &Theme, value: &mut RelationKind) -> bool {
         });
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_longest_names_are_shortened() {
+        assert_eq!(longest([10.0, 30.0, 20.0, 90.0, 80.0, 40.0], 300.0), 120.0);
+        assert_eq!(longest([10.0, 30.0, 20.0, 90.0, 80.0, 40.0], 200.0), 50.0);
+        assert_eq!(longest([10.0; 6], -5.0), 20.0);
+    }
 }

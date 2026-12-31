@@ -1,6 +1,7 @@
 //! A paragraph set in lines: where the cursor stands in it, what a click hits, and which parts of
 //! the lines belong to a range of the text.
 
+use super::grid::Grid;
 use eframe::egui::{Galley, Rect};
 use loom_core::Para;
 use std::{ops::Range, sync::Arc};
@@ -84,7 +85,9 @@ pub struct Laid {
     pub para: Arc<Para>,
     pub galley: Option<Arc<Galley>>,
     pub lines: Vec<Line>,
+    /// Where the picture or the table is.
     pub image: Option<Rect>,
+    pub grid: Option<Arc<Grid>>,
     /// The paragraph begins at the right side.
     pub rtl: bool,
     pub width: f32,

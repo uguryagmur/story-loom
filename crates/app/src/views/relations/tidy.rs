@@ -4,6 +4,7 @@
 //! seed then swaps and shifts people until few lines cross or run through somebody. Where
 //! people stood before does not matter, so the same chart always gives the same picture.
 
+use crate::i18n::{msg, tr_in};
 use eframe::egui::{Pos2, Vec2, pos2, vec2};
 use loom_core::{Book, Language, Relation, RelationKind, SheetId, lang};
 use std::collections::BTreeMap;
@@ -43,45 +44,38 @@ pub fn places(book: &Book) -> BTreeMap<SheetId, [f32; 2]> {
 
 /// Parents and leaders stand above. Sisters, brothers and couples stand side by side.
 fn bond(language: Language, r: &Relation) -> Bond {
-    const SAME_LEVEL: [&str; 28] = [
-        "sister",
-        "sisters",
-        "brother",
-        "brothers",
-        "sibling",
-        "siblings",
-        "twin",
-        "twins",
-        "cousin",
-        "cousins",
-        "wife",
-        "husband",
-        "spouse",
-        "spouses",
-        "married",
-        "couple",
-        "kardeş",
-        "kardeşi",
-        "kardeşler",
-        "ablası",
-        "abisi",
-        "ikizi",
-        "ikizler",
-        "kuzen",
-        "kuzenler",
-        "eşi",
-        "karısı",
-        "evli",
-    ];
     match r.kind {
         RelationKind::Command => Bond::Above,
         RelationKind::Family => {
-            let label = lang::lower(language, &r.label);
-            let beside = label.split(|c: char| !c.is_alphabetic()).any(|w| SAME_LEVEL.contains(&w));
-            if beside { Bond::Beside } else { Bond::Above }
+            if same_level(language, &r.label) {
+                Bond::Beside
+            } else {
+                Bond::Above
+            }
         }
         _ => Bond::Free,
     }
+}
+
+/// Whether a label calls two relatives sisters, twins, a couple …, in English, Turkish or the
+/// language of the book.
+fn same_level(language: Language, label: &str) -> bool {
+    const ENGLISH: &str = msg!(
+        "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse \
+         spouses married couple##labels of relatives who stand side by side in a family tree, with \
+         spaces between them, all common forms"
+    );
+    const TURKISH: &str =
+        "kardeş kardeşi kardeşler ablası abisi ikizi ikizler kuzen kuzenler eşi karısı evli";
+    let label = lang::lower(language, label);
+    let own = lang::lower(language, tr_in(language, ENGLISH));
+    let english = ENGLISH.split("##").next().unwrap_or_default();
+    // The sign that joins consonants in Hindi is no letter, but part of the word.
+    let words: Vec<&str> = label.split(|c: char| !c.is_alphabetic() && c != '\u{94d}').collect();
+    [english, TURKISH, &own].iter().flat_map(|all| all.split_whitespace()).any(|w| {
+        // Japanese and Chinese have no spaces.
+        words.contains(&w) || !language.spaced() && label.contains(w)
+    })
 }
 
 /// Whether tidying puts the first of the two above the second.

@@ -4,23 +4,21 @@ mod book;
 mod group;
 mod summary;
 
-use super::volume::words_of;
+use super::{comments::Comments, volume::words_of};
 use crate::tree;
 use crate::{
-    app::date_and_time,
     cx::Cx,
     editor::{Editor, Layout},
     i18n::tr,
     icons,
-    theme::{Theme, serif_italic},
+    theme::Theme,
     widgets::{self, Choice, Pick},
 };
 use eframe::egui::{Layout as Flow, *};
 use loom_core::{
-    Book, CommentId, LabelId, Named, NodeId, NodeKind, PlotlineId, Pos, Rgb, SheetId, SheetKind, Status,
-    TextRef,
+    Book, LabelId, Named, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind, Status, TextRef,
 };
-use std::{collections::BTreeSet, ops::Range};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Tab {
@@ -36,8 +34,7 @@ pub struct Inspector {
     pub notes: Editor,
     /// The keywords of all scenes, and the revision they were collected at.
     keywords: (Option<u64>, BTreeSet<String>),
-    /// The comment to bring into view, and whether to write in it.
-    pub show_comment: Option<(CommentId, bool)>,
+    pub comments: Comments,
 }
 
 impl Inspector {
@@ -69,124 +66,11 @@ impl Inspector {
                     ui.add_space(6.0);
                     self.notes.show(ui, cx, &[TextRef::Notes(id)], Layout::Notes);
                 }
-                Tab::Comments => self.comments(ui, cx, editor, texts),
+                Tab::Comments => self.comments.ui(ui, cx, editor, texts),
             });
             ui.add_space(16.0);
         });
     }
-
-    fn comments(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, texts: &[TextRef]) {
-        let t = cx.theme;
-        let found = comments(cx.book, texts);
-        if found.is_empty() {
-            ui.add_space(6.0);
-            let body = tr("Select words in the text and choose Comment to leave yourself a note there.");
-            widgets::empty(ui, &t, icons::MESSAGE_SQUARE, tr("No comments here"), body, None);
-            return;
-        }
-        ui.add_space(6.0);
-        for c in found {
-            let open = editor.open_comment == Some(c.id);
-            let card = widgets::card(&t).inner_margin(10);
-            let card = if open { card.stroke(Stroke::new(1.0, t.accent)) } else { card };
-            let r = card.show(ui, |ui| ui.push_id(c.id, |ui| self.comment(ui, cx, editor, &c)));
-            if self.show_comment.is_some_and(|s| s.0 == c.id) {
-                self.show_comment = None;
-                r.response.scroll_to_me(None);
-            }
-        }
-    }
-
-    fn comment(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, c: &Found) {
-        let t = cx.theme;
-        ui.spacing_mut().item_spacing.y = 6.0;
-        let Some(comment) = cx.book.comments.get(&c.id).cloned() else { return };
-        let color = if comment.resolved { t.faint } else { t.muted };
-        let quote = RichText::new(format!("“{}”", c.quote)).font(FontId::new(13.5, serif_italic()));
-        let quote = Label::new(quote.color(color)).truncate().sense(Sense::click());
-        let r = ui.add(quote).on_hover_cursor(CursorIcon::PointingHand);
-        r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &c.quote));
-        if r.on_hover_text(tr("Go to these words")).clicked() {
-            editor.select(c.at, c.range.clone());
-        }
-        let mut value = comment.text.clone();
-        let r = widgets::area(ui, tr("Comment##the note itself"), tr("Write a comment"), &mut value, 1);
-        if r.changed() {
-            cx.edit_run("comment", None, |b| {
-                if let Some(c) = b.comments.get_mut(&c.id) {
-                    c.text = value;
-                }
-            });
-        }
-        if r.lost_focus() {
-            cx.history.end_run();
-        }
-        if self.show_comment == Some((c.id, true)) {
-            r.request_focus();
-        }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let when = date_and_time(&comment.created);
-            let when =
-                widgets::line(ui, widgets::text(when, 11.5, 400.0, t.muted), ui.available_width() - 68.0);
-            ui.label(when);
-            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button(ui, &t, icons::TRASH_2, tr("Delete comment"), false).clicked() {
-                    cx.edit("delete comment", |b| remove_comment(b, c.at, c.id));
-                }
-                let (icon, name) = if comment.resolved {
-                    (icons::ROTATE_CCW, tr("Open again##a comment that was dealt with"))
-                } else {
-                    (icons::CHECK, tr("Resolve##a comment that is dealt with"))
-                };
-                if widgets::icon_button(ui, &t, icon, name, false).clicked() {
-                    cx.edit("resolve comment", |b| {
-                        if let Some(c) = b.comments.get_mut(&c.id) {
-                            c.resolved = !c.resolved;
-                        }
-                    });
-                }
-            });
-        });
-    }
-}
-
-struct Found {
-    id: CommentId,
-    at: TextRef,
-    range: Range<Pos>,
-    quote: String,
-}
-
-/// The comments of these texts in reading order, each with the words it belongs to.
-fn comments(book: &Book, texts: &[TextRef]) -> Vec<Found> {
-    let mut out: Vec<Found> = vec![];
-    for at in texts {
-        let Some(text) = book.text(*at) else { continue };
-        for (i, p) in text.paras().iter().enumerate() {
-            for m in &p.marks {
-                let Some(id) = m.format.comment.filter(|c| book.comments.contains_key(c)) else { continue };
-                let (start, end) = (Pos::new(i, m.start), Pos::new(i, m.end));
-                match out.iter_mut().find(|f| f.id == id && f.at == *at) {
-                    Some(f) => f.range.end = end,
-                    None => out.push(Found { id, at: *at, range: start..end, quote: String::new() }),
-                }
-            }
-        }
-    }
-    for f in &mut out {
-        if let Some(text) = book.text(f.at) {
-            f.quote = text.slice(f.range.clone()).plain().replace('\n', " ").trim().into();
-        }
-    }
-    out
-}
-
-fn remove_comment(book: &mut Book, at: TextRef, id: CommentId) {
-    if let Some(text) = book.text_mut(at) {
-        text.format(text.start()..text.end(), |f| f.comment = f.comment.filter(|c| *c != id));
-    }
-    book.comments.remove(&id);
 }
 
 // --- the plan of a scene -------------------------------------------------------------------
@@ -437,32 +321,5 @@ fn goal(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         widgets::progress(ui, &t, words as f32 / goal as f32, width);
         let of = words_of(&widgets::number(words), goal as usize);
         ui.label(widgets::text(of, 11.5, 400.0, t.muted));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use loom_core::{Comment, Language};
-
-    #[test]
-    fn comments_come_in_reading_order_with_their_words() {
-        let mut b = Book::new("", "", Language::Turkish);
-        let at = TextRef::Scene(b.scenes()[0]);
-        let (one, two, stale) = (b.new_id::<CommentId>(), b.new_id::<CommentId>(), CommentId(99));
-        b.comments.insert(one, Comment::default());
-        b.comments.insert(two, Comment::default());
-        let t = b.text_mut(at).unwrap();
-        *t = "Işık söndü.\nGece çöktü.".into();
-        let end = "Gece".len();
-        t.format(Pos::new(0, "Işık ".len())..Pos::new(1, end), |f| f.comment = Some(two));
-        t.format(Pos::new(0, 0)..Pos::new(0, "Işık".len()), |f| f.comment = Some(one));
-        t.format(Pos::new(1, end)..Pos::new(1, end + 1), |f| f.comment = Some(stale));
-        let found = comments(&b, &[at]);
-        let words: Vec<_> = found.iter().map(|f| (f.id, f.quote.as_str())).collect();
-        assert_eq!(words, [(one, "Işık"), (two, "söndü. Gece")]);
-        remove_comment(&mut b, at, one);
-        assert_eq!(comments(&b, &[at]).len(), 1);
-        b.check();
     }
 }

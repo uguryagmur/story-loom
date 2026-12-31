@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     views::publish::books::shelf,
     widgets::{self, Choice, Pick},
@@ -45,36 +45,50 @@ impl TimelineView {
         ui.spacing_mut().item_spacing.y = 5.0;
         ui.add_space(4.0);
         let mut title = cx.book.node(id).title.clone();
-        let r = widgets::title_input(ui, &t, tr("Title"), tr("Untitled scene"), &mut title, 21.0);
+        let r = widgets::title_input(
+            ui,
+            &t,
+            tr("Title##of a book, chapter or scene"),
+            tr("Untitled scene"),
+            &mut title,
+            21.0,
+        );
         if std::mem::take(&mut self.write_title) {
             r.request_focus();
         }
         if r.changed() {
-            cx.edit_run("title", None, |b| b.node_mut(id).title = title);
+            cx.edit_run("title##undo", None, |b| b.node_mut(id).title = title);
         }
         if r.lost_focus() {
             cx.history.end_run();
         }
-        long(ui, cx, "synopsis", tr("Synopsis"), tr("What happens, in a sentence or two"), 3, |b| {
-            &mut b.node_mut(id).synopsis
-        });
+        long(
+            ui,
+            cx,
+            msg!("synopsis##undo"),
+            tr("Synopsis"),
+            tr("What happens, in a sentence or two"),
+            3,
+            |b| &mut b.node_mut(id).synopsis,
+        );
         ui.columns(2, |ui| {
-            widgets::section(&mut ui[0], &t, tr("Status"));
+            ui.iter_mut().for_each(|ui| ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate));
+            widgets::section(&mut ui[0], &t, tr("Status##of a scene"));
             status(&mut ui[0], cx, id);
             widgets::section(&mut ui[1], &t, tr("Date in the story"));
-            cx.field(&mut ui[1], "date", tr("Day 2, winter…"), |b| Some(&mut b.node_mut(id).when));
+            date(&mut ui[1], cx, id);
         });
         teller(ui, cx, id);
         for (by, name, undo) in [
-            (By::Characters, tr("Characters"), "characters"),
-            (By::Plotlines, tr("Plotlines"), "plotlines"),
-            (By::Places, tr("Place"), "place"),
+            (By::Characters, tr("Characters##people in the story"), msg!("characters##undo")),
+            (By::Plotlines, tr("Plotlines"), msg!("plotlines##undo")),
+            (By::Places, tr("Place##in the story"), msg!("place##undo")),
         ] {
             lanes(ui, cx, id, by, name, undo);
         }
         for (name, hint, undo, before) in [
-            (tr("Before the scene"), tr("How things stand when it starts"), "before", true),
-            (tr("After the scene"), tr("What has changed"), "after", false),
+            (tr("Before the scene"), tr("How things stand when it starts"), msg!("before the scene"), true),
+            (tr("After the scene"), tr("What has changed"), msg!("after the scene"), false),
         ] {
             widgets::section(ui, &t, name);
             long(ui, cx, undo, name, hint, 1, |b| {
@@ -89,7 +103,9 @@ impl TimelineView {
         let t = cx.theme;
         let story: HashMap<_, _> = cx.book.story_order().iter().enumerate().map(|(i, s)| (*s, i)).collect();
         let home = cx.book.is_series().then(|| cx.book.volume_of(id));
-        for (heading, out) in [(tr("Caused by"), false), (tr("Leads to"), true)] {
+        for (heading, out) in
+            [(tr("Caused by##heading above scenes"), false), (tr("Leads to##heading above scenes"), true)]
+        {
             // Also those to scenes of books that are not shown.
             let ends = |l: &Link| if out { (l.from, l.to) } else { (l.to, l.from) };
             let links: Vec<_> = cx
@@ -155,15 +171,27 @@ fn long(
     }
 }
 
+fn date(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
+    let mut when = cx.book.node(id).when.clone();
+    let hint = tr("Day 2, winter…##example of a date in the story");
+    let r = widgets::field(ui, tr("Date in the story"), hint, &mut when);
+    if r.changed() {
+        cx.edit_run("date##undo", None, |b| b.node_mut(id).when = when);
+    }
+    if r.lost_focus() {
+        cx.history.end_run();
+    }
+}
+
 fn status(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let (t, now, width) = (cx.theme, cx.book.node(id).status, ui.available_width());
-    let r = widgets::dropdown(ui, &t, "", tr("Status"), widgets::status_name(now), width);
+    let r = widgets::dropdown(ui, &t, "", tr("Status##of a scene"), widgets::status_name(now), width);
     ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     widgets::menu(&r, width.max(150.0), |ui| {
         for s in Status::ALL {
             let color = widgets::status_color(&t, s);
             if widgets::menu_color(ui, &t, color, widgets::status_name(s), s == now).clicked() {
-                cx.edit("status", |b| b.node_mut(id).status = s);
+                cx.edit("status##undo", |b| b.node_mut(id).status = s);
             }
         }
     });
@@ -182,7 +210,7 @@ fn teller(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let chosen: Vec<_> = cx.book.node(id).pov.into_iter().collect();
     let language = cx.book.language;
     let Some(pick) = widgets::chips(ui, &t, name, language, false, &chosen, &options) else { return };
-    cx.edit("point of view", |b| {
+    cx.edit("point of view##undo", |b| {
         let who = match pick {
             Pick::Add(s) => Some(s),
             Pick::Remove(_) => None,

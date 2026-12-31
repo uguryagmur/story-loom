@@ -16,7 +16,7 @@ mod touch;
 
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{count, number, tr},
     icons,
     playback::{self, Moment},
     widgets,
@@ -279,7 +279,7 @@ impl RelationsView {
                 if widgets::icon_button(ui, &t, icons::ZOOM_IN, tr("Zoom in"), false).clicked() {
                     self.canvas.zoom(1.25);
                 }
-                let zoom = format!("{:.0} %", self.canvas.camera().zoom * 100.0);
+                let zoom = tr!("{n} %", n = number((self.canvas.camera().zoom * 100.0).round() as usize));
                 let text = Label::new(widgets::text(zoom, 12.0, 500.0, t.muted)).halign(Align::Center);
                 ui.add_sized([44.0, 20.0], text);
                 if widgets::icon_button(ui, &t, icons::ZOOM_OUT, tr("Zoom out"), false).clicked() {
@@ -293,13 +293,18 @@ impl RelationsView {
     fn story(&mut self, ui: &mut Ui, cx: &mut Cx) -> Moment {
         let t = cx.theme;
         ui.horizontal(|ui| {
-            ui.scope(|ui| kinds::legend(ui, &t, &mut self.hidden));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let options = [(false, "", tr("Hide")), (true, "", tr("Fade"))];
+                let options = [(false, "", tr("Hide##verb")), (true, "", tr("Fade##verb"))];
                 widgets::segmented(ui, &t, &mut self.fade, &options);
-                if ui.available_width() > 170.0 {
-                    ui.label(widgets::text(tr("Who and what is not there"), 12.0, 450.0, t.muted));
+                let label = tr("Who and what is not there##before the switch Hide or Fade");
+                let label = widgets::text(label, 12.0, 450.0, t.muted);
+                let wide = widgets::line(ui, label.clone(), f32::INFINITY).size().x + 24.0;
+                if ui.available_width() > kinds::legend_width(ui) + wide {
+                    ui.label(label);
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    kinds::legend(ui, &t, &mut self.hidden)
+                });
             });
         });
         playback::bar(ui, cx)
@@ -342,7 +347,7 @@ impl RelationsView {
                 Answer::Done => {
                     self.kind = d.kind;
                     self.hidden.remove(&d.kind);
-                    cx.edit("new relation", |b| edits::connect(b, d.from, d.to, d.kind, &d.label));
+                    cx.edit("add relation", |b| edits::connect(b, d.from, d.to, d.kind, &d.label));
                     ui.ctx().request_repaint();
                 }
             }
@@ -354,7 +359,7 @@ impl RelationsView {
                 Answer::Cancel => {}
                 Answer::Done => {
                     let pos = self.spot(cx, n.at);
-                    let id = cx.edit("new character", |b| {
+                    let id = cx.edit("add character", |b| {
                         let id = b.add_sheet(SheetKind::Character, n.name.trim());
                         edits::add(b, id, pos);
                         id
@@ -424,14 +429,14 @@ impl RelationsView {
             Act::Follow(who) => cx.nav.playhead.follow = who,
             Act::Remove(who) => {
                 let text = match (who.len(), who.first()) {
-                    (1, Some(id)) => format!(
-                        "{} {}",
-                        paint::name_of(cx.book, *id),
-                        tr("is off the chart, but stays in the book with all relations.")
+                    (1, Some(id)) => tr!(
+                        "{name} is off the chart, but stays in the book with all relations.",
+                        name = paint::name_of(cx.book, *id)
                     ),
-                    (n, _) => format!(
-                        "{n} {}",
-                        tr("characters are off the chart, but stay in the book with all relations.")
+                    (n, _) => count!(
+                        n,
+                        "{n} character is off the chart, but stays in the book with all relations.",
+                        "{n} characters are off the chart, but stay in the book with all relations."
                     ),
                 };
                 cx.edit("remove from the chart", |b| edits::remove(b, &who));

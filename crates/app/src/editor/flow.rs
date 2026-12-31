@@ -5,6 +5,7 @@
 //! the book: so nothing on the screen moves when an estimate turns out wrong.
 
 use super::{
+    grid::Grid,
     layout::{Look, lay},
     line::Laid,
 };
@@ -15,6 +16,9 @@ use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// Set paragraphs kept beyond those on the screen.
 const KEEP: usize = 300;
+
+/// Where words stand in a paragraph.
+type Words = Arc<[Range<usize>]>;
 
 /// A paragraph on the page: index of the text and of the paragraph in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -30,18 +34,32 @@ pub struct Slot {
     /// The number of a numbered paragraph.
     pub number: u32,
     /// The number of its first footnote.
-    note: usize,
+    pub note: usize,
     first: bool,
     height: f32,
     laid: Option<Arc<Laid>>,
+    /// The table as it was set last; most of its cells are the same after a change.
+    grid: Option<Arc<Grid>>,
     pub misspelled: Option<Arc<[Range<usize>]>>,
+    /// The same for the paragraphs of the cells.
+    pub in_cells: HashMap<(usize, usize, usize), Words>,
 }
 
 impl Slot {
     fn new(para: &Arc<Para>, look: &Look) -> Self {
         let height = look.estimate(para);
-        let para = para.clone();
-        Self { para, top: 0.0, number: 0, note: 1, first: false, height, laid: None, misspelled: None }
+        Self {
+            para: para.clone(),
+            top: 0.0,
+            number: 0,
+            note: 1,
+            first: false,
+            height,
+            laid: None,
+            grid: None,
+            misspelled: None,
+            in_cells: HashMap::new(),
+        }
     }
     fn full(&self) -> f32 {
         self.top + self.height
@@ -51,6 +69,8 @@ impl Slot {
 pub struct Piece {
     pub at: TextRef,
     pub slots: Vec<Slot>,
+    /// The number of its first footnote: they are counted through a chapter.
+    pub note: usize,
 }
 
 impl Piece {
@@ -64,7 +84,13 @@ impl Piece {
         }
         let tail = self.slots[kept..].iter().rev().zip(new[kept..].iter().rev()).take_while(same).count();
         let (old, fresh) = (kept..self.slots.len() - tail, &new[kept..new.len() - tail]);
-        self.slots.splice(old.clone(), fresh.iter().map(|p| Slot::new(p, look)));
+        let before: Vec<Slot> =
+            self.slots.splice(old.clone(), fresh.iter().map(|p| Slot::new(p, look))).collect();
+        if old.len() == fresh.len() {
+            for (slot, was) in self.slots[old.clone()].iter_mut().zip(before) {
+                slot.grid = was.grid;
+            }
+        }
         self.arrange(look, head);
         Some((old, fresh.len()))
     }
@@ -72,44 +98,66 @@ impl Piece {
     /// Space between paragraphs, numbers of lists and which paragraphs have no indent.
     /// `head` is the space above the first one in lines.
     fn arrange(&mut self, look: &Look, head: f32) {
-        use ParaKind::*;
-        let line = look.line(Body);
-        let mut before = None;
-        let mut number = 0;
-        let mut note = 1;
-        for s in &mut self.slots {
-            let kind = s.para.kind;
-            let space = match (before, kind) {
-                (None, _) => head,
-                (Some(Heading(_)), Heading(_)) => 0.3,
-                (_, Heading(1)) => 1.3,
-                (_, Heading(_)) => 1.0,
-                (Some(Heading(_)), _) => 0.4,
-                (Some(Image(_) | Table), _) | (_, Image(_) | Table) => 0.8,
-                (Some(SceneBreak), _) | (_, SceneBreak) => 0.6,
-                (Some(Body), Body) | (Some(Quote), Quote) => {
-                    if look.indent {
-                        0.0
-                    } else if look.notes {
-                        0.3
-                    } else {
-                        0.6
-                    }
-                }
-                (Some(Bullet), Bullet) | (Some(Numbered), Numbered) => 0.15,
-                _ => 0.5,
-            };
-            number = if kind == Numbered { number + 1 } else { 0 };
-            let first = before != Some(Body);
-            if first != s.first || (note != s.note && !s.para.notes.is_empty()) {
+        let mut note = self.note;
+        let kinds: Vec<_> = self.slots.iter().map(|s| s.para.kind).collect();
+        for (s, stand) in self.slots.iter_mut().zip(arrange(&kinds, look, head)) {
+            if stand.first != s.first || (note != s.note && !s.para.notes.is_empty()) {
                 s.laid = None;
             }
-            (s.first, s.note) = (first, note);
+            (s.first, s.note) = (stand.first, note);
             note += s.para.notes.len();
-            (s.top, s.number) = (look.px(space * line), number);
-            before = Some(kind);
+            (s.top, s.number) = (stand.top, stand.number);
         }
     }
+}
+
+/// How a paragraph stands below the one before it.
+pub struct Stand {
+    /// Free space above.
+    pub top: f32,
+    /// The number of a numbered paragraph.
+    pub number: u32,
+    /// The first one after a heading or break, which has no indent.
+    pub first: bool,
+}
+
+pub fn arrange(kinds: &[ParaKind], look: &Look, head: f32) -> Vec<Stand> {
+    use ParaKind::*;
+    use loom_core::Screen as Play;
+    let line = look.line(Body);
+    let mut before = None;
+    let mut number = 0;
+    let stand = |kind: &ParaKind| {
+        let kind = *kind;
+        let space = match (before, kind) {
+            (None, _) => head,
+            (Some(Heading(_)), Heading(_)) => 0.3,
+            (_, Heading(1)) => 1.3,
+            (_, Heading(_)) => 1.0,
+            (Some(Heading(_)), _) => 0.4,
+            (Some(Image(_) | Table), _) | (_, Image(_) | Table) => 0.8,
+            (Some(SceneBreak), _) | (_, SceneBreak) => 0.6,
+            (Some(Body), Body) | (Some(Quote), Quote) => {
+                if look.indent {
+                    0.0
+                } else if look.notes {
+                    0.3
+                } else {
+                    0.6
+                }
+            }
+            (Some(Bullet), Bullet) | (Some(Numbered), Numbered) => 0.15,
+            (Some(Screen(_)), Screen(Play::Parenthetical | Play::Dialogue)) => 0.0,
+            (Some(Screen(_)), Screen(Play::Scene)) => 1.3,
+            (Some(Screen(_)), Screen(_)) => 0.8,
+            _ => 0.5,
+        };
+        number = if kind == Numbered { number + 1 } else { 0 };
+        let first = before != Some(Body);
+        before = Some(kind);
+        Stand { top: look.px(space * line), number, first }
+    };
+    kinds.iter().map(stand).collect()
 }
 
 /// A paragraph on the screen. `y` is the top of its lines below the top of the window.
@@ -129,6 +177,8 @@ pub struct Flow {
     /// The paragraph at the top of the window, and how much of it is above the window.
     top: At,
     dy: f32,
+    /// The paragraph with the footnote or cell that is being written.
+    pub within: Option<At>,
     /// A paragraph with text of an input method that is not final yet.
     preedit: Option<(At, Arc<Para>)>,
     laid: usize,
@@ -142,7 +192,7 @@ impl Flow {
         // theme changes. Our lines point into it, so a new marker means they must be set again.
         let marker = ctx.fonts_mut(|f| f.layout_no_wrap("m".into(), FontId::default(), Color32::PLACEHOLDER));
         if self.marker.as_ref().is_some_and(|m| !Arc::ptr_eq(m, &marker)) {
-            self.slots().for_each(|s| s.laid = None);
+            self.slots().for_each(|s| (s.laid, s.grid) = (None, None));
         }
         self.marker = Some(marker);
 
@@ -151,7 +201,8 @@ impl Flow {
         if other {
             let top = self.pieces.get(self.top.text).map(|p| p.at);
             let mut old: HashMap<_, _> = self.pieces.drain(..).map(|p| (p.at, p)).collect();
-            self.pieces = live().map(|at| old.remove(&at).unwrap_or(Piece { at, slots: vec![] })).collect();
+            self.pieces =
+                live().map(|at| old.remove(&at).unwrap_or(Piece { at, slots: vec![], note: 1 })).collect();
             self.shown.clear();
             match self.pieces.iter().position(|p| Some(p.at) == top) {
                 Some(text) => self.top.text = text,
@@ -164,7 +215,7 @@ impl Flow {
                 let head = self.head(i);
                 let p = &mut self.pieces[i];
                 for s in &mut p.slots {
-                    (s.laid, s.height) = (None, look.estimate(&s.para));
+                    (s.laid, s.grid, s.height) = (None, None, look.estimate(&s.para));
                 }
                 p.arrange(&look, head);
             }
@@ -188,6 +239,22 @@ impl Flow {
             }
             self.top.para = self.top.para.min(piece.slots.len() - 1);
         }
+        if let Some(at) = self.within.as_mut().filter(|w| w.text == text && w.para >= old.end) {
+            at.para = at.para - old.len() + count;
+        }
+    }
+
+    /// Tells each text the number of its first footnote.
+    pub fn number_notes(&mut self, first: &[usize]) {
+        for (i, note) in first.iter().enumerate() {
+            let head = self.head(i);
+            if let (Some(look), Some(piece)) = (self.look, self.pieces.get_mut(i))
+                && piece.note != *note
+            {
+                piece.note = *note;
+                piece.arrange(&look, head);
+            }
+        }
     }
 
     pub fn headed(&self) -> bool {
@@ -205,7 +272,10 @@ impl Flow {
         self.pieces.iter_mut().flat_map(|p| &mut p.slots)
     }
     pub fn forget_spelling(&mut self) {
-        self.slots().for_each(|s| s.misspelled = None);
+        self.slots().for_each(|s| {
+            s.misspelled = None;
+            s.in_cells.clear();
+        });
     }
     pub fn find(&self, text: TextRef) -> Option<usize> {
         self.pieces.iter().position(|p| p.at == text)
@@ -255,8 +325,10 @@ impl Flow {
             }
             _ => None,
         };
-        let laid =
-            Arc::new(lay(ctx, &look, preedit.as_ref().unwrap_or(&slot.para), slot.first, slot.note, image));
+        let para = preedit.as_ref().unwrap_or(&slot.para);
+        let grid = para.table.as_ref().map(|t| Arc::new(Grid::new(ctx, &look, t, slot.grid.as_deref())));
+        slot.grid.clone_from(&grid);
+        let laid = Arc::new(lay(ctx, &look, para, slot.first, slot.note, image, grid));
         (slot.height, slot.laid) = (laid.height, Some(laid.clone()));
         self.laid += 1;
         Some(laid)
@@ -329,10 +401,10 @@ impl Flow {
             }
         }
         if self.laid > self.shown.len() + KEEP {
-            self.slots().for_each(|s| s.laid = None);
+            self.slots().for_each(|s| (s.laid, s.grid) = (None, None));
             for s in std::mem::take(&mut self.shown) {
                 if let Some(slot) = self.slot(s.at) {
-                    slot.laid = Some(s.laid.clone());
+                    (slot.laid, slot.grid) = (Some(s.laid.clone()), s.laid.grid.clone());
                 }
                 self.shown.push(s);
             }

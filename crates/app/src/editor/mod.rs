@@ -2,7 +2,7 @@
 //!
 //! `edit` changes texts, `selection` applies that to the book, `layout` sets one paragraph in
 //! lines with the letters from `shape`, `flow` puts the paragraphs of all shown texts below each
-//! other, `input`, `compose`, `carry`, `format` and `menu` react to the author, `paint` draws,
+//! other, `input`, `mouse`, `compose`, `carry`, `format` and `menu` react to the author, `paint` draws,
 //! `place` remembers for undo.
 
 mod breaks;
@@ -12,15 +12,23 @@ mod edit;
 mod field;
 mod flow;
 mod format;
+mod grid;
+mod hover;
+mod inner;
 mod input;
 mod layout;
 mod line;
 mod menu;
+mod mouse;
+mod notes;
 mod paint;
 pub mod place;
+mod play;
+pub mod remarks;
 mod selection;
 mod shape;
 mod smart;
+mod table;
 
 use crate::{
     cx::Cx,
@@ -28,19 +36,23 @@ use crate::{
     prefs::Prefs,
 };
 use eframe::egui::{
-    Context, Pos2, Rect, ScrollArea, Sense, Ui,
+    Context, Id, Pos2, Rect, ScrollArea, Sense, Ui,
     containers::scroll_area::{DragScroll, ScrollSource},
     pos2, vec2,
 };
 pub use field::text_field;
 use flow::{At, Flow};
+pub use hover::{what, who};
 use layout::Look;
 use loom_core::{
-    Align, AssetId, Book, CommentId, Format, Highlight, Inner, ParaKind, Part, Place, Pos, Style, Text,
-    TextRef, lang,
+    Align, AssetId, Book, CommentId, Format, Highlight, Inner, ParaKind, Part, Place, Pos, Style, TextRef,
+    lang,
 };
+pub use notes::{KEY as NOTE_KEY, SIGN};
 use selection::Cursor;
+use std::cell::Cell;
 use std::{collections::HashSet, ops::Range};
+pub use table::{Change, menu as table_menu};
 
 /// How the text is laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,6 +63,8 @@ pub enum Layout {
     Page,
     /// Fills the width in the interface font and grows with its content, for notes.
     Notes,
+    /// A footnote in its card, on the paper of the page and in the author's font.
+    Footnote,
 }
 
 /// A change from a toolbar, menu or shortcut, applied to the selection or at the cursor.
@@ -66,6 +80,12 @@ pub enum Action {
     Comment,
     SceneBreak,
     Image(AssetId),
+    /// Only scenes have footnotes and tables, see [`Editor::can`].
+    Footnote,
+    /// With so many rows and columns.
+    Table(usize, usize),
+    /// Changes the table with the cursor.
+    InTable(Change),
     ClearFormat,
 }
 
@@ -109,15 +129,13 @@ pub struct Editor {
     interrupt_ime: bool,
     /// The last change was typing: the word at the cursor is not finished.
     typing: bool,
-    presses: input::Presses,
-    drag: Option<input::Drag>,
+    presses: mouse::Presses,
+    drag: Option<mouse::Drag>,
     /// Selected words on their way to another place.
     carry: Option<carry::Carry>,
     /// A dialog took the keyboard and gives it back when it closes.
     interrupted: bool,
     had_focus: bool,
-    /// What was copied last, as the plain text on the clipboard and with its formats.
-    copied: Option<(String, Text)>,
     menu: Option<menu::Word>,
     /// Lower-case words the speller accepts, and the revision of the book they are from.
     known: HashSet<String>,
@@ -130,6 +148,28 @@ pub struct Editor {
     /// Start of the current blink of the cursor.
     blink: Option<f64>,
     commented: Option<Cursor>,
+
+    /// The footnote or cell that is being written; the cursor here is beside it.
+    inner: Option<Box<inner::Child>>,
+    /// The footnote the cursor has just left for another place.
+    left: Option<(TextRef, Inner)>,
+    /// For a footnote or cell: the editor around it.
+    owner: Option<Id>,
+    /// How the cursor of a footnote or cell leaves it.
+    leave: Option<inner::Leave>,
+    /// The press of the mouse in this frame was still for the editor around it.
+    pressed: bool,
+    /// Until the button is released: egui takes that for a click beside the cell.
+    handed: bool,
+    /// Names for the line of a screenplay.
+    offer: Option<play::Offer>,
+    border: Option<table::Border>,
+    /// The comment whose words the mouse is on.
+    under_mouse: Cell<Option<CommentId>>,
+    /// What lies on the page and takes the press of the mouse for itself.
+    covered: Vec<Rect>,
+    /// The revision of the book the footnotes were counted in.
+    counted_at: Option<u64>,
 }
 
 /// Around the sheet of paper.
@@ -153,13 +193,16 @@ impl Editor {
             self.finish(cx);
         }
         self.answer_undo(&ctx, id, texts);
-        if layout == Layout::Notes {
+        self.answer(&ctx, cx, id);
+        self.sweep(cx);
+        if layout != Layout::Page {
             let look = look(cx, ui.available_width());
             self.flow.pad = (0.0, 0.0);
             self.sync(&ctx, cx, texts, look);
             self.flow.place(&ctx, cx, f32::INFINITY);
             let height = self.flow.total();
-            let size = vec2(ui.available_width(), height.max(look.line(ParaKind::Body) * 3.0));
+            let least = if layout == Layout::Footnote { 2.0 } else { 3.0 };
+            let size = vec2(ui.available_width(), height.max(look.line(ParaKind::Body) * least));
             let rect = ui.allocate_exact_size(size, Sense::hover()).0;
             let r = ui.interact(rect, id, Sense::click_and_drag());
             let origin = pos2(look.px(rect.left()), look.px(rect.top()));
@@ -209,10 +252,14 @@ impl Editor {
             let left = look.px(screen.center().x - look.width * 0.5);
             let origin = pos2(left, look.px(screen.top() - beyond));
             self.input(ui, cx, &r, origin, height);
+            self.cell_input(ui, cx, id, origin, height);
             self.show_cursor(ui, cx, origin, height);
             self.flow.place(&ctx, cx, height);
             self.sheet(ui, cx, origin, screen, margin);
             self.paint(ui, cx, &r, origin);
+            self.cell_paint(ui, cx, id, origin);
+            self.note_card(ui, cx, id, origin, screen);
+            self.offer_names(ui, cx, id, origin, screen);
             ui.set_min_height(self.flow.total());
             offset
         });
@@ -227,7 +274,10 @@ impl Editor {
     }
 
     fn sync(&mut self, ctx: &Context, cx: &Cx, texts: &[TextRef], look: Look) {
+        self.hold_child();
         let other = self.flow.sync(ctx, cx.book, texts, look);
+        self.count_notes(cx, other);
+        self.follow_child(cx.book);
         match self.cursor {
             Some(_) if self.here().is_some() => {
                 self.away = 0;
@@ -284,7 +334,11 @@ impl Editor {
             self.flow.jump(at, top + line, height * part);
             return;
         };
-        let (top, bottom) = (y + line, y + line + high);
+        self.bring(ctx, cx, y + line, high, height, how);
+    }
+    /// Scrolls so that a line can be seen; `top` is its place in the window.
+    fn bring(&mut self, ctx: &Context, cx: &Cx, top: f32, high: f32, height: f32, how: Reveal) {
+        let bottom = top + high;
         self.glide = 0.0;
         if cx.prefs.editor.typewriter {
             let by = top - (height * 0.45).round();
@@ -332,19 +386,18 @@ impl Editor {
 
     /// The cursor, to restore it after an undo.
     pub fn place(&self) -> Place {
-        self.cursor.map(|c| (c.text, c.head))
+        self.child().unwrap_or(self).cursor.map(|c| (c.text, c.head))
     }
     /// Puts the cursor there and scrolls to it.
     pub fn restore(&mut self, place: Place) {
         if let Some((text, pos)) = place {
-            self.put(Cursor::at(text, pos), Reveal::Around);
+            self.stand(Cursor::at(text, pos), Reveal::Around, false);
         }
     }
     /// Selects a range, scrolls to it and takes the keyboard.
     pub fn select(&mut self, text: TextRef, range: Range<Pos>) {
         let c = Cursor { anchor: range.start, ..Cursor::at(text, range.end) };
-        self.put(c, Reveal::Around);
-        self.wants_focus = true;
+        self.stand(c, Reveal::Around, true);
     }
     fn put(&mut self, c: Cursor, reveal: Reveal) {
         self.cursor = Some(c);
@@ -355,13 +408,18 @@ impl Editor {
     }
     /// The selected range in reading order; empty at a cursor and if it goes over several texts.
     pub fn selection(&self) -> Option<(TextRef, Range<Pos>)> {
-        self.cursor.map(|c| (c.text, c.range()))
+        self.child().unwrap_or(self).cursor.map(|c| (c.text, c.range()))
     }
 
     /// What an input method shows but has not finished becomes text. For when the editor is about
     /// to go away.
     pub fn finish(&mut self, cx: &mut Cx) {
+        if let Some(child) = &mut self.inner {
+            child.editor.finish_preedit(cx);
+            self.left = Some((child.scene, child.at));
+        }
         self.finish_preedit(cx);
+        self.sweep(cx);
     }
 
     /// Finds the comment at the cursor after it moved.

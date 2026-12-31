@@ -2,7 +2,7 @@
 //! also the short way to every other chapter.
 
 use super::{
-    cards::{INSET, count},
+    cards::{INSET, scene_count},
     desk::Desk,
     layout::{Block, takes_cards},
 };
@@ -29,7 +29,7 @@ pub fn heading(
     let bar = Rect::from_min_size(area.min, vec2(area.width(), HEIGHT));
     let r = ui.interact(bar, Id::unique("board-pinned"), Sense::click());
     let name = tree::name(cx.book, head.id, head.number);
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", tr("Go to a chapter"))));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr!("Go to a chapter: {name}", name = name)));
 
     let on = r.hovered() || r.has_focus() || Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r));
     ui.painter().rect_filled(bar, 0.0, if on { t.hover } else { t.bg });
@@ -41,7 +41,8 @@ pub fn heading(
         let n = widgets::line(ui, widgets::title(n.to_string(), 15.0, t.faint), 60.0);
         x = widgets::paint_line(ui, x, y, n) + 9.0;
     }
-    let scenes = widgets::line(ui, widgets::text(count(block.cards.len()), 12.0, 450.0, t.muted), 120.0);
+    let scenes =
+        widgets::line(ui, widgets::text(scene_count(block.cards.len()), 12.0, 450.0, t.muted), 160.0);
     let right = area.right() - INSET - scenes.size().x;
     widgets::paint_line(ui, right, y, scenes);
     let name = widgets::line(ui, widgets::title(name, 15.0, t.text), right - x - 36.0);

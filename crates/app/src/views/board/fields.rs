@@ -4,7 +4,7 @@ use super::desk::Desk;
 use crate::{
     cx::Cx,
     filter_bar::pick,
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     widgets::{self, Choice, Pick},
 };
@@ -13,7 +13,7 @@ use loom_core::{Book, LabelId, Named, Node, NodeId, PlotlineId, Rgb, SheetId, Sh
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A text of one line or a few.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Field {
     Title,
     Synopsis,
@@ -35,10 +35,10 @@ impl Set {
     pub fn name(self) -> &'static str {
         match self {
             Set::Pov => tr("Point of view"),
-            Set::Characters => tr("Characters"),
-            Set::Place => tr("Place"),
+            Set::Characters => tr("Characters##people in the story"),
+            Set::Place => tr("Place##in the story"),
             Set::Plotlines => tr("Plotlines"),
-            Set::Labels => tr("Labels"),
+            Set::Labels => tr("Labels##coloured marks for scenes"),
         }
     }
     /// Whether a scene can have more than one.
@@ -131,11 +131,11 @@ impl Set {
     }
     fn undo_label(self) -> &'static str {
         match self {
-            Set::Pov => "point of view",
-            Set::Characters => "characters",
-            Set::Place => "place",
-            Set::Plotlines => "plotlines",
-            Set::Labels => "labels",
+            Set::Pov => msg!("point of view##undo"),
+            Set::Characters => msg!("characters##undo"),
+            Set::Place => msg!("place##undo"),
+            Set::Plotlines => msg!("plotlines##undo"),
+            Set::Labels => msg!("labels##undo"),
         }
     }
 }
@@ -172,7 +172,7 @@ pub fn status(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         let name = widgets::status_name(s);
         if widgets::menu_color(ui, &t, widgets::status_color(&t, s), name, s == now).clicked() {
             if s != now {
-                cx.edit("status", |b| b.node_mut(id).status = s);
+                cx.edit("status##undo", |b| b.node_mut(id).status = s);
             }
             ui.close();
         }
@@ -193,9 +193,9 @@ pub fn input(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, id: NodeId, field: Field
         return r;
     }
     let (text, name, undo) = match field {
-        Field::Title => (cx.book.title_of(id), tr("Title"), "rename"),
-        Field::Synopsis => (n.synopsis.as_str(), tr("Synopsis"), "synopsis"),
-        _ => (n.when.as_str(), tr("Date in the story"), "date"),
+        Field::Title => (cx.book.title_of(id), tr("Title##of a book, chapter or scene"), msg!("rename")),
+        Field::Synopsis => (n.synopsis.as_str(), tr("Synopsis"), msg!("synopsis##undo")),
+        _ => (n.when.as_str(), tr("Date in the story"), msg!("date##undo")),
     };
     let mut value = text.to_owned();
     let r = match (field, &look) {
@@ -215,7 +215,9 @@ pub fn input(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, id: NodeId, field: Field
             r.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, name));
             r
         }
-        (Field::When, _) => widgets::field(ui, name, tr("Day 2, winter…"), &mut value),
+        (Field::When, _) => {
+            widgets::field(ui, name, tr("Day 2, winter…##example of a date in the story"), &mut value)
+        }
         _ => widgets::field(ui, name, name, &mut value),
     };
     if r.changed() {

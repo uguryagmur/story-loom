@@ -8,8 +8,13 @@ mod archive;
 mod dates;
 mod docx;
 mod encoding;
+mod fountain;
+mod markdown;
+mod notice;
 mod parts;
+mod pieces;
 mod plain;
+mod remarks;
 mod split;
 mod styles;
 mod words;
@@ -17,10 +22,13 @@ mod xlsx;
 
 pub use apply::apply;
 pub use docx::read_docx;
-pub use plain::{read_markdown, read_text};
+pub use fountain::read_fountain;
+pub use markdown::read_markdown;
+pub use notice::{Notice, Office, Problem};
+pub use plain::read_text;
 pub use xlsx::{Column, Mapping, Sheet, Target, Workbook, guess_mapping, read_xlsx};
 
-use loom_core::{AssetId, Book, Comment, CommentId, Node, NodeId, NodeKind, ParaKind, Text};
+use loom_core::{AssetId, Book, Comment, CommentId, Node, NodeId, NodeKind, Para, ParaKind, Text};
 use std::sync::Arc;
 
 /// An imported manuscript, already split into chapters and scenes.
@@ -31,10 +39,11 @@ pub struct Manuscript {
     pub chapters: Vec<Chapter>,
     /// Images used in the text. [`loom_core::AssetId`]`(n)` in the text means `images[n]`.
     pub images: Vec<Image>,
-    /// Comments. [`loom_core::CommentId`]`(n)` in the text means `comments[n]`.
-    pub comments: Vec<String>,
-    /// What could not be taken over, in plain words: "2 tables were turned into text".
-    pub notes: Vec<String>,
+    /// Comments, and tracked changes of a Word file. [`loom_core::CommentId`]`(n)` in the text
+    /// means `comments[n]`.
+    pub comments: Vec<Comment>,
+    /// What came differently or not at all.
+    pub notes: Vec<Notice>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Chapter {
@@ -71,9 +80,9 @@ impl Manuscript {
         let comments: Vec<CommentId> = self
             .comments
             .into_iter()
-            .map(|text| {
+            .map(|comment| {
                 let id = book.new_id();
-                book.comments.insert(id, Comment { text, ..Comment::default() });
+                book.comments.insert(id, comment);
                 id
             })
             .collect();
@@ -113,11 +122,24 @@ fn renumber(text: &mut Text, images: &[AssetId], comments: &[CommentId]) {
             text.para_mut(i).kind =
                 images.get(n.0 as usize).map_or(ParaKind::Body, |id| ParaKind::Image(*id));
         }
-        if text.para(i).marks.iter().any(|m| m.format.comment.is_some()) {
+    }
+    each_comment(text, &|n| comments.get(n.0 as usize).copied());
+}
+
+/// Changes the numbers of all comments, also in footnotes and cells.
+fn each_comment(text: &mut Text, new: &dyn Fn(CommentId) -> Option<CommentId>) {
+    let has = |p: &Para| p.marks.iter().any(|m| m.format.comment.is_some());
+    let inner: Vec<_> =
+        text.inners().filter(|(_, t)| t.paras().iter().any(|p| has(p))).map(|t| t.0).collect();
+    for at in inner {
+        if let Some(t) = text.inner_mut(at) {
+            each_comment(t, new);
+        }
+    }
+    for i in 0..text.paras().len() {
+        if has(text.para(i)) {
             let p = text.para_mut(i);
-            p.format_range(0..p.text.len(), |f| {
-                f.comment = f.comment.and_then(|n| comments.get(n.0 as usize).copied());
-            });
+            p.format_range(0..p.text.len(), |f| f.comment = f.comment.and_then(new));
         }
     }
 }
@@ -145,7 +167,7 @@ fn clear_if_empty(book: &mut Book, volume: NodeId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Format, Language, Para};
+    use loom_core::{Format, Language};
 
     fn manuscript() -> Manuscript {
         let mut words = Para::plain("One ");
@@ -164,7 +186,7 @@ mod tests {
                 chapter(None, "Deniz", "d".into()),
             ],
             images: vec![Image { name: "m.png".into(), mime: "image/png".into(), bytes: vec![1].into() }],
-            comments: vec!["Why?".into()],
+            comments: vec![Comment { text: "Why?".into(), ..Comment::default() }],
             ..Manuscript::default()
         }
     }

@@ -17,26 +17,26 @@
 <meta property="og:image" content="https://storyloom.uguryagmur.com/images/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Coloured threads weave into the lines of an open golden book. Hold every thread of your story.">
+<meta property="og:image:alt" content="An open book with a golden cover, and coloured threads that hang out of it as ribbons. Hold every thread of your story.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="images/touch-icon.png">
 <link rel="preload" href="fonts/literata.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script src="hero.js" defer></script>
+<script src="hero.js" type="module"></script>
 <script src="loom.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the text</a>
 
 <div class="hero">
-  <canvas aria-hidden="true"></canvas>
   <header>
     <a class="logo" href="#top" id="top"><img src="images/logo.svg" width="198" height="40" alt="StoryLoom"></a>
     <nav aria-label="Main">
       <a href="#loom">The loom</a>
       <a href="#write">Inside</a>
       <a href="#yours">Privacy</a>
+      <a href="guide.html" class="stays">Guide</a>
       <a href="#download">Download</a>
     </nav>
   </header>
@@ -48,7 +48,11 @@
       <a class="button quiet" href="#loom">See the loom</a>
     </p>
   </div>
-  <div class="hero-book"><img src="images/mark.svg" width="832" height="700" alt=""></div>
+  <div class="hero-book">
+    <img src="images/book.svg" width="975" height="735" alt="An open book with a golden cover. The nib of a pen hovers above its last line, and three coloured threads hang out as ribbons.">
+    <canvas aria-hidden="true"></canvas>
+    <button type="button" hidden>Weave it again</button>
+  </div>
 </div>
 
 <main id="main">
@@ -87,6 +91,8 @@
       <p>A page, good type, and your chapters at the side. When even that is too much, focus mode leaves only the page.</p>
       <ul>
         <li>Leave yourself notes, comments and highlights right beside the sentence they are about.</li>
+        <li>Footnotes count themselves, and tables stand in the text where you need them.</li>
+        <li>Writing for the screen? Scene headings, action and dialogue have their own styles, in the usual layout.</li>
         <li>Keep a character, a note or another scene open next to the page.</li>
         <li>Take a snapshot before a brave change, and compare it word by word afterwards.</li>
       </ul>
@@ -182,13 +188,13 @@
 </section>
 
 <div class="paper">
-  <section class="letters" aria-labelledby="letters-title">
-    <p class="glyphs" lang="tr" aria-hidden="true"><span>ı I</span> <span>i İ</span></p>
+  <section class="letters" id="languages" aria-labelledby="letters-title">
     <div class="words">
-      <h2 id="letters-title">It knows ı from i</h2>
-      <p>StoryLoom is made for books in Turkish and in English. Spelling, hyphens, quotation marks, sorting and capitals follow the language of the book: <span lang="tr">ışık</span> becomes <span lang="tr">IŞIK</span>, and <span lang="tr">iyi</span> becomes <span lang="tr">İYİ</span>. Both dictionaries are built in.</p>
-      <p>The menus are in English for now. Turkish menus are on the list.</p>
+      <h2 id="letters-title">At home in 24 languages</h2>
+      <p>Choose one for the menus and one for the book; they need not be the same. Quotation marks, chapter headings and the printed page follow the language of the book.</p>
+      <p>Arabic runs from right to left, on the page and in the window. In Turkish, <span lang="tr">ışık</span> becomes <span lang="tr">IŞIK</span> and <span lang="tr">iyi</span> becomes <span lang="tr">İYİ</span>, as it should.</p>
     </div>
+    <div class="band" role="img" aria-label="The names of the 24 languages, each in its own script, woven into a band: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Arabic, Hindi, Japanese, Korean, Chinese, Vietnamese, Greek, Swedish, Norwegian, Finnish, Czech, Romanian and Indonesian."></div>
   </section>
 
   <section class="bring" aria-labelledby="bring-title">
@@ -199,7 +205,9 @@
       <li><h3>Look at what it found</h3><p>Rename, join or leave out chapters before anything is added to your book.</p></li>
       <li><h3>Add your tables</h3><p>A sheet with a row for each character becomes character pages. A plot grid becomes plotlines.</p></li>
     </ol>
-    <p>Not what you expected? One undo takes it all back. Markdown and plain text work, too.</p>
+    <p>Footnotes and tables stay what they were. The comments and changes of your editor come along, too: keep each change or take it back.</p>
+    <p>Not what you expected? One undo takes it all back. Markdown and plain text work as well.</p>
+    <p class="try-guide"><a class="button dark" href="guide.html">Try it in the guide</a> The main parts of StoryLoom, played through step by step in the browser.</p>
   </section>
 </div>
 
@@ -221,7 +229,7 @@
 <footer>
   <img src="images/mark.svg" width="59" height="50" alt="" loading="lazy">
   <nav aria-label="More">
-    <a href="https://github.com/uguryagmur/story-loom/blob/HEAD/docs/guide.md">Guide for authors</a>
+    <a href="guide.html">Guide</a>
     <a href="https://github.com/uguryagmur/story-loom">Source code</a>
     <a href="https://github.com/uguryagmur/story-loom/issues">Report a problem</a>
     <a href="https://github.com/uguryagmur/story-loom/blob/HEAD/LICENSE">MIT licence</a>

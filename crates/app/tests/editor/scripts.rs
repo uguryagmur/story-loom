@@ -193,7 +193,8 @@ fn a_table_and_a_footnote_stay_whole() {
     let paras = vec![first, Para::table(table.clone(), "Liste"), Para::plain("Son")];
     let mut h = open_on(LINUX, Language::Turkish, vec![paras.into()]);
     typed(&mut h, "x");
-    keys(&mut h, &[Key::ArrowDown, Key::End]);
+    // Through the two rows to the caption.
+    keys(&mut h, &[Key::ArrowDown, Key::ArrowDown, Key::ArrowDown, Key::End]);
     typed(&mut h, "!");
     keys(&mut h, &[Key::Enter]);
     typed(&mut h, "Ara");
@@ -205,7 +206,7 @@ fn a_table_and_a_footnote_stay_whole() {
     assert_eq!(text.para(1).table.as_deref(), Some(&table));
     assert_eq!(text.para(0).notes.len(), 1);
     // Behind the footnote it takes one key to delete it, and one to have it back.
-    keys(&mut h, &[Key::ArrowUp, Key::ArrowUp, Key::End, Key::Backspace]);
+    keys(&mut h, &[Key::ArrowUp, Key::ArrowUp, Key::ArrowUp, Key::ArrowUp, Key::End, Key::Backspace]);
     assert_eq!(h.state().text(0).para(0).notes.len(), 0);
     undo(&mut h);
     assert_eq!(h.state().text(0).para(0).notes.len(), 1);

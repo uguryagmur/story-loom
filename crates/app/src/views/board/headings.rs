@@ -1,14 +1,20 @@
 //! The headings between the cards: chapters, parts, and the books of a series.
 
 use super::{
-    cards::{Cards, INSET, count},
+    cards::{Cards, INSET, scene_count, sums},
     desk::Desk,
     fields::{self, Field, Look},
     layout::{BOOK, Block, CHAPTER, PART},
 };
 use crate::tree::{self, Row};
 use crate::views::write::volume::{self, Length};
-use crate::{cx::Cx, i18n::tr, icons, theme::mix, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::mix,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::NodeKind;
 
@@ -73,11 +79,11 @@ impl Cards {
         let scenes = b.cards.len();
         let counts = match (part, words) {
             (true, 0) => String::new(),
-            (true, w) => format!("{} {}", widgets::number(w), tr("words")),
-            (false, 0) => count(scenes),
-            (false, w) => format!("{}  ·  {} {}", count(scenes), widgets::number(w), tr("words")),
+            (true, w) => count!(w, "{n} word", "{n} words"),
+            (false, 0) => scene_count(scenes),
+            (false, w) => sums(scenes, w),
         };
-        let counts = widgets::line(ui, widgets::text(counts, 12.0, 450.0, t.muted), 200.0);
+        let counts = widgets::line(ui, widgets::text(counts, 12.0, 450.0, t.muted), body.width() * 0.4);
         right -= counts.size().x;
         widgets::paint_line(ui, right, y, counts);
 
@@ -131,7 +137,7 @@ impl Cards {
             let words = shown.iter().map(|s| cx.counts.words(cx.book, *s)).sum();
             length = Length { words, goal: None };
         }
-        let facts = format!("{}  ·  {}", count(shown.len()), length.spoken());
+        let facts = format!("{}  ·  {}", scene_count(shown.len()), length.spoken());
         let facts = widgets::line(ui, widgets::text(facts, 12.5, 500.0, t.text), body.width() * 0.4);
         let wide = facts.size().x;
         let part = length.part();
@@ -147,7 +153,7 @@ impl Cards {
         let titled = !cx.book.title_of(r.id).trim().is_empty();
         let mut title_y = y;
         if let Some(n) = r.number.filter(|_| titled) {
-            let n = widgets::text(format!("{} {n}", tr("Book")), 12.0, 600.0, t.tint(color));
+            let n = widgets::text(tree::stand_in(NodeKind::Volume, Some(n)), 12.0, 600.0, t.tint(color));
             widgets::paint_line(ui, left, y - 17.0, widgets::line(ui, n, end - left));
             title_y += 8.0;
         }
@@ -175,15 +181,24 @@ fn edit_title(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, r: &Row, place: Rect, s
 
 /// The button at the end of `body`. Returns where it starts.
 fn add_chapter(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, r: &Row, name: &str, body: Rect) -> f32 {
-    let place = body.with_min_x(body.right() - 110.0);
+    let place = body.with_min_x(body.right() - 180.0);
     let mut over = ui.new_child(
         UiBuilder::new()
             .scope_id(Id::unique(("board-add-chapter", r.id)))
             .max_rect(place)
             .layout(Layout::right_to_left(Align::Center)),
     );
-    let label = format!("{} {name}", tr("Add a chapter to"));
-    if widgets::quiet_named(&mut over, &cx.theme, icons::PLUS, tr("Chapter"), &label, None).clicked() {
+    let label = tr!("Add a chapter to {name}", name = name);
+    if widgets::quiet_named(
+        &mut over,
+        &cx.theme,
+        icons::PLUS,
+        tr("Chapter##button that adds one"),
+        &label,
+        None,
+    )
+    .clicked()
+    {
         desk.add(cx, r.id, usize::MAX, NodeKind::Chapter);
     }
     over.min_rect().left()

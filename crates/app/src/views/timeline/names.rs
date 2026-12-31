@@ -8,7 +8,13 @@ use super::{
     paint::initial,
     plan::{By, Key, Plan},
 };
-use crate::{cx::Cx, i18n::tr, icons, theme::mix, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{msg, tr},
+    icons,
+    theme::mix,
+    widgets,
+};
 use eframe::egui::*;
 
 impl TimelineView {
@@ -52,8 +58,11 @@ impl TimelineView {
                 painter.circle_filled(pos2(x, y), radius * 0.6, color);
             }
             x += radius + 8.0;
-            let count =
-                widgets::line(ui, widgets::text(lane.columns.len().to_string(), 11.0, 500.0, t.faint), 40.0);
+            let count = widgets::line(
+                ui,
+                widgets::text(widgets::number(lane.columns.len()), 11.0, 500.0, t.faint),
+                40.0,
+            );
             let room = row.right() - 8.0 - count.size().x - 6.0 - x;
             painter.galley(
                 pos2(row.right() - 8.0 - count.size().x, y - count.size().y / 2.0),
@@ -79,7 +88,7 @@ impl TimelineView {
             }
             let r = r.on_hover_cursor(CursorIcon::PointingHand);
             if self.popover.is_none() {
-                r.on_hover_text(format!("{}. {}", lane.name, tr("Click to rename or recolour")));
+                r.on_hover_text(format!("{}\n{}", lane.name, tr("Click to rename or recolour")));
             }
         }
 
@@ -102,14 +111,15 @@ impl TimelineView {
         let inside = UiBuilder::new().max_rect(foot.shrink2(vec2(6.0, 6.0)));
         let r = ui.scope_builder(inside, |ui| {
             ui.spacing_mut().button_padding.x = 8.0;
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
             widgets::quiet(ui, &t, icons::PLUS, label)
         });
         if r.inner.clicked() {
             let by = self.by;
             let undo = match by {
-                By::Characters => "add character",
-                By::Plotlines => "add plotline",
-                By::Places => "add place",
+                By::Characters => msg!("add character"),
+                By::Plotlines => msg!("add plotline"),
+                By::Places => msg!("add place"),
             };
             let key = cx.edit(undo, |b| edit::add_lane(b, by, ""));
             self.popover = Some((About::Lane(key), r.inner.rect));

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{number, tr},
     playback,
     theme::mix,
     views::publish::books::spine,
@@ -69,6 +69,11 @@ impl Header {
     }
 }
 
+/// "25 %"
+pub fn percent(part: f32) -> String {
+    tr!("{n} %", n = number((part * 100.0).round() as usize))
+}
+
 fn title_size(scale: f32) -> f32 {
     ((scale * 0.85).clamp(8.5, 12.0) * 2.0).round() / 2.0
 }
@@ -91,7 +96,7 @@ fn beat_labels(ui: &Ui, book: &Book, wide: f32, drag: Option<Drag>) -> Vec<Label
         .map(|(i, b)| {
             let name = if b.name.trim().is_empty() { tr("Without a name") } else { &b.name };
             let (at, name) = match drag {
-                Some(Drag::Beat { index, at }) if index == i => (at, format!("{name} · {:.0} %", at * 100.0)),
+                Some(Drag::Beat { index, at }) if index == i => (at, format!("{name} · {}", percent(at))),
                 _ => (b.at, name.into()),
             };
             // The colour is not known here; it comes with painting.
@@ -213,11 +218,11 @@ impl TimelineView {
         }
         painter.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, t.line));
         self.row_names = [
-            (tr("Structure"), bar.top() + 14.0, header.beats),
+            (tr("Structure##of the plot, such as three acts"), bar.top() + 14.0, header.beats),
             (tr("Books"), books.center().y, header.books),
-            (tr("Parts"), parts.center().y, header.parts),
+            (tr("Parts##of a book"), parts.center().y, header.parts),
             (tr("Chapters"), chapters.center().y, header.chapters),
-            (tr("Dates"), dates.center().y, header.dates),
+            (tr("Dates##in the story"), dates.center().y, header.dates),
         ]
         .into_iter()
         .filter(|r| r.2 > 0.0)

@@ -1,7 +1,13 @@
 //! The journeys one can switch on and off, below the list on the left.
 
 use super::{MapView, sheet_name};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::SheetId;
 use std::collections::BTreeSet;
@@ -33,7 +39,7 @@ impl MapView {
             if let Some(who) = cx.nav.playhead.follow.filter(|id| cx.book.sheets.contains_key(id)) {
                 self.legend_row(ui, cx, Some(who), true, false);
                 ui.add_space(4.0);
-                if widgets::quiet(ui, &t, icons::USERS, tr("Show everyone")).clicked() {
+                if widgets::quiet(ui, &t, icons::USERS, tr("Show everybody")).clicked() {
                     cx.nav.playhead.follow = None;
                 }
                 return;
@@ -77,14 +83,15 @@ impl MapView {
             ui.painter().circle(to, 3.5, t.panel, Stroke::new(1.5, t.faint));
         }
         let stops = self.stage.journey(who).map_or(0, |j| j.stops.len());
-        let count = widgets::line(ui, widgets::text(stops.to_string(), 11.5, 450.0, t.muted), 50.0);
+        let count = widgets::line(ui, widgets::text(widgets::number(stops), 11.5, 450.0, t.muted), 50.0);
         let right = rect.right() - 8.0 - count.size().x;
         widgets::paint_line(ui, right, y, count);
         let (weight, color) = if on { (600.0, t.text) } else { (450.0, t.muted) };
         let text = widgets::text(name, 13.0, weight, color);
         widgets::paint_line(ui, x + 36.0, y, widgets::line(ui, text, right - x - 42.0));
         r.widget_info(|| WidgetInfo::selected(Role::CheckBox, can_click, on, name));
-        let here = if stops == 1 { tr("scene on this map") } else { tr("scenes on this map") };
-        r.on_hover_text(format!("{name}: {stops} {here}")).clicked()
+        let hint =
+            count!(stops, "{name}: {n} scene on this map", "{name}: {n} scenes on this map", name = name);
+        r.on_hover_text(hint).clicked()
     }
 }

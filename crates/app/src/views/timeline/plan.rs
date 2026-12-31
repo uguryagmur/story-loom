@@ -120,9 +120,9 @@ impl Plan {
             let last = lanes.len();
             columns.iter_mut().filter(|c| c.lanes.is_empty()).for_each(|c| c.lanes.push(last));
             let name = match by {
-                By::Characters => tr("No character"),
-                By::Plotlines => tr("No plotline"),
-                By::Places => tr("No place"),
+                By::Characters => tr("No character##scenes without one"),
+                By::Plotlines => tr("No plotline##scenes without one"),
+                By::Places => tr("No place##scenes without one"),
             };
             lanes.push(lane(Key::Without, name, "", Rgb::PALETTE[9]));
         }

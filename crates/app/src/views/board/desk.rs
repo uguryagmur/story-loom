@@ -13,7 +13,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{NodeId, NodeKind, Status};
+use loom_core::{MoveError, NodeId, NodeKind, Status};
 
 pub const NEW_SCENE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 pub const NEW_CHAPTER: KeyboardShortcut =
@@ -199,7 +199,13 @@ impl Desk {
     pub fn move_to(&mut self, cx: &mut Cx, id: NodeId, parent: Option<NodeId>, index: usize) {
         let moved = cx.edit("move", |b| tree::move_to(b, id, parent, index));
         if let Err(e) = moved {
-            cx.say(e.to_string());
+            cx.say(match e {
+                MoveError::Missing => tr("That part of the book no longer exists."),
+                MoveError::IntoItself => tr("A chapter cannot be moved into itself."),
+                MoveError::WrongLevel => {
+                    tr("It does not fit there: books hold parts and chapters, chapters hold scenes.")
+                }
+            });
         }
         self.select(cx, id);
     }
@@ -231,7 +237,7 @@ impl Desk {
         let t = cx.theme;
         ui.set_min_width(210.0);
         ui.spacing_mut().item_spacing.y = 1.0;
-        if widgets::menu_item(ui, &t, icons::PEN_LINE, tr("Open"), Some(OPEN)).clicked() {
+        if widgets::menu_item(ui, &t, icons::PEN_LINE, tr("Open##verb"), Some(OPEN)).clicked() {
             cx.commands.push(Command::Write(r.id));
         }
         if widgets::menu_item(ui, &t, icons::PENCIL, tr("Rename"), Some(RENAME)).clicked() {
@@ -241,12 +247,14 @@ impl Desk {
         if r.kind == NodeKind::Volume {
             volume::menu(ui, cx, r.id);
         } else {
-            submenu(ui, &t, icons::CIRCLE_DOT, tr("Status"), |ui| fields::status(ui, cx, r.id));
-            submenu(ui, &t, icons::TAG, tr("Labels"), |ui| fields::pick(ui, cx, r.id, Set::Labels));
+            submenu(ui, &t, icons::CIRCLE_DOT, tr("Status##of a scene"), |ui| fields::status(ui, cx, r.id));
+            submenu(ui, &t, icons::TAG, tr("Labels##coloured marks for scenes"), |ui| {
+                fields::pick(ui, cx, r.id, Set::Labels)
+            });
         }
         widgets::menu_line(ui, &t);
         if r.kind == NodeKind::Scene
-            && widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked()
+            && widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate##verb"), None).clicked()
             && let Some(new) = cx.edit("duplicate", |b| tree::duplicate(b, r.id))
         {
             (cx.nav.node, self.fresh) = (Some(new), Some(new));

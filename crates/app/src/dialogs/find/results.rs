@@ -1,6 +1,7 @@
 //! The texts that were searched and the matches in them.
 
 use crate::{
+    editor::remarks::{order, scene_of},
     i18n::tr,
     icons,
     tree::{Titled, titles},
@@ -46,9 +47,12 @@ impl Source {
     }
 }
 
+pub type Hit = (TextRef, Range<Pos>);
+
 pub struct Searched {
     pub source: Source,
-    pub hits: Vec<Range<Pos>>,
+    /// In reading order, with the text each one is in: a scene has footnotes and cells.
+    pub hits: Vec<Hit>,
     /// Number of matches in all texts before this one.
     pub before: usize,
 }
@@ -138,7 +142,13 @@ impl Results {
         let mut find = |source: Source| {
             let hits = match old.remove(&source.at()) {
                 Some(s) if s.source.same(&source) => s.hits,
-                _ => find::find(source.text(), query, book.language),
+                _ => match source.at() {
+                    TextRef::Scene(id) => find::find_in_scene(book, id, query),
+                    at => {
+                        let hits = find::find(source.text(), query, book.language);
+                        hits.into_iter().map(|h| (at, h)).collect()
+                    }
+                },
             };
             (source, hits)
         };
@@ -190,17 +200,19 @@ impl Results {
 
     pub fn get(&self, i: usize) -> Option<(TextRef, Range<Pos>)> {
         let s = &self.texts[self.texts.partition_point(|s| s.before <= i).checked_sub(1)?];
-        Some((s.source.at(), s.hits.get(i - s.before)?.clone()))
+        s.hits.get(i - s.before).cloned()
     }
     pub fn index_of(&self, at: TextRef, range: &Range<Pos>) -> Option<usize> {
-        let s = self.texts.iter().find(|s| s.source.at() == at)?;
-        Some(s.before + s.hits.binary_search_by(|h| h.start.cmp(&range.start)).ok()?)
+        let s = self.texts.iter().find(|s| s.source.at() == whole(at))?;
+        Some(s.before + s.hits.iter().position(|h| h.0 == at && h.1.start == range.start)?)
     }
     /// The next match from a place on, or the last one before it. Goes round at the ends.
     pub fn from(&self, at: TextRef, range: &Range<Pos>, forward: bool) -> Option<usize> {
-        let s = self.texts.iter().find(|s| s.source.at() == at)?;
+        let s = self.texts.iter().find(|s| s.source.at() == whole(at))?;
         let pos = if forward { range.end } else { range.start };
-        let i = s.before + s.hits.partition_point(|h| h.start < pos);
+        let text = s.source.text();
+        let here = order(text, at, pos);
+        let i = s.before + s.hits.partition_point(|h| order(text, h.0, h.1.start) < here);
         self.around(if forward { i } else { i + self.count - 1 })
     }
     pub fn around(&self, i: usize) -> Option<usize> {
@@ -231,7 +243,12 @@ impl Results {
 }
 
 /// A text and its matches.
-type Found = (Source, Vec<Range<Pos>>);
+type Found = (Source, Vec<Hit>);
+
+/// The text in which a footnote or cell is.
+fn whole(at: TextRef) -> TextRef {
+    scene_of(at).map_or(at, TextRef::Scene)
+}
 
 /// The chapter or kind of sheet above a text in the list, and its own title.
 fn heading(source: &Source, titles: &HashMap<NodeId, Titled>) -> (String, String) {

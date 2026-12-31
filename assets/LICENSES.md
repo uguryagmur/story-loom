@@ -14,6 +14,7 @@ Every package has their licences in full; `packaging/licences.py` puts them ther
 | Noto Sans CJK JP, cut down to the characters in the names of languages, and for tests to some hundred | Adobe, https://github.com/notofonts/noto-cjk | 2.004 | SIL Open Font License 1.1 | `assets/fonts/OFL-NotoCJK.txt` |
 | Lucide icons, cut down to those in `tools/icons.txt` | Lucide Contributors, https://lucide.dev, partly from Feather by Cole Bemis | see `tools/icons.py` | ISC, partly MIT | `assets/fonts/LICENSE-Lucide.txt` |
 | Turkish and English dictionaries | hunspell-tr, SCOWL, Wikidata, Tatoeba | see the text | MPL-2.0, SCOWL, CC0, CC BY 2.0 FR | `crates/spell/data/LICENSES.md` |
+| Alphabetical order of the languages, `crates/core/src/lang/collation.postcard` | Unicode CLDR, through ICU4X, https://github.com/unicode-org/icu4x | see `tools/collation` | Unicode-3.0 | `icu_collator` in `Rust crates.txt` |
 | Rust crates | their authors, listed in `Cargo.lock` | see `Cargo.lock` | MIT, Apache-2.0 and similar; `deny.toml` has the list | `Rust crates.txt` in the packages |
 
 ## Dictionaries of the other languages

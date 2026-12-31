@@ -1,7 +1,12 @@
 //! Where something is used, and the question before it is deleted.
 
-use super::{Item, count};
-use crate::{cx::Cx, i18n::tr, widgets};
+use super::Item;
+use crate::{
+    app::sentences,
+    cx::Cx,
+    i18n::{count, tr},
+    widgets,
+};
 use eframe::egui::Context;
 use loom_core::{Book, Node, NodeKind, PinTarget};
 
@@ -58,29 +63,55 @@ impl Uses {
     fn places(&self) -> String {
         let mut parts = vec![];
         if self.scenes > 0 {
-            parts.push(format!("{} {}", tr("in"), count(self.scenes, tr("scene"), tr("scenes"))));
+            parts.push(count!(
+                self.scenes,
+                "in {n} scene##in: It is used in 5 scenes and on 1 map",
+                "in {n} scenes##in: It is used in 5 scenes and on 1 map"
+            ));
         }
         if self.chapters > 0 {
-            parts.push(format!("{} {}", tr("in"), count(self.chapters, tr("chapter"), tr("chapters"))));
+            parts.push(count!(
+                self.chapters,
+                "in {n} chapter##in: It is used in 5 scenes and on 1 map",
+                "in {n} chapters##in: It is used in 5 scenes and on 1 map"
+            ));
         }
         if self.trashed > 0 {
-            let n = count(self.trashed, tr("scene"), tr("scenes"));
-            parts.push(format!("{} {n} {}", tr("in"), tr("in the trash")));
+            parts.push(count!(
+                self.trashed,
+                "in {n} scene in the trash##in: It is used in 5 scenes and on 1 map",
+                "in {n} scenes in the trash##in: It is used in 5 scenes and on 1 map"
+            ));
         }
         if self.sheets > 0 {
-            parts.push(format!("{} {}", tr("on"), count(self.sheets, tr("page"), tr("pages"))));
+            parts.push(count!(
+                self.sheets,
+                "on {n} page##in: It is used in 5 scenes and on 1 map",
+                "on {n} pages##in: It is used in 5 scenes and on 1 map"
+            ));
         }
         if self.relations > 0 {
-            let n = count(self.relations, tr("relation"), tr("relations"));
-            parts.push(format!("{} {n}", tr("on the chart with")));
+            parts.push(count!(
+                self.relations,
+                "on the chart with {n} relation##in: It is used in 5 scenes and on 1 map",
+                "on the chart with {n} relations##in: It is used in 5 scenes and on 1 map"
+            ));
         } else if self.chart {
-            parts.push(tr("on the chart").into());
+            parts.push(tr("on the chart##in: It is used in 5 scenes and on 1 map").into());
         }
         if self.maps > 0 {
-            parts.push(format!("{} {}", tr("on"), count(self.maps, tr("map"), tr("maps"))));
+            parts.push(count!(
+                self.maps,
+                "on {n} map##in: It is used in 5 scenes and on 1 map",
+                "on {n} maps##in: It is used in 5 scenes and on 1 map"
+            ));
         }
         match parts.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} {} {last}", rest.join(", "), tr("and")),
+            Some((last, rest)) if !rest.is_empty() => tr!(
+                "{some} and {last}##such as: in 5 scenes, on 1 page and on 1 map",
+                some = widgets::list(rest.to_vec()),
+                last = last
+            ),
             _ => parts.concat(),
         }
     }
@@ -89,14 +120,20 @@ impl Uses {
 /// `None` while the question is open.
 pub fn ask(ctx: &Context, cx: &Cx, item: Item) -> Option<bool> {
     let places = uses(cx.book, item).places();
-    let head = format!("{} “{}”?", tr("Delete"), item.name(cx.book));
-    let used = if places.is_empty() { String::new() } else { format!("{} {places}. ", tr("It is used")) };
+    let head = tr!("Delete “{name}”?", name = item.name(cx.book));
     let body = match item {
         Item::Sheet(_) => tr("Your scenes stay, only the mention is taken out. Undo brings everything back."),
         Item::Plotline(_) => tr("Your scenes stay, only the plotline goes. Undo brings everything back."),
         Item::Label(_) => tr("What it is on stays, only the label goes. Undo brings everything back."),
     };
-    widgets::confirm(ctx, &cx.theme, "delete-world", &head, &format!("{used}{body}"), tr("Delete"))
+    let body = if places.is_empty() {
+        body.into()
+    } else {
+        let used =
+            tr!("It is used {places}.##such as: It is used in 5 scenes and on 1 map.", places = places);
+        sentences(&used, body)
+    };
+    widgets::confirm(ctx, &cx.theme, "delete-world", &head, &body, tr("Delete##verb"))
 }
 
 #[cfg(test)]
@@ -125,5 +162,12 @@ mod tests {
         b.sheet_mut(place).unwrap().labels.insert(label);
         let item = Item::Label(label);
         assert_eq!(uses(&b, item).places(), "in 1 chapter and on 1 page");
+
+        let many = Uses { scenes: 5, chapters: 2, trashed: 3, sheets: 4, relations: 2, chart: true, maps: 2 };
+        let said = "in 5 scenes, in 2 chapters, in 3 scenes in the trash, on 4 pages, \
+                    on the chart with 2 relations and on 2 maps";
+        assert_eq!(many.places(), said);
+        let one = Uses { relations: 1, ..Uses::default() };
+        assert_eq!(one.places(), "on the chart with 1 relation");
     }
 }

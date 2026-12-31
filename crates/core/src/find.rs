@@ -1,9 +1,10 @@
 //! Find and replace in rich text.
 
-use crate::lang::lower_char;
-use crate::{Book, Format, Language, NOTE, NodeId, Para, Pos, Text};
+mod search;
+
+use crate::{Book, Format, Inner, Language, NodeId, Para, Part, Pos, Text, TextRef};
+pub(crate) use search::Search;
 use std::ops::Range;
-use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
@@ -13,22 +14,52 @@ pub struct Query {
 }
 
 /// All matches in order, not overlapping. A match lies inside one paragraph and may have the signs
-/// of footnotes in it.
+/// of footnotes in it. Footnotes and tables are texts of their own: see [`find_in_scene`].
 pub fn find(text: &Text, query: &Query, lang: Language) -> Vec<Range<Pos>> {
     let search = Search::new(query, lang);
-    let in_para =
-        |(i, p): (usize, _)| search.all(p).into_iter().map(move |m| Pos::new(i, m.start)..Pos::new(i, m.end));
-    text.paras().iter().map(|p| p.text.as_str()).enumerate().flat_map(in_para).collect()
+    text.paras().iter().enumerate().flat_map(|(i, p)| places(&search, i, &p.text)).collect()
 }
 
-/// Whether a text contains some words, without regard to case.
-pub(crate) fn contains(text: &str, words: &str, lang: Language) -> bool {
-    let query = Query { text: words.into(), ..Query::default() };
-    Search::new(&query, lang).next(text, 0).is_some()
+fn places(search: &Search, para: usize, text: &str) -> impl Iterator<Item = Range<Pos>> {
+    search.all(text).into_iter().map(move |m| Pos::new(para, m.start)..Pos::new(para, m.end))
 }
 
-/// Replaces every match in the given scenes and returns how many there were.
-/// The new text takes the format of the first replaced character. It stays inside the
+/// All matches in a scene, its footnotes and its tables, in the order in which one reads them: a
+/// footnote where its sign stands, the cells of a table after its caption.
+pub fn find_in_scene(book: &Book, scene: NodeId, query: &Query) -> Vec<(TextRef, Range<Pos>)> {
+    let Some(node) = book.get(scene) else { return vec![] };
+    let search = Search::new(query, book.language);
+    let mut out = vec![];
+    for (para, p) in node.text.paras().iter().enumerate() {
+        let mut own = places(&search, para, &p.text).peekable();
+        for (part, text) in p.inners() {
+            let inner = Inner { para, part };
+            if let Part::Note(_) = part {
+                let sign = node.text.sign_of(inner);
+                while let Some(m) = own.next_if(|m| sign.is_none_or(|s| m.start < s)) {
+                    out.push((TextRef::Scene(scene), m));
+                }
+            } else {
+                out.extend(own.by_ref().map(|m| (TextRef::Scene(scene), m)));
+            }
+            let lines = text.paras().iter().enumerate();
+            let found = lines.flat_map(|(i, p)| places(&search, i, &p.text));
+            out.extend(found.map(|m| (TextRef::Inner(scene, inner), m)));
+        }
+        out.extend(own.map(|m| (TextRef::Scene(scene), m)));
+    }
+    out
+}
+
+/// Whether a text contains some words, without regard to case. For lists that get shorter while
+/// one types: it knows which letters are the same better than comparing in lower case.
+pub fn contains(text: &str, words: &str, lang: Language) -> bool {
+    let words = words.trim();
+    words.is_empty() || Search::new(&Query { text: words.into(), ..Query::default() }, lang).is_in(text)
+}
+
+/// Replaces every match in the given scenes, their footnotes and tables, and returns how many
+/// there were. The new text takes the format of the first replaced character. It stays inside the
 /// paragraph: line breaks in it become spaces.
 pub fn replace_all(book: &mut Book, scenes: &[NodeId], query: &Query, with: &str) -> usize {
     let search = Search::new(query, book.language);
@@ -36,22 +67,35 @@ pub fn replace_all(book: &mut Book, scenes: &[NodeId], query: &Query, with: &str
     let mut count = 0;
     for id in scenes {
         let Some(node) = book.get(*id) else { continue };
-        let mut changed = vec![];
-        for (i, p) in node.text.paras().iter().enumerate() {
-            let matches = search.all(&p.text);
-            count += matches.len();
-            if matches.iter().any(|m| p.text[m.clone()] != with) {
-                changed.push((i, replaced(p, &matches, &with)));
-            }
-        }
-        if !changed.is_empty() {
-            let text = &mut book.node_mut(*id).text;
-            for (i, p) in changed {
-                *text.para_mut(i) = p;
-            }
+        if let Some(text) = text_with(&node.text, &search, &with, &mut count) {
+            book.node_mut(*id).text = text;
         }
     }
     count
+}
+
+/// The text with every match replaced; `None` if it stays as it is.
+fn text_with(text: &Text, search: &Search, with: &str, count: &mut usize) -> Option<Text> {
+    let mut out = None;
+    for (i, p) in text.paras().iter().enumerate() {
+        if let Some(p) = para_with(p, search, with, count) {
+            *out.get_or_insert_with(|| text.clone()).para_mut(i) = p;
+        }
+    }
+    out
+}
+fn para_with(p: &Para, search: &Search, with: &str, count: &mut usize) -> Option<Para> {
+    let matches = search.all(&p.text);
+    *count += matches.len();
+    let mut out = matches.iter().any(|m| p.text[m.clone()] != *with).then(|| replaced(p, &matches, with));
+    for (part, text) in p.inners() {
+        if let Some(new) = text_with(text, search, with, count)
+            && let Some(old) = out.get_or_insert_with(|| p.clone()).inner_mut(part)
+        {
+            *old = new;
+        }
+    }
+    out
 }
 
 /// Replaces one match like [`replace_all`] and returns the position after the new text.
@@ -87,99 +131,11 @@ fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
     out
 }
 
-struct Search {
-    /// The wanted text as [`Search::same`] writes it.
-    chars: Vec<char>,
-    match_case: bool,
-    whole_word: bool,
-    lang: Language,
-}
-
-impl Search {
-    fn new(query: &Query, lang: Language) -> Self {
-        let mut s = Self { chars: vec![], match_case: query.match_case, whole_word: query.whole_word, lang };
-        s.chars = query.text.chars().map(|c| s.same(c)).collect();
-        s
-    }
-
-    /// One form for all characters that count as equal.
-    fn same(&self, c: char) -> char {
-        match c {
-            '‘' | '’' | '‚' | '‛' | 'ʼ' => '\'',
-            '“' | '”' | '„' | '‟' | '«' | '»' => '"',
-            _ if self.match_case => c,
-            _ => lower_char(self.lang, c),
-        }
-    }
-
-    fn next(&self, text: &str, from: usize) -> Option<Range<usize>> {
-        let first = *self.chars.first()?;
-        text[from..].char_indices().find_map(|(i, c)| {
-            if self.same(c) != first {
-                return None;
-            }
-            let start = from + i;
-            let mut end = start;
-            let mut rest = text[start..].char_indices().filter(|(_, c)| *c != NOTE);
-            for want in &self.chars {
-                let (at, c) = rest.next().filter(|(_, c)| self.same(*c) == *want)?;
-                end = start + at + c.len_utf8();
-            }
-            Some(start..end)
-        })
-    }
-
-    fn all(&self, text: &str) -> Vec<Range<usize>> {
-        let mut out = vec![];
-        let mut limits = None;
-        let mut from = 0;
-        while let Some(m) = self.next(text, from) {
-            if self.whole_word {
-                let limits = limits.get_or_insert_with(|| word_limits(text));
-                if !self.is_word(text, &m, limits) {
-                    from = m.start + text[m.start..].chars().next().map_or(1, char::len_utf8);
-                    continue;
-                }
-            }
-            from = m.end;
-            out.push(m);
-        }
-        out
-    }
-
-    fn is_word(&self, text: &str, m: &Range<usize>, limits: &[usize]) -> bool {
-        // Turkish puts endings on names after an apostrophe: İstanbul'da.
-        let ending = || {
-            self.lang == Language::Turkish
-                && text[m.end..].chars().next().is_some_and(|c| self.same(c) == '\'')
-        };
-        let limit = |at| limits.binary_search(&at).is_ok();
-        limit(m.start) && (limit(m.end) || ending())
-    }
-}
-
-fn word_limits(text: &str) -> Vec<usize> {
-    text.split_word_bound_indices().map(|(i, _)| i).chain([text.len()]).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn footnotes_do_not_get_in_the_way_and_stay() {
-        let mut p = Para::plain("the salt");
-        p.push_note(std::sync::Arc::new("Sea salt.".into()), Format::default());
-        p.push(" road", Format::default());
-        let mut t: Text = vec![p].into();
-        let query = Query { text: "salt road".into(), ..Query::default() };
-        let found = find(&t, &query, Language::EnglishUs);
-        assert_eq!(found.len(), 1);
-        replace_one(&mut t, &found[0], "old way");
-        t.check();
-        assert_eq!(t.readable(), ["the old way [Sea salt.]"]);
-    }
-    use crate::{AssetId, NodeKind, ParaKind, Style};
+    use crate::{AssetId, NodeKind, ParaKind, Style, Table, lang::lower_char};
     use Language::{EnglishUs, Turkish};
     use proptest::prelude::*;
     use std::{sync::Arc, time::Instant};
@@ -199,6 +155,75 @@ mod tests {
         let id = b.scenes()[0];
         b.node_mut(id).text = text;
         (b, id)
+    }
+
+    #[test]
+    fn footnotes_do_not_get_in_the_way_and_stay() {
+        let mut p = Para::plain("the salt");
+        p.push_note(Arc::new("Sea salt.".into()), Format::default());
+        p.push(" road", Format::default());
+        let mut t: Text = vec![p].into();
+        let query = Query { text: "salt road".into(), ..Query::default() };
+        let found = find(&t, &query, Language::EnglishUs);
+        assert_eq!(found.len(), 1);
+        replace_one(&mut t, &found[0], "old way");
+        t.check();
+        assert_eq!(t.readable(), ["the old way [Sea salt.]"]);
+    }
+
+    /// "Salt¹ and² salt", a table with two cells, and a last line. Every part has salt in it.
+    fn with_inner() -> Text {
+        let mut p = Para::plain("Salt");
+        p.push_note(Arc::new("Sea salt.\nRock salt.".into()), Format::default());
+        p.push(" and", Format::default());
+        p.push_note(Arc::new("Not salted".into()), Format::default());
+        p.push(" salt", Format::default());
+        let mut table = Table::new(2, 1);
+        (table.rows[0][0], table.rows[1][0]) = ("No".into(), "SALT".into());
+        vec![p, Para::table(table, "Salt trade"), Para::plain("salt")].into()
+    }
+
+    #[test]
+    fn a_scene_is_searched_as_one_reads_it() {
+        let (b, id) = book_with(with_inner(), EnglishUs);
+        let found = find_in_scene(&b, id, &query("salt"));
+        let inner = |para, part| TextRef::Inner(id, Inner { para, part });
+        let scene = TextRef::Scene(id);
+        let places: Vec<_> = found.iter().map(|(at, m)| (*at, m.start.para)).collect();
+        let (first, second) = (inner(0, Part::Note(0)), inner(0, Part::Note(1)));
+        let cell = inner(1, Part::Cell(1, 0));
+        let expect =
+            [(scene, 0), (first, 0), (first, 1), (second, 0), (scene, 0), (scene, 1), (cell, 0), (scene, 2)];
+        assert_eq!(places, expect);
+        for (at, m) in found {
+            assert_eq!(b.text(at).unwrap().slice(m).plain().to_lowercase(), "salt");
+        }
+        // A match that goes over the sign of a footnote comes before the footnote.
+        let over: Vec<_> = find_in_scene(&b, id, &query("t and")).into_iter().map(|f| f.0).collect();
+        assert_eq!(over, [scene]);
+        assert!(find_in_scene(&b, NodeId(99), &query("salt")).is_empty());
+    }
+
+    #[test]
+    fn footnotes_and_tables_are_replaced_too() {
+        let (mut b, id) = book_with(with_inner(), EnglishUs);
+        assert_eq!(replace_all(&mut b, &[id], &query("salt"), "sand"), 8);
+        b.check();
+        let expect =
+            ["sand [Sea sand. Rock sand.] and [Not sanded] sand", "sand trade", "No", "sand", "sand"];
+        assert_eq!(b.node(id).text.readable(), expect);
+        // What is only in a cell changes nothing else.
+        let before = b.node(id).text.clone();
+        assert_eq!(replace_all(&mut b, &[id], &query("no"), "Yes"), 2);
+        let after = &b.node(id).text;
+        assert_eq!(after.readable()[2], "Yes");
+        assert!(Arc::ptr_eq(&before.paras()[2], &after.paras()[2]));
+    }
+
+    #[test]
+    fn words_in_lists() {
+        assert!(contains("Der Straßenbau", " strasse ", Language::German));
+        assert!(contains("anything", "  ", EnglishUs) && !contains("Isparta", "ıs", EnglishUs));
     }
 
     #[test]

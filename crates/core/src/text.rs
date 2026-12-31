@@ -4,10 +4,11 @@
 //! inside one paragraph. Paragraphs are shared (`Arc`), so cloning a whole book for undo or
 //! for saving in the background is cheap.
 
-use crate::{AssetId, CommentId, Table};
+use crate::{AssetId, CommentId, Table, lang::words};
 use serde::{Deserialize, Serialize};
 use std::{ops::Range, sync::Arc};
-use unicode_segmentation::UnicodeSegmentation;
+
+mod cursor;
 
 /// Character styles, combined as bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -248,16 +249,23 @@ impl Para {
 
     /// With the words of its footnotes or its table. A caption does not count.
     pub fn word_count(&self) -> usize {
-        let own = if self.is_block() { 0 } else { self.text.unicode_words().count() };
+        let own = if self.is_block() { 0 } else { words::count(&self.text) };
         own + self.inners().map(|(_, t)| t.word_count()).sum::<usize>()
     }
 
     /// The texts inside this one: its footnotes, or the cells of its table.
-    fn inners(&self) -> impl Iterator<Item = (Part, &Text)> {
+    pub(crate) fn inners(&self) -> impl Iterator<Item = (Part, &Text)> {
         let notes = self.notes.iter().enumerate().map(|(n, t)| (Part::Note(n), &**t));
         let rows = self.table.iter().flat_map(|t| t.rows.iter().enumerate());
         let cells = rows.flat_map(|(r, row)| row.iter().enumerate().map(move |(c, t)| (Part::Cell(r, c), t)));
         notes.chain(cells)
+    }
+
+    pub(crate) fn inner_mut(&mut self, part: Part) -> Option<&mut Text> {
+        match part {
+            Part::Note(n) => self.notes.get_mut(n).map(Arc::make_mut),
+            Part::Cell(row, column) => Arc::make_mut(self.table.as_mut()?).rows.get_mut(row)?.get_mut(column),
+        }
     }
 
     /// The words as lines without formats, for comparing and for other programs: footnotes in
@@ -366,11 +374,7 @@ impl Text {
     }
     pub fn inner_mut(&mut self, at: Inner) -> Option<&mut Text> {
         self.inner(at)?;
-        let p = self.para_mut(at.para);
-        match at.part {
-            Part::Note(n) => p.notes.get_mut(n).map(Arc::make_mut),
-            Part::Cell(row, column) => Arc::make_mut(p.table.as_mut()?).rows.get_mut(row)?.get_mut(column),
-        }
+        self.para_mut(at.para).inner_mut(at.part)
     }
     /// Whether this may stand in a footnote or a cell.
     pub fn is_simple(&self) -> bool {
@@ -552,53 +556,6 @@ impl Text {
             }
         }
         any
-    }
-
-    // --- moving through the text -------------------------------------------------------
-
-    pub fn next(&self, pos: Pos) -> Pos {
-        let pos = self.clamp(pos);
-        match self.paras[pos.para].text[pos.byte..].graphemes(true).next() {
-            Some(g) => Pos::new(pos.para, pos.byte + g.len()),
-            None if pos.para + 1 < self.paras.len() => Pos::new(pos.para + 1, 0),
-            None => pos,
-        }
-    }
-    pub fn prev(&self, pos: Pos) -> Pos {
-        let pos = self.clamp(pos);
-        match self.paras[pos.para].text[..pos.byte].graphemes(true).next_back() {
-            Some(g) => Pos::new(pos.para, pos.byte - g.len()),
-            None if pos.para > 0 => Pos::new(pos.para - 1, self.paras[pos.para - 1].text.len()),
-            None => pos,
-        }
-    }
-    /// End of the current or next word.
-    pub fn next_word(&self, pos: Pos) -> Pos {
-        let pos = self.clamp(pos);
-        let text = &self.paras[pos.para].text;
-        if pos.byte == text.len() {
-            return self.next(pos);
-        }
-        let end = text.unicode_word_indices().map(|(i, w)| i + w.len()).find(|&e| e > pos.byte);
-        Pos::new(pos.para, end.unwrap_or(text.len()))
-    }
-    /// Start of the current or previous word.
-    pub fn prev_word(&self, pos: Pos) -> Pos {
-        let pos = self.clamp(pos);
-        if pos.byte == 0 {
-            return self.prev(pos);
-        }
-        let text = &self.paras[pos.para].text;
-        let start = text.unicode_word_indices().map(|(i, _)| i).take_while(|&i| i < pos.byte).last();
-        Pos::new(pos.para, start.unwrap_or(0))
-    }
-    /// The word around a position, or an empty range.
-    pub fn word_at(&self, pos: Pos) -> Range<Pos> {
-        let pos = self.clamp(pos);
-        let text = &self.paras[pos.para].text;
-        let word = text.unicode_word_indices().find(|(i, w)| *i <= pos.byte && pos.byte <= i + w.len());
-        let (s, e) = word.map_or((pos.byte, pos.byte), |(i, w)| (i, i + w.len()));
-        Pos::new(pos.para, s)..Pos::new(pos.para, e)
     }
 
     /// The footnote at a place: the one right after it.

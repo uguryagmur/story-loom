@@ -1,8 +1,8 @@
 //! The parts inside a Word or Excel file and how they refer to each other.
 
-use super::archive::{Archive, damaged};
+use super::archive::Archive;
+use super::notice::{Problem, damaged};
 use super::{encoding, styles::attr, words::fold};
-use crate::IoError;
 use loom_core::lang;
 use quick_xml::{
     Reader,
@@ -24,12 +24,12 @@ impl<'a> Xml<'a> {
     }
 
     /// What comes next, or nothing at the end. Empty elements have a start and an end, too.
-    pub fn event(&mut self) -> Result<Option<Event<'a>>, IoError> {
+    pub fn event(&mut self) -> Result<Option<Event<'a>>, Problem> {
         let event = self.reader.read_event().map_err(damaged)?;
         match event {
             Event::Start(_) => self.open += 1,
             Event::End(_) => self.open = self.open.saturating_sub(1),
-            Event::Eof if self.open > 0 => return Err(damaged("it ends in the middle")),
+            Event::Eof if self.open > 0 => return Err(Problem::Damaged),
             Event::Eof => return Ok(None),
             _ => {}
         }
@@ -37,14 +37,14 @@ impl<'a> Xml<'a> {
     }
 
     /// Leaves out the rest of an element that has just started.
-    pub fn skip(&mut self, start: &BytesStart) -> Result<(), IoError> {
+    pub fn skip(&mut self, start: &BytesStart) -> Result<(), Problem> {
         self.reader.read_to_end(start.name()).map_err(damaged)?;
         self.open = self.open.saturating_sub(1);
         Ok(())
     }
 }
 
-pub fn text(zip: &mut Archive, name: &str) -> Result<Option<String>, IoError> {
+pub fn text(zip: &mut Archive, name: &str) -> Result<Option<String>, Problem> {
     Ok(zip.read(name)?.map(|b| match encoding::utf16(&b) {
         Some(s) => s,
         None => String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
@@ -59,7 +59,7 @@ pub struct Relation {
     pub target: String,
 }
 
-pub fn relations(zip: &mut Archive, part: &str) -> Result<Vec<Relation>, IoError> {
+pub fn relations(zip: &mut Archive, part: &str) -> Result<Vec<Relation>, Problem> {
     let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
     let slash = if folder.is_empty() { "" } else { "/" };
     let Some(xml) = text(zip, &format!("{folder}{slash}_rels/{file}.rels"))? else { return Ok(vec![]) };
@@ -90,7 +90,7 @@ pub fn relations(zip: &mut Archive, part: &str) -> Result<Vec<Relation>, IoError
 }
 
 /// Title and author from the document properties.
-pub fn properties(xml: &str) -> Result<(String, String), IoError> {
+pub fn properties(xml: &str) -> Result<(String, String), Problem> {
     let (mut title, mut author, mut field) = (String::new(), String::new(), String::new());
     let mut xml = Xml::new(xml);
     while let Some(event) = xml.event()? {
@@ -116,20 +116,27 @@ pub fn properties(xml: &str) -> Result<(String, String), IoError> {
     Ok((title.trim().into(), author.trim().into()))
 }
 
-/// Whether a header or footer says more than the number of the page.
-pub fn has_words(xml: &str) -> Result<bool, IoError> {
-    let (mut xml, mut in_text) = (Xml::new(xml), false);
+/// The words of a header or footer, unless it only has the number of the page.
+pub fn words(xml: &str) -> Result<Option<String>, Problem> {
+    let (mut xml, mut in_text, mut out) = (Xml::new(xml), false, String::new());
     while let Some(event) = xml.event()? {
-        if in_text && characters(&event).is_some_and(|s| s.contains(char::is_alphabetic)) {
-            return Ok(true);
+        if in_text && let Some(s) = characters(&event) {
+            out += &s;
         }
         match event {
             Event::Start(e) => in_text = e.local_name().as_ref() == "t",
-            Event::End(_) => in_text = false,
+            Event::Empty(e) if matches!(e.local_name().as_ref(), "tab" | "br") => out.push(' '),
+            Event::End(e) => {
+                in_text = false;
+                if e.local_name().as_ref() == "p" {
+                    out.push(' ');
+                }
+            }
             _ => {}
         }
     }
-    Ok(false)
+    let out = super::words::squeeze(&out);
+    Ok(out.contains(char::is_alphabetic).then_some(out))
 }
 
 /// The text in an event, with `&amp;` and the like resolved.

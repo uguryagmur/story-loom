@@ -48,10 +48,10 @@ impl Looks<'_> {
 
     /// Short, and not a number. `strict` leaves out what could be a sentence.
     fn could_be_title(&self, i: usize, strict: bool) -> bool {
-        const SPOKEN: [char; 9] = ['-', '–', '—', '“', '"', '‘', '\'', '«', '„'];
-        const NEVER_LAST: [char; 4] = ['.', ',', ';', ':'];
-        const RARELY_LAST: [char; 7] = ['!', '?', '…', '"', '”', '’', '»'];
-        let text = self.lines[i].para.text.trim();
+        const SPOKEN: [char; 11] = ['-', '–', '—', '“', '"', '‘', '\'', '«', '„', '「', '『'];
+        const NEVER_LAST: [char; 9] = ['.', ',', ';', ':', '。', '，', '、', '।', '،'];
+        let text = self.lines[i].text();
+        let text = text.trim();
         self.has_look(i)
             && self.lines[i].para.kind == ParaKind::Body
             && self.lines[i].words() <= 8
@@ -59,7 +59,7 @@ impl Looks<'_> {
             && text.contains(char::is_alphanumeric)
             && !text.starts_with(SPOKEN)
             && !text.ends_with(NEVER_LAST)
-            && !(strict && text.ends_with(RARELY_LAST))
+            && !(strict && text.ends_with(words::ENDS))
             && words::numbered(text).is_none()
     }
 

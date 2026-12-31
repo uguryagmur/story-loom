@@ -1,6 +1,7 @@
 //! Binder, editor and inspector.
 
 mod binder;
+pub mod comments;
 mod inspector;
 mod split;
 mod status;
@@ -9,7 +10,7 @@ pub mod volume;
 
 use crate::{
     cx::Cx,
-    editor::{Editor, Layout, page_width},
+    editor::{Editor, Layout, page_width, place, remarks},
     i18n::tr,
     icons,
     tree::{self, Row},
@@ -128,6 +129,7 @@ impl WriteView {
         }
         self.keys(ui, cx);
         let List { rows, words, .. } = self.list(cx);
+        self.find_place(ui.ctx(), cx, &rows);
         self.follow(cx, &rows);
         let page = self.page(cx, &rows);
         if cx.nav.focus {
@@ -191,6 +193,7 @@ impl WriteView {
             .frame(Frame::new().fill(t.bg))
             .show(ui, |ui| self.middle(ui, cx, &rows, &page));
         self.watch_comments(cx);
+        self.go_to_comment(cx);
         if std::mem::take(&mut self.binder.added) {
             self.start_writing(cx);
         }
@@ -286,6 +289,28 @@ impl WriteView {
         }
     }
 
+    /// Something was undone in a footnote or cell of a scene that is not shown.
+    fn find_place(&mut self, ctx: &Context, cx: &mut Cx, rows: &[Row]) {
+        if let Some((TextRef::Inner(id, _), _)) = place::wanted(ctx)
+            && tree::find(rows, id).is_some()
+            && !self.page(cx, rows).texts.contains(&TextRef::Scene(id))
+        {
+            cx.nav.node = Some(id);
+        }
+    }
+    /// The next comment of an editor may be in another scene.
+    fn go_to_comment(&mut self, cx: &mut Cx) {
+        let Some(found) = self.inspector.comments.go.take() else { return };
+        if let Some(split) = &mut self.split {
+            split.active = false;
+        }
+        // Selected here, so that the cursor does not go to the start of the scene.
+        cx.nav.node = remarks::scene_of(found.at).or(cx.nav.node);
+        self.selected = cx.nav.node;
+        self.binder.reveal = true;
+        self.editor.select(found.at, found.range);
+    }
+
     /// Keeps the selection valid and in step with the cursor.
     fn follow(&mut self, cx: &mut Cx, rows: &[Row]) {
         if cx.nav.node.is_none_or(|id| tree::find(rows, id).is_none()) {
@@ -303,7 +328,7 @@ impl WriteView {
             }
             return;
         }
-        let Some((TextRef::Scene(id), _)) = self.editor.place() else { return };
+        let Some(id) = self.editor.place().and_then(|p| remarks::scene_of(p.0)) else { return };
         if self.cursor.replace(id) != Some(id) && self.scope != Scope::Scene && tree::find(rows, id).is_some()
         {
             (cx.nav.node, self.selected) = (Some(id), Some(id));
@@ -371,7 +396,7 @@ impl WriteView {
         if let Some(id) = open.filter(|c| cx.book.comments.contains_key(c)) {
             self.toggle_inspector(true);
             self.inspector.tab = Tab::Comments;
-            self.inspector.show_comment = Some((id, Some(id) > newest));
+            self.inspector.comments.show = Some((id, Some(id) > newest));
         }
     }
 
@@ -497,7 +522,8 @@ impl WriteView {
     fn focus(&mut self, ui: &mut Ui, cx: &mut Cx, page: &Page) {
         let t = cx.theme;
         let busy = Popup::is_any_open(ui.ctx()) || ui.memory(|m| m.top_modal_layer().is_some());
-        if !busy && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if !busy && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) && !self.editor.step_out(cx)
+        {
             cx.nav.focus = false;
         }
         let all = ui.max_rect();

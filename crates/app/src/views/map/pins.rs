@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{count, tr},
     icons, playback,
     theme::{Theme, mix},
     widgets,
@@ -109,7 +109,7 @@ impl MapView {
             }
             Mark::Place(id) => {
                 let count = self.stage.guests.get(&id).map_or(0, Vec::len);
-                let count = format!("{count} {}", if count == 1 { tr("scene") } else { tr("scenes") });
+                let count = count!(count, "{n} scene", "{n} scenes");
                 let tagline = cx.book.sheets.get(&id).map_or("", |s| &s.tagline);
                 let body = if tagline.is_empty() { count } else { format!("{tagline}\n{count}") };
                 (sheet_name(cx.book, id).to_owned(), body)
@@ -160,7 +160,7 @@ impl MapView {
         let rect = Rect::from_center_size(at, Vec2::splat(SCENE * 2.0));
         let id = Id::unique(("map-rest", target_key(self.target(all[0]))));
         let r = ui.interact(rect, id, Sense::CLICK);
-        let name = format!("{} {}", hidden.len(), tr("more scenes here"));
+        let name = count!(hidden.len(), "{n} more scene here", "{n} more scenes here");
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
         if !r.hovered() && !Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r)) {
             return;

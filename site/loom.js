@@ -4,18 +4,18 @@
   const demo = document.querySelector(".loom-demo");
   // [key, name, who that is], from top to bottom as they lie on the loom.
   const PEOPLE = [
-    ["e", "Ela Tuna", "Mapmaker"],
-    ["s", "Suna Tuna", "Her younger sister"],
-    ["i", "İlyas", "Ferry captain"],
+    ["e", "Clara Reed", "Mapmaker"],
+    ["s", "Ruth Reed", "Her younger sister"],
+    ["i", "Amos", "Ferry captain"],
     ["h", "Dr Holt", "Collector of charts"],
-    ["f", "Rıza Tuna", "The father, gone for eight years"],
-    ["m", "Meryem", "Keeper of the archive"],
-    ["c", "Çağan", "Customs officer"],
-    ["n", "Nil", "İlyas's daughter"],
-    ["a", "Aunt Şükran", "Knows more than she says"],
-    ["k", "Kerem", "Diver"],
+    ["f", "Thomas Reed", "The father, gone for eight years"],
+    ["m", "Hannah", "Keeper of the archive"],
+    ["c", "Grant", "Customs officer"],
+    ["n", "Nell", "Amos's daughter"],
+    ["a", "Aunt Margaret", "Knows more than she says"],
+    ["k", "Owen", "Diver"],
     ["v", "Viola Holt", "Her father's accountant"],
-    ["o", "Old Osman", "The last lamp keeper"],
+    ["o", "Old Walter", "The last lamp keeper"],
   ];
   const PLOTLINES = [
     ["M", "The missing island"],
@@ -23,32 +23,32 @@
     ["D", "The debt"],
     ["A", "The archive"],
     ["H", "Holt's collection"],
-    ["L", "Nil and Kerem"],
+    ["L", "Nell and Owen"],
   ];
-  const PLACES = {"l": "The lighthouse", "k": "Kızılada harbour", "o": "Open sea", "a": "The archive", "i": "The island", "h": "Holt House", "d": "The drowned village"};
+  const PLACES = {"l": "The lighthouse", "k": "Redcliff harbour", "o": "Open sea", "a": "The archive", "i": "The island", "h": "Holt House", "d": "The drowned village"};
   const BOOKS = [
     ["The Salt Road", [
-      ["The Letter", [["A key without a door", "esa", "l", "MS", 1900], ["Suna counts the cost", "sea", "l", "SD", 1400], ["The map in the stove", "e", "l", "M", 900]]],
-      ["Kızılada", [["The ferry captain", "ein", "k", "M", 2100], ["An offer", "shv", "k", "DH", 1700], ["Papers, please", "sc", "k", "D", 1100]]],
-      ["The Archive", [["Meryem opens a drawer", "me", "a", "AM", 1600], ["Two signatures", "emh", "a", "AH", 1800], ["What the father wrote", "fm", "a", "A", 2300]]],
-      ["Sisters", [["The quarrel on the stairs", "se", "l", "S", 2000], ["What Suna burned", "sf", "l", "S", 1200], ["Aunt Şükran's tea", "ase", "l", "SA", 1300]]],
-      ["Eleven Waves", [["Ela goes on board", "ei", "o", "M", 1500], ["The big one", "ie", "o", "M", 1900], ["A light behind them", "ihv", "o", "MH", 1000]]],
-      ["The Chase", [["Çağan makes a call", "ch", "k", "DH", 900], ["Suna follows", "scn", "k", "DS", 1400], ["Fog", "ei", "o", "M", 1700]]],
+      ["The Letter", [["A key without a door", "esa", "l", "MS", 1900], ["Ruth counts the cost", "sea", "l", "SD", 1400], ["The map in the stove", "e", "l", "M", 900]]],
+      ["Redcliff", [["The ferry captain", "ein", "k", "M", 2100], ["An offer", "shv", "k", "DH", 1700], ["Papers, please", "sc", "k", "D", 1100]]],
+      ["The Archive", [["Hannah opens a drawer", "me", "a", "AM", 1600], ["Two signatures", "emh", "a", "AH", 1800], ["What the father wrote", "fm", "a", "A", 2300]]],
+      ["Sisters", [["The quarrel on the stairs", "se", "l", "S", 2000], ["What Ruth burned", "sf", "l", "S", 1200], ["Aunt Margaret's tea", "ase", "l", "SA", 1300]]],
+      ["Eleven Waves", [["Clara goes on board", "ei", "o", "M", 1500], ["The big one", "ie", "o", "M", 1900], ["A light behind them", "ihv", "o", "MH", 1000]]],
+      ["The Chase", [["Grant makes a call", "ch", "k", "DH", 900], ["Ruth follows", "scn", "k", "DS", 1400], ["Fog", "ei", "o", "M", 1700]]],
       ["Low Tide", [["One hour a day", "eih", "i", "MD", 2200], ["The door", "es", "i", "MS", 1800], ["The room below", "esf", "i", "MSA", 2600]]],
     ]],
     ["The Drowned Map", [
-      ["After the Tide", [["Nobody believes them", "esc", "k", "M", 1500], ["Holt sends flowers", "sv", "l", "DH", 1200], ["Nil finds a coin", "ni", "k", "L", 1000]]],
-      ["The Diver", [["Kerem goes down", "kn", "o", "L", 1900], ["Roofs under water", "kne", "d", "LM", 2400], ["Bad air", "nk", "d", "L", 1300]]],
+      ["After the Tide", [["Nobody believes them", "esc", "k", "M", 1500], ["Holt sends flowers", "sv", "l", "DH", 1200], ["Nell finds a coin", "ni", "k", "L", 1000]]],
+      ["The Diver", [["Owen goes down", "kn", "o", "L", 1900], ["Roofs under water", "kne", "d", "LM", 2400], ["Bad air", "nk", "d", "L", 1300]]],
       ["Holt House", [["Forty clocks", "eh", "h", "H", 2000], ["Viola's ledger", "vs", "h", "HD", 1700], ["The empty frame", "vh", "h", "H", 1100]]],
-      ["The Second Archive", [["A shelf that is not there", "mo", "a", "A", 1600], ["Old Osman talks", "om", "l", "A", 2100], ["Meryem lies", "me", "a", "AM", 1200]]],
-      ["Paid in Salt", [["Suna signs", "svh", "h", "DHS", 1500], ["The ferry is sold", "in", "k", "DL", 1800], ["Ela finds out", "es", "l", "SD", 2200]]],
-      ["Below", [["The bell in the church", "ken", "d", "ML", 2500], ["What Rıza hid", "fo", "d", "A", 1900], ["The rope", "nk", "d", "L", 1000]]],
-      ["Storm Warning", [["Everyone leaves", "ic", "k", "D", 1300], ["Ela stays", "eo", "l", "MS", 1600], ["The lamp goes out", "oea", "l", "MA", 2300]]],
+      ["The Second Archive", [["A shelf that is not there", "mo", "a", "A", 1600], ["Old Walter talks", "om", "l", "A", 2100], ["Hannah lies", "me", "a", "AM", 1200]]],
+      ["Paid in Salt", [["Ruth signs", "svh", "h", "DHS", 1500], ["The ferry is sold", "in", "k", "DL", 1800], ["Clara finds out", "es", "l", "SD", 2200]]],
+      ["Below", [["The bell in the church", "ken", "d", "ML", 2500], ["What Thomas hid", "fo", "d", "A", 1900], ["The rope", "nk", "d", "L", 1000]]],
+      ["Storm Warning", [["Everyone leaves", "ic", "k", "D", 1300], ["Clara stays", "eo", "l", "MS", 1600], ["The lamp goes out", "oea", "l", "MA", 2300]]],
     ]],
     ["The Last Lamp", [
-      ["Dark Coast", [["Eleven ships", "ci", "o", "D", 1400], ["Suna lights a fire", "sa", "l", "S", 1100], ["A name in the log", "eo", "l", "A", 0]]],
+      ["Dark Coast", [["Eleven ships", "ci", "o", "D", 1400], ["Ruth lights a fire", "sa", "l", "S", 1100], ["A name in the log", "eo", "l", "A", 0]]],
       ["The Auction", [["Lot 41", "hve", "h", "HM", 1900], ["Viola raises her hand", "vhs", "h", "HD", 800], ["The wrong map", "eh", "h", "HM", 0]]],
-      ["Rıza", [["The man on the pier", "fsea", "k", "SA", 600], ["Eight years", "fe", "l", "SA", 0]]],
+      ["Thomas", [["The man on the pier", "fsea", "k", "SA", 600], ["Eight years", "fe", "l", "SA", 0]]],
       ["The Way Back", [["All in one boat", "iesnk", "o", "MLS", 0], ["The drowned bell rings", "ken", "d", "ML", 0], ["Holt alone", "h", "i", "H", 0]]],
       ["The Last Lamp", [["High water", "esih", "i", "MSDH", 0], ["Light", "seofm", "l", "MSA", 0]]],
     ]],
@@ -59,8 +59,8 @@
     [30, 42, "The missing shelf"], [36, 50, "The bell"], [41, 54, "The lamp"],
   ];
   const NOTES = [
-    [1, 32, "Suna lies"], [7, 7, "Who has the map?"], [12, 26, "Winter"], [18, 20, "Check the tide tables"],
-    [33, 46, "Viola changes sides"], [37, 37, "Rıza is alive"], [42, 54, "Told backwards?"],
+    [1, 32, "Ruth lies"], [7, 7, "Who has the map?"], [12, 26, "Winter"], [18, 20, "Check the tide tables"],
+    [33, 46, "Viola changes sides"], [37, 37, "Thomas is alive"], [42, 54, "Told backwards?"],
   ];
   const ORDER = "mofesainkvhc";
   const COLORS = {

@@ -1,6 +1,6 @@
 //! What changed between two versions of a scene.
 
-use crate::Text;
+use crate::{Text, lang::words::is_unspaced};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use unicode_segmentation::UnicodeSegmentation;
@@ -22,7 +22,7 @@ const ALIKE: f32 = 0.5;
 /// Longer stretches of changed paragraphs are paired in halves (old × new paragraphs).
 const MOST_PAIRS: usize = 250_000;
 
-/// Word-by-word comparison, paragraph by paragraph.
+/// Word-by-word comparison, paragraph by paragraph; character by character in Chinese and Japanese.
 pub fn compare(old: &Text, new: &Text) -> Vec<Line> {
     let (old, new) = (old.readable(), new.readable());
     let (old, new): (Vec<_>, Vec<_>) =
@@ -78,12 +78,22 @@ fn pair(old: &[&str], new: &[&str], out: &mut Vec<Line>) {
 }
 
 fn word_hashes(p: &str) -> Vec<u64> {
-    let hash = |w: &str| {
+    let hash = |w: &dyn Fn(&mut DefaultHasher)| {
         let mut h = DefaultHasher::new();
-        w.hash(&mut h);
+        w(&mut h);
         h.finish()
     };
-    let mut out: Vec<u64> = p.unicode_words().map(hash).collect();
+    let mut out: Vec<u64> = vec![];
+    let mut before = None;
+    for word in p.unicode_words() {
+        out.push(hash(&|h| word.hash(h)));
+        // All Chinese paragraphs share many characters, but only versions of one also share pairs.
+        let single = is_unspaced(word).then_some(word);
+        if let (Some(a), Some(b)) = (before, single) {
+            out.push(hash(&|h| (a, b).hash(h)));
+        }
+        before = single;
+    }
     out.sort_unstable();
     out
 }
@@ -107,19 +117,33 @@ fn likeness(a: &[u64], b: &[u64]) -> f32 {
 fn words(old: &str, new: &str) -> Line {
     let old: Vec<&str> = old.split_word_bounds().collect();
     let new: Vec<&str> = new.split_word_bounds().collect();
+    let ops = capture_diff_slices(Algorithm::Myers, &old, &new);
+    // A single character that stayed by chance between two changed ones only makes them hard to read.
+    let by_chance = |i: usize| {
+        let word = &old[ops[i].old_range()];
+        ops[i].tag() == DiffTag::Equal
+            && (0 < i && i + 1 < ops.len())
+            && matches!(word, [w] if is_unspaced(w) && w.chars().nth(1).is_none())
+    };
     let mut out = Line::new();
     let mut push = |change, words: &[&str]| match out.last_mut() {
         _ if words.is_empty() => {}
         Some((last, s)) if *last == change => s.extend(words.iter().copied()),
         _ => out.push((change, words.concat())),
     };
-    for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
-        if op.tag() == DiffTag::Equal {
-            push(Same, &old[op.old_range()]);
+    let mut i = 0;
+    while i < ops.len() {
+        if ops[i].tag() == DiffTag::Equal {
+            push(Same, &old[ops[i].old_range()]);
         } else {
-            push(Removed, &old[op.old_range()]);
-            push(Added, &new[op.new_range()]);
+            let first = &ops[i];
+            while i + 2 < ops.len() && by_chance(i + 1) {
+                i += 2;
+            }
+            push(Removed, &old[first.old_range().start..ops[i].old_range().end]);
+            push(Added, &new[first.new_range().start..ops[i].new_range().end]);
         }
+        i += 1;
     }
     out
 }
@@ -127,8 +151,12 @@ fn words(old: &str, new: &str) -> Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Format, Para, Table};
     use proptest::prelude::*;
-    use std::time::{Duration, Instant};
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
 
     fn diff(old: &str, new: &str) -> Vec<Line> {
         compare(&old.into(), &new.into())
@@ -159,6 +187,55 @@ mod tests {
                     part(Added, "köyde"),
                     part(Same, ", tek başına bekledi.")
                 ],
+            ]
+        );
+    }
+
+    #[test]
+    fn without_spaces_characters_are_compared() {
+        assert_eq!(
+            diff("他昨天去了北京，很高兴。", "他昨天去了上海，很高兴。"),
+            [[
+                part(Same, "他昨天去了"),
+                part(Removed, "北京"),
+                part(Added, "上海"),
+                part(Same, "，很高兴。")
+            ]]
+        );
+        // The one character that both have in the middle stays with its neighbours.
+        assert_eq!(
+            diff("今日は東の京へ行った。", "今日は西の都へ行った。"),
+            [[
+                part(Same, "今日は"),
+                part(Removed, "東の京"),
+                part(Added, "西の都"),
+                part(Same, "へ行った。")
+            ]]
+        );
+        // Other sentences share characters, but not their neighbourhood.
+        assert_eq!(diff("他说他不知道我们去了哪里", "我们知道的事他都不说了").len(), 2);
+    }
+
+    #[test]
+    fn footnotes_and_tables_show_their_changes() {
+        let text = |note: &str, cell: &str| -> Text {
+            let mut p = Para::plain("The sea");
+            p.push_note(Arc::new(note.into()), Format::default());
+            let mut table = Table::new(1, 2);
+            (table.rows[0][0], table.rows[0][1]) = ("Depth of the sea".into(), cell.into());
+            vec![p, Para::table(table, "Numbers")].into()
+        };
+        assert_eq!(
+            compare(&text("Black water", "20"), &text("Blue water", "30")),
+            [
+                vec![
+                    part(Same, "The sea ["),
+                    part(Removed, "Black"),
+                    part(Added, "Blue"),
+                    part(Same, " water]")
+                ],
+                vec![part(Same, "Numbers")],
+                vec![part(Same, "Depth of the sea | "), part(Removed, "20"), part(Added, "30")],
             ]
         );
     }
@@ -215,7 +292,7 @@ mod tests {
     proptest! {
         #[test]
         fn both_versions_can_be_read_back(
-            old in "([abış]{1,2}|[ ,.’\n]|👩‍🚀){0,40}", new in "([abış]{1,2}|[ ,.’\n]|👩‍🚀){0,40}",
+            old in "([abış日本の]{1,2}|[ ,.’\n]|👩‍🚀){0,40}", new in "([abış日本の]{1,2}|[ ,.’\n]|👩‍🚀){0,40}",
             cut in 0usize..40, mixed: bool,
         ) {
             // Half of the time the new text continues like the old one, as real versions do.

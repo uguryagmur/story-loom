@@ -27,7 +27,7 @@ impl MapView {
         }
         let text = tr("Drag onto the map, or click one and then the map.");
         ui.label(widgets::text(text, 12.5, 400.0, t.muted));
-        widgets::search(ui, &t, tr("Search places and scenes"), tr("Search"), &mut self.query);
+        widgets::search(ui, &t, tr("Search places and scenes"), tr("Search##verb"), &mut self.query);
         let rows = self.rows(cx);
         if rows.is_empty() {
             ui.add_space(12.0);
@@ -58,7 +58,7 @@ impl MapView {
         let scenes = scenes.into_iter().map(|(i, id)| Row::Item(PinTarget::Scene(id), Some(i)));
         let scenes: Vec<Row> = scenes.collect();
         let mut out = vec![];
-        for (name, mut group) in [(tr("Places"), places), (tr("Scenes"), scenes)] {
+        for (name, mut group) in [(tr("Places##in the story"), places), (tr("Scenes"), scenes)] {
             if !group.is_empty() {
                 out.push(Row::Head(name, group.len()));
                 out.append(&mut group);
@@ -90,14 +90,16 @@ impl MapView {
                 let y = y + 3.0;
                 let name = widgets::line(ui, widgets::text(name, 11.5, 600.0, t.muted), 120.0);
                 widgets::paint_line(ui, x + 2.0, y, name);
-                let count = widgets::line(ui, widgets::text(count.to_string(), 11.5, 450.0, t.muted), 60.0);
+                let count =
+                    widgets::line(ui, widgets::text(widgets::number(count), 11.5, 450.0, t.muted), 60.0);
                 widgets::paint_line(ui, rect.right() - 8.0 - count.size().x, y, count);
                 return;
             }
             Row::Book(at, count) => {
                 let Some(stretch) = self.stage.line.books.get(at) else { return };
                 let after = spine(ui, ui.painter(), &t, x + 7.0, y, &stretch.book) + 8.0;
-                let count = widgets::line(ui, widgets::text(count.to_string(), 11.5, 450.0, t.muted), 60.0);
+                let count =
+                    widgets::line(ui, widgets::text(widgets::number(count), 11.5, 450.0, t.muted), 60.0);
                 let right = rect.right() - 8.0 - count.size().x;
                 widgets::paint_line(ui, right, y, count);
                 let name = widgets::text(&stretch.book.name, 12.5, 600.0, t.text);

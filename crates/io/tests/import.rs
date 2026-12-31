@@ -3,10 +3,18 @@
 
 #[path = "import/excel.rs"]
 mod excel;
+#[path = "import/fountain.rs"]
+mod fountain;
+#[path = "import/languages.rs"]
+mod languages;
+#[path = "import/notes.rs"]
+mod notes;
+#[path = "import/remarks.rs"]
+mod remarks;
 #[path = "import/word.rs"]
 mod word;
 
-use loom_core::{Align, Book, CommentId, Highlight, Language, Para, ParaKind, SheetKind, Style};
+use loom_core::{Align, Book, CommentId, Edit, Highlight, Language, Para, ParaKind, SheetKind, Style, Text};
 use loom_io::import::*;
 use std::io::{Cursor, Read, Write};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -79,15 +87,54 @@ fn checked(bytes: &[u8]) -> Manuscript {
 fn paras(m: &Manuscript) -> Vec<&Para> {
     m.chapters.iter().flat_map(|c| &c.scenes).flat_map(|s| s.paras()).map(|p| &**p).collect()
 }
+/// A paragraph with its footnotes in brackets, a table with its rows below the caption.
+fn readable(p: &Para) -> Vec<String> {
+    let mut lines = p.readable();
+    if p.table.is_some() && lines[0].is_empty() {
+        lines.remove(0);
+    }
+    lines
+}
 /// `part/title[scene|scene]`, paragraphs joined with a slash.
 fn shape(m: &Manuscript) -> Vec<String> {
-    let scenes = |c: &Chapter| c.scenes.iter().map(|s| s.plain().replace('\n', " / ")).collect::<Vec<_>>();
+    let lines = |s: &Text| s.paras().iter().flat_map(|p| readable(p)).collect::<Vec<_>>().join(" / ");
+    let scenes = |c: &Chapter| c.scenes.iter().map(lines).collect::<Vec<_>>();
     let part = |c: &Chapter| c.part.as_ref().map_or(String::new(), |p| format!("{p}/"));
     m.chapters.iter().map(|c| format!("{}{}[{}]", part(c), c.title, scenes(c).join("|"))).collect()
+}
+/// The words of the comments.
+fn said(m: &Manuscript) -> Vec<&str> {
+    m.comments.iter().map(|c| c.text.as_str()).collect()
 }
 /// The stretches of a paragraph that have this style.
 fn with_style(p: &Para, style: Style) -> Vec<&str> {
     p.segments().into_iter().filter(|(_, f)| f.style.has(style)).map(|(r, _)| &p.text[r]).collect()
+}
+/// The commented words with what the comment says: + for new words, − for deleted ones.
+fn changes(m: &Manuscript) -> Vec<(String, String)> {
+    let mut out: Vec<(String, u64, String)> = vec![];
+    let texts = || m.chapters.iter().flat_map(|c| &c.scenes);
+    for p in texts().flat_map(|t| std::iter::once(t).chain(t.inners().map(|i| i.1))).flat_map(|t| t.paras()) {
+        for (r, f) in p.segments() {
+            let Some(id) = f.comment.map(|c| c.0) else { continue };
+            let c = &m.comments[id as usize];
+            let change = match c.from.as_ref().and_then(|f| f.change.as_ref()) {
+                Some(Edit::Inserted) => "+".into(),
+                Some(Edit::Deleted(words)) => format!("−{words}"),
+                Some(Edit::DeletedBefore(words)) => format!("{words}−"),
+                Some(Edit::Replaced(words)) => format!("−{words} +"),
+                None => String::new(),
+            };
+            let author = c.from.as_ref().map_or("", |f| f.author.as_str());
+            let said = [author, &change, &c.text].into_iter().filter(|s| !s.is_empty());
+            let said = said.collect::<Vec<_>>().join(" ");
+            match out.last_mut() {
+                Some(last) if last.1 == id => last.0 += &p.text[r],
+                _ => out.push((p.text[r].into(), id, said)),
+            }
+        }
+    }
+    out.into_iter().map(|(words, _, said)| (words, said)).collect()
 }
 /// All words of the document that are missing in the manuscript.
 fn left_out(bytes: &[u8]) -> Vec<String> {
@@ -115,7 +162,7 @@ fn left_out(bytes: &[u8]) -> Vec<String> {
     let mut there = format!("{} ", m.title);
     for c in &m.chapters {
         there += &format!("{} {} ", c.part.clone().unwrap_or_default(), c.title);
-        there.extend(c.scenes.iter().map(|s| s.plain() + " "));
+        there.extend(c.scenes.iter().flat_map(|s| s.readable()).map(|l| l + " "));
     }
     let mut there: Vec<&str> = there.split_whitespace().collect();
     let mut missing = vec![];
@@ -154,7 +201,7 @@ fn a_turkish_novel_with_heading_styles() {
     use ParaKind::*;
     let kinds: Vec<_> = all[2..8].iter().map(|p| p.kind).collect();
     assert_eq!(kinds, [Body, Quote, Bullet, Bullet, Numbered, Numbered]);
-    assert_eq!(m.notes, ["1 table was turned into text"]);
+    assert_eq!(m.notes, []);
     assert_eq!(
         left_out(ROMAN),
         ["Birinci", "Kısım:", "Bölüm", "1:", "*", "*", "*", "Bölüm", "2", "İkinci", "Kısım", "Bölüm", "3:"]
@@ -169,18 +216,27 @@ fn a_novel_without_styles_but_with_comments_and_changes() {
     let first = &m.chapters[0].scenes;
     assert_eq!(first[0].plain(), "For my mother");
     assert_eq!(
-        first[1].plain(),
-        "It was cold, very cold indeed. [In winter.]\nShe slowly went home.\tFar away."
+        first[1].readable(),
+        ["It was cold, very cold indeed [In winter.].", "She slowly went home.\tFar away."]
     );
     assert!(first[2].plain().starts_with("A link and a box."));
     let p = first[1].para(0);
-    assert_eq!(with_style(p, Style::ITALIC), ["cold", "winter"]);
+    assert_eq!(with_style(p, Style::ITALIC), ["cold"]);
+    assert_eq!(with_style(p.notes[0].para(0), Style::ITALIC), ["winter"]);
     assert_eq!(with_style(first[1].para(1), Style::SMALL_CAPS), ["away"]);
     let comment = p.marks.iter().find(|m| m.format.comment == Some(CommentId(0))).unwrap();
     assert_eq!(&p.text[comment.start..comment.end], " very cold");
-    assert_eq!(m.comments, ["Too cold?"]);
+    assert_eq!(said(&m), ["Too cold?", "", ""], "and two changes");
+    assert_eq!(
+        (m.comments[0].from.as_ref().unwrap().author.as_str(), m.comments[0].created.as_str()),
+        ("B", "2024-01-01T00:00")
+    );
     assert!(first[2].para(0).marks.is_empty(), "links are plain text");
-    assert_eq!(left_out(TYPED), ["CHAPTER", "ONE:", "#", "CHAPTER", "TWO"]);
+    assert_eq!(
+        left_out(TYPED),
+        ["CHAPTER", "ONE:", "indeed.", "#", "CHAPTER", "TWO"],
+        "the full stop is behind the footnote"
+    );
 }
 
 #[test]
@@ -209,7 +265,7 @@ fn turkish_style_ids_and_inherited_formats() {
     assert_eq!(with_style(all[0], Style::ITALIC), ["düşün"]);
     assert_eq!(with_style(all[0], Style::BOLD), [" roman"]);
     assert_eq!((all[1].align, all[2].align), (Align::Left, Align::Auto));
-    assert_eq!(m.notes, ["The table of contents was left out; the app makes its own"]);
+    assert_eq!(m.notes, [Notice::ContentsLeftOut]);
 }
 
 #[test]
@@ -241,8 +297,11 @@ fn tracked_changes_and_fields() {
     );
     assert_eq!(shape(&m), ["[One line in moved / result 2024 / never hidden]"]);
     assert_eq!(with_style(paras(&m)[0], Style::BOLD), ["line"]);
-    assert!(paras(&m)[0].marks.iter().all(|m| m.format.style == Style::BOLD));
-    assert!(m.notes.contains(&"Tracked changes were accepted: 1 insertion kept, 1 deletion left out".into()));
+    let words = |a: usize| changes(&m).into_iter().nth(a).unwrap();
+    assert_eq!(words(0), ("One ".into(), "−no\n".into()));
+    assert_eq!(words(1), (" in moved".into(), "−moved +".into()));
+    assert_eq!(changes(&m).len(), 2);
+    assert_eq!(m.notes[1..], [Notice::ChangesAccepted, Notice::FormatsChanged(1)]);
 }
 
 #[test]
@@ -257,14 +316,7 @@ fn unusual_parts_of_a_document_keep_their_words() {
     assert_eq!(shape(&m), ["[hidden green none / a &lt; b \"c\" 'd' / same page / two lines\u{f061}]"]);
     let colours: Vec<_> = paras(&m)[0].marks.iter().map(|k| k.format.highlight).collect();
     assert_eq!(colours, [Some(Highlight::Blue), Some(Highlight::Green)]);
-    assert_eq!(
-        m.notes,
-        [
-            "1 symbol from a special font may look different",
-            "1 document inside the file could not be read",
-            "Hidden text is now visible"
-        ]
-    );
+    assert_eq!(m.notes, [Notice::Symbols(1), Notice::DocumentsLeftOut(1), Notice::HiddenTextShown]);
 }
 
 #[test]
@@ -330,7 +382,7 @@ fn pictures_and_captions() {
         (m.images.len(), m.images[0].name.as_str(), m.images[0].mime.as_str()),
         (1, "a.png", "image/png")
     );
-    assert_eq!(m.notes, ["1 picture could not be taken over; only PNG and JPEG work"]);
+    assert_eq!(m.notes, [Notice::PicturesLeftOut(1)]);
 }
 
 #[test]
@@ -346,10 +398,10 @@ fn comments_on_the_same_words_or_on_none() {
     let marked: Vec<_> = p
         .marks
         .iter()
-        .map(|k| (&p.text[k.start..k.end], m.comments[k.format.comment.unwrap().0 as usize].as_str()))
+        .map(|k| (&p.text[k.start..k.end], m.comments[k.format.comment.unwrap().0 as usize].text.as_str()))
         .collect();
     assert_eq!(marked, [("Hot tea", "First\nmore\nReply"), ("last", "Point")]);
-    assert_eq!(m.notes, ["A comment has no place in the text: “Lost”"]);
+    assert_eq!(m.notes, [Notice::LostComment("Lost".into())]);
 }
 
 #[test]
@@ -358,22 +410,23 @@ fn tables_that_only_draw_a_frame_keep_their_paragraphs() {
     let inner = format!("<w:tbl><w:tr>{}{}</w:tr></w:tbl>", cell(&p("x")), cell(&(p("y") + &p("z"))));
     let m = read(&format!("<w:tbl><w:tr>{}</w:tr></w:tbl>{}", cell(&(p("a") + &p("b") + &inner)), p("c")));
     assert_eq!(shape(&m), ["[a / b / x | y z / c]"]);
-    assert_eq!(m.notes, ["2 tables were turned into text"]);
+    assert_eq!(m.notes, [Notice::TablesAsText(1)]);
 }
 
 // --- broken and hostile files ----------------------------------------------------------------
 
 #[test]
 fn other_files_give_an_error_that_helps() {
-    let message = |b: &[u8]| read_docx(b).unwrap_err().to_string();
-    assert!(message(b"").contains("not a Word"));
-    assert!(message(b"{\\rtf1 hello}").contains("not a Word"));
-    assert!(message(NOTES).contains("not a Word"));
-    assert!(message(&zip(&[("a", b"b")])).contains("not a Word"));
-    assert!(message(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1]).contains("password"));
-    assert!(read_xlsx(b"PK\x03\x04").is_err());
+    for bytes in [b"".as_slice(), b"{\\rtf1 hello}", NOTES, &zip(&[("a", b"b")])] {
+        assert_eq!(read_docx(bytes).unwrap_err(), Problem::OtherKind(Office::Word));
+    }
+    let locked = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1];
+    assert_eq!(read_docx(&locked).unwrap_err(), Problem::Password(Office::Word));
+    assert_eq!(read_xlsx(&locked).unwrap_err(), Problem::Password(Office::Excel));
+    assert_eq!(read_xlsx(b"").unwrap_err(), Problem::OtherKind(Office::Excel));
+    assert_eq!(read_xlsx(b"PK\x03\x04").unwrap_err(), Problem::Damaged);
     assert!(read_xlsx(ROMAN).is_err());
-    assert!(read_docx(&docx("<w:p><w:r></w:p>")).is_err());
+    assert_eq!(read_docx(&docx("<w:p><w:r></w:p>")).unwrap_err(), Problem::Damaged);
     assert!(read_docx(&docx("")).unwrap().chapters.is_empty());
 }
 
@@ -422,8 +475,8 @@ fn a_zip_bomb_is_refused() {
     let zeros = vec![b' '; 201 << 20];
     let bomb = zip(&[("word/document.xml", &zeros)]);
     assert!(bomb.len() < 1 << 20);
-    assert!(read_docx(&bomb).unwrap_err().to_string().contains("too big"));
-    assert!(read_xlsx(&bomb).unwrap_err().to_string().contains("too big"));
+    assert_eq!(read_docx(&bomb).unwrap_err(), Problem::TooBig);
+    assert_eq!(read_xlsx(&bomb).unwrap_err(), Problem::TooBig);
 }
 
 /// `cargo test -p loom-io --release --test import -- --ignored speed --nocapture`
