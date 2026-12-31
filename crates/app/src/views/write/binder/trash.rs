@@ -26,24 +26,13 @@ impl Binder {
             let next = next.or(rows[at].up.map(|u| &rows[u])).or(rows.get(gone.end));
             cx.nav.node = next.map(|r| r.id);
         }
-        self.origins.insert(id, (rows[at].parent, rows[at].index));
         cx.edit("move to trash", |b| b.trash_node(id));
         cx.say(tr("Moved to the trash"));
     }
 
-    fn restore(&mut self, cx: &mut Cx, id: NodeId) {
-        let kind = cx.book.node(id).kind;
-        let old = self.origins.remove(&id);
-        let old = old.filter(|(p, _)| p.is_none_or(|p| cx.book.get(p).is_some() && cx.book.is_live(p)));
-        let (parent, index) = old.unwrap_or_else(|| {
-            let volume = kind == NodeKind::Volume;
-            let end = (!volume).then(|| tree::place_after(cx.book, &tree::rows(cx.book), None, kind));
-            end.map_or((None, usize::MAX), |(parent, index)| (Some(parent), index))
-        });
-        match cx.edit("restore", |b| tree::move_to(b, id, parent, index)) {
-            Ok(()) => cx.nav.node = Some(id),
-            Err(e) => cx.say(e.to_string()),
-        }
+    fn restore(cx: &mut Cx, id: NodeId) {
+        cx.edit("restore", |b| b.restore(id));
+        cx.nav.node = Some(id);
     }
 
     /// Returns where the trash is on screen, as a place to drop things.
@@ -94,7 +83,7 @@ impl Binder {
                     widgets::paint_line(ui, rect.left() + 28.0, rect.center().y, g);
                     let hint = format!("{} {name}", tr("Restore"));
                     if widgets::icon_button(ui, t, icons::ARCHIVE_RESTORE, &hint, false).clicked() {
-                        self.restore(cx, *id);
+                        Self::restore(cx, *id);
                     }
                 });
             }
@@ -126,7 +115,6 @@ impl Binder {
             self.asking = false;
             if yes {
                 cx.edit("empty trash", |b| b.empty_trash());
-                self.origins.clear();
             }
         }
     }

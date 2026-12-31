@@ -536,25 +536,35 @@ fn ties_follow_the_story_in_both_orders() {
 }
 
 #[test]
-fn spans_of_deleted_scenes_are_open_and_say_so() {
+fn a_deleted_end_counts_as_the_nearest_scene_left_and_says_so() {
     let mut h = open(sample::book());
     let s = book(&h).scenes();
     session_mut(&mut h).book.trash_node(s[6]);
     click(&mut h, "Hide");
-    go_to(&mut h, moment::Order::Reading, Some(0));
-    assert!(tie(&h, HOLT_ELA));
+    go_to(&mut h, moment::Order::Reading, Some(5));
+    assert!(!tie(&h, HOLT_ELA), "it began in the deleted scene");
+    go_to(&mut h, moment::Order::Reading, Some(6));
+    assert!(tie(&h, HOLT_ELA), "and begins with the next one now");
     click(&mut h, HOLT_ELA);
-    assert!(h.query_by_label_contains("One of these scenes was deleted").is_some());
+    assert!(h.query_by_label_contains("The nearest one that is left counts").is_some());
     session_mut(&mut h).book.empty_trash();
+    session_mut(&mut h).revision += 1;
     h.run_steps(5);
     assert!(tie(&h, HOLT_ELA));
-    assert!(h.query_by_label_contains("One of these scenes was deleted").is_none());
+    assert!(h.query_by_label_contains("The nearest one that is left counts").is_none());
+    assert_eq!(book(&h).chart.relations[3].span, Span { from: Some(s[7]), until: None });
 
     // An end before the start is explained, too.
     let r = &mut Arc::make_mut(&mut session_mut(&mut h).book.chart).relations[3];
     r.span = Span { from: Some(s[3]), until: Some(s[1]) };
     h.run_steps(5);
     assert!(h.query_by_label_contains("ends before it starts").is_some());
+
+    // Without any scene left it says how to go on.
+    let r = &mut Arc::make_mut(&mut session_mut(&mut h).book.chart).relations[3];
+    r.span = Span { from: Some(s[6]), until: Some(s[6]) };
+    h.run_steps(5);
+    assert!(h.query_by_label_contains("Its scenes were deleted").is_some());
 }
 
 #[test]

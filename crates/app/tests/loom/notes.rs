@@ -5,6 +5,7 @@ use super::{
     places::*,
 };
 use eframe::egui::{Event, Key, PointerButton, Pos2, pos2, vec2};
+use egui_kittest::kittest::Queryable;
 use loom_core::{Book, NodeId, Span, StoryNote, StoryNoteId, moment::Order};
 use storyloom::{sample, views::loom::layer::Target};
 
@@ -215,15 +216,31 @@ fn notes_without_room_are_in_a_list() {
 }
 
 #[test]
-fn a_note_stays_reachable_without_its_scenes() {
+fn a_note_without_its_scenes_covers_nothing_and_can_be_set_anew() {
     let mut b = empty();
     let id = add(&mut b, 5, 8, "Orphan");
     let scenes = b.scenes();
     b.trash_node(scenes[5]);
+    let whole = open(b.clone());
     b.trash_node(scenes[8]);
+    let (mut whole, mut h) = (whole, open(b.clone()));
+    let (three, two) = (rect(&mut whole, id).width(), rect(&mut h, id).width());
+    assert!(two < three && two * 1.2 > three / 1.5, "one scene less at each end, never the whole story");
+
+    scenes[6..8].iter().for_each(|s| b.trash_node(*s));
+    b.empty_trash();
     let mut h = open(b);
-    let all = rect(&mut h, id);
-    assert!(all.width() > 950.0, "open at both ends");
+    let pos = at(&mut h, Target::Note(id));
+    right_click(&mut h, pos);
+    click(&mut h, "Edit note");
+    assert!(h.query_by_label_contains("Its scenes were deleted").is_some());
+    click(&mut h, "First scene");
+    write(&mut h, "kerem goes");
+    click(&mut h, "Kerem goes down");
+    assert_eq!(span(&mut h, id), (Some(20), Some(20)), "four scenes before it are gone");
+    assert!(!sees(&h, "Deleted scene"));
+    h.key_press_modifiers(eframe::egui::Modifiers::NONE, Key::Escape);
+    h.run_steps(6);
     let pos = at(&mut h, Target::Note(id));
     right_click(&mut h, pos);
     click(&mut h, "Edit note");

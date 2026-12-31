@@ -9,7 +9,10 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, NodeId, SheetKind, Span, lang, moment::Order};
+use loom_core::{
+    Book, NodeId, SheetKind, Span, lang,
+    moment::{Ends, Order},
+};
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// Seconds a scene stays on while playing.
@@ -39,19 +42,19 @@ pub struct Line {
     pub shown: Vec<NodeId>,
     /// Where each of them is in `order`, the way the playhead counts.
     places: Vec<usize>,
-    /// The place in `order` of every scene.
-    index: HashMap<NodeId, usize>,
+    /// Where spans start and end in `order`.
+    pub ends: Ends,
     /// The books of a series along the shown scenes; empty for a single book.
     pub books: Vec<Stretch>,
 }
 
 impl Line {
     pub fn new(book: &Book, order: Order, only: Option<NodeId>) -> Self {
+        let ends = Ends::new(book, order, |_| true);
         let order = order.scenes(book);
-        let index = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         if !book.is_series() {
             let (shown, places) = (order.clone(), (0..order.len()).collect());
-            return Self { only: None, order, shown, places, index, books: vec![] };
+            return Self { only: None, order, shown, places, ends, books: vec![] };
         }
         let shelf = shelf(book);
         let of: HashMap<NodeId, usize> = (0..shelf.len())
@@ -68,7 +71,7 @@ impl Line {
                 _ => books.push(Stretch { steps: step..step + 1, book: book.clone() }),
             }
         }
-        Self { only, order, shown, places, index, books }
+        Self { only, order, shown, places, ends, books }
     }
 
     /// The line of the open project; made anew only after a change.
@@ -89,10 +92,9 @@ impl Line {
         let last = self.places.len().checked_sub(1)?;
         Some(self.places.partition_point(|p| *p < at).min(last))
     }
-    /// The first and the last place of a span; an end without a scene is open.
-    pub fn reach(&self, span: &Span) -> (usize, usize) {
-        let place = |end: Option<NodeId>| end.and_then(|id| self.index.get(&id).copied());
-        (place(span.from).unwrap_or(0), place(span.until).unwrap_or(usize::MAX))
+    /// The places in `order` that a span covers.
+    pub fn reach(&self, span: &Span) -> Range<usize> {
+        self.ends.covered(span).unwrap_or_default()
     }
     /// Whether a span holds in at least one of the shown scenes; what ends before it starts
     /// is hidden only once a single book or moment is looked at.
@@ -100,8 +102,8 @@ impl Line {
         if self.only.is_none() {
             return true;
         }
-        let (from, until) = self.reach(span);
-        self.places.get(self.places.partition_point(|p| *p < from)).is_some_and(|p| *p <= until)
+        let reach = self.reach(span);
+        self.places.get(self.places.partition_point(|p| *p < reach.start)).is_some_and(|p| *p < reach.end)
     }
     pub fn book_at(&self, step: usize) -> Option<&Shelved> {
         let i = self.books.partition_point(|b| b.steps.end <= step);
@@ -109,6 +111,19 @@ impl Line {
     }
 }
 type LineKey = (String, u64, Order, Option<NodeId>);
+
+/// What to say where a span is edited if a scene at one of its ends was deleted.
+pub fn cut(ends: &Ends, span: &Span) -> Option<&'static str> {
+    if !ends.is_cut(span) {
+        return None;
+    }
+    Some(match ends.covered(span) {
+        Some(_) => tr(
+            "A scene at one end was deleted. The nearest one that is left counts, until you choose another.",
+        ),
+        None => tr("Its scenes were deleted, so it has no place in the story. Choose others to give it one."),
+    })
+}
 
 /// Whether only the current book of the series is shown, for this project.
 fn alone(cx: &Cx) -> Id {

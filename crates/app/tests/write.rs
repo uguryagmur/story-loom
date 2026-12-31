@@ -220,6 +220,54 @@ fn trash_and_restore() {
 }
 
 #[test]
+fn restoring_brings_the_story_order_back() {
+    let mut h = open(sample::book());
+    let (story, chapter) = (book(&h).story_order().to_vec(), row(&h, "The Island"));
+    assert_ne!(story, book(&h).scenes(), "with a flashback in this chapter");
+    let trash = h.get_by_label("Trash").rect().center();
+    drag(&mut h, chapter, trash);
+    assert!(book(&h).story_order().len() < story.len());
+    click(&mut h, "Trash");
+    click(&mut h, "Restore The Island");
+    assert_eq!(book(&h).story_order(), story);
+}
+
+#[test]
+fn the_trash_knows_the_way_back_after_opening_the_file_again() {
+    let mut b = sample::series();
+    let before = titles(&b);
+    let scene = b.scenes()[2];
+    let name = b.title_of(scene).to_owned();
+    b.trash_node(scene);
+    let mut h = open(serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap());
+    click(&mut h, "Trash");
+    click(&mut h, &format!("Restore {name}"));
+    assert_eq!(titles(book(&h)), before);
+    assert_eq!(selected(&h), scene);
+    click(&mut h, "Undo");
+    assert_eq!(book(&h).trash(), [scene]);
+}
+
+#[test]
+fn the_same_field_of_two_scenes_is_two_steps() {
+    let mut h = open(sample::book());
+    let scenes = book(&h).scenes();
+    let old = scenes.iter().map(|s| book(&h).node(*s).synopsis.clone()).collect::<Vec<_>>();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Synopsis").focus();
+    h.run_steps(3);
+    write(&mut h, "bir");
+    press(&mut h, Modifiers::COMMAND | Modifiers::ALT, Key::ArrowDown);
+    assert_eq!(selected(&h), scenes[1]);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Synopsis").focus();
+    h.run_steps(3);
+    write(&mut h, "iki");
+    assert_ne!(book(&h).node(scenes[1]).synopsis, old[1]);
+    click(&mut h, "Undo");
+    assert_eq!(book(&h).node(scenes[1]).synopsis, old[1]);
+    assert_ne!(book(&h).node(scenes[0]).synopsis, old[0], "only the last one");
+}
+
+#[test]
 fn the_context_menu_duplicates_and_leaves_out() {
     let mut h = open(sample::book());
     h.get_by_role_and_label(Role::TreeItem, "The Letter").click_secondary();

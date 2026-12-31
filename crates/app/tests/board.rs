@@ -348,8 +348,12 @@ fn the_menu_changes_copies_and_trashes_a_card() {
 
     menu(&mut h, "Duplicate");
     assert_eq!(scenes(book(&h), 1), ["The ferry captain", "An offer", "An offer"]);
+    let before = book(&h).clone();
     menu(&mut h, "Move to trash");
     assert_eq!(book(&h).trash(), [scene]);
+    let mut back = book(&h).clone();
+    back.restore(scene);
+    assert!(back == before, "the trash knows its place");
     undo(&mut h);
     assert_eq!(scenes(book(&h), 1).len(), 3);
     book(&h).check();

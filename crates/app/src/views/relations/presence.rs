@@ -22,38 +22,36 @@ pub fn of(span: &Span, moment: &Moment) -> Presence {
     let Some(now) = moment.place() else {
         return Presence { here: moment.line.touches(span), new: false, ending: false, ended: false };
     };
-    let (from, until) = moment.line.reach(span);
-    let here = (from..=until).contains(&now);
-    let scene = moment.scene();
-    let last = moment.now.and_then(|now| moment.line.shown.get(now.checked_sub(1)?)).copied();
+    let reach = moment.line.reach(span);
+    let here = reach.contains(&now);
+    let before = moment.now.and_then(|now| moment.line.shown.get(now.checked_sub(1)?));
     // What ends before it starts was never there.
-    let ended = !here && from < now && last.is_some() && span.until == last;
-    Presence { here, new: here && span.from == scene, ending: here && span.until == scene, ended }
+    let last = reach.clone().next_back().and_then(|last| moment.line.order.get(last));
+    let ended = !here && span.until.is_some() && last.is_some() && last == before;
+    let new = here && span.from.is_some() && reach.start == now;
+    Presence { here, new, ending: here && span.until.is_some() && reach.end == now + 1, ended }
 }
 
 /// Why a span does not do what the author may expect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Trouble {
-    /// An end points to a scene that was deleted; it counts as open.
+    /// The scene at an end was deleted; the nearest one that is left counts, if there is one.
     SceneGone,
     /// It ends before it starts in this order, so it never shows.
     Backwards,
 }
 pub fn trouble(span: &Span, moment: &Moment) -> Option<Trouble> {
-    let place = |id| moment.line.order.iter().position(|s| *s == id);
-    let (from, until) = (span.from.map(place), span.until.map(place));
-    match (from, until) {
-        (Some(None), _) | (_, Some(None)) => Some(Trouble::SceneGone),
-        (Some(from), Some(until)) if from > until => Some(Trouble::Backwards),
-        _ => None,
+    let line = &moment.line;
+    if line.ends.is_cut(span) {
+        return Some(Trouble::SceneGone);
     }
+    (!line.order.is_empty() && line.reach(span).is_empty()).then_some(Trouble::Backwards)
 }
 
 /// The books of a series, and whether a span holds in one of their scenes.
 pub fn books(book: &Book, span: &Span, moment: &Moment) -> Vec<(Shelved, bool)> {
     let order = &moment.line.order;
-    let (from, until) = moment.line.reach(span);
-    let there: HashSet<NodeId> = (from..order.len().min(until.saturating_add(1))).map(|i| order[i]).collect();
+    let there: HashSet<NodeId> = order[moment.line.reach(span)].iter().copied().collect();
     let holds = |volume: NodeId| book.scenes_in(volume).iter().any(|s| there.contains(s));
     shelf(book)
         .into_iter()
@@ -112,7 +110,11 @@ mod tests {
         assert_eq!(trouble(&span(3, 5), &story), Some(Trouble::Backwards));
 
         b.trash_node(s[1]);
-        assert_eq!(states(&b, Order::Reading, span(1, 3)), "==ex...", "a deleted end is open");
+        assert_eq!(states(&b, Order::Reading, span(1, 3)), ".nex...", "it starts with the next scene");
+        assert_eq!(states(&b, Order::Reading, span(0, 1)), "1x.....", "it ends with the one before");
+        assert_eq!(states(&b, Order::Reading, span(1, 1)), ".......", "nothing is left");
+        let open = Span { from: None, until: Some(s[2]) };
+        assert_eq!(states(&b, Order::Reading, open), "=ex....", "left open on purpose");
         let reading = Moment { line: line(&b, Order::Reading), now: Some(0), ..Moment::default() };
         assert_eq!(trouble(&span(1, 3), &reading), Some(Trouble::SceneGone));
         assert_eq!(trouble(&Span::default(), &reading), None);

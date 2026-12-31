@@ -2,7 +2,8 @@
 //! that run through them. Made once per change; drawing only reads it.
 
 use crate::{
-    Book, Counts, Node, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind, Span, Status, moment::Order,
+    Book, Counts, Node, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind, Span, Status,
+    moment::{Ends, Order},
 };
 use std::{collections::HashMap, ops::Range};
 
@@ -51,25 +52,20 @@ pub struct Story {
     pub plotlines: Vec<Thread>,
     pub characters: Vec<Thread>,
     pub places: Vec<Thread>,
-    /// Of every live scene: how many shown scenes come before it, and whether it is shown.
-    at: HashMap<NodeId, (usize, bool)>,
+    /// Where notes and relations start and end on the line.
+    ends: Ends,
 }
 
 impl Story {
     /// `shows` tells which books are on the line.
     pub fn new(book: &Book, order: Order, counts: &mut Counts, shows: impl Fn(NodeId) -> bool) -> Self {
-        let mut s = Self::default();
         let up = parents(book);
+        let shown = |id| up.get(&id).is_some_and(|up| shows(up.volume));
+        let mut s = Self { ends: Ends::new(book, order, shown), ..Self::default() };
         let volumes: HashMap<_, _> = book.volumes().iter().enumerate().map(|(i, v)| (*v, i)).collect();
         let mut threads: HashMap<ThreadId, Vec<u32>> = HashMap::new();
         for id in order.scenes(book) {
-            let Some(up) = up.get(&id) else { continue };
-            let i = s.scenes.len();
-            let shown = shows(up.volume);
-            s.at.insert(id, (i, shown));
-            if !shown {
-                continue;
-            }
+            let (Some(up), Some(i)) = (up.get(&id), s.ends.position(id)) else { continue };
             let n = book.node(id);
             let words = counts.words(book, id) as u32;
             s.scenes.push(Stitch { id, book: volumes[&up.volume], words, status: n.status });
@@ -104,15 +100,14 @@ impl Story {
 
     /// Where a scene is on the line, if its book is shown.
     pub fn position(&self, scene: NodeId) -> Option<usize> {
-        self.at.get(&scene).filter(|at| at.1).map(|at| at.0)
+        self.ends.position(scene)
     }
-    /// The scenes that a span covers. An end that points to a deleted scene counts as open.
-    /// `None` if it covers none of the shown scenes.
+    pub fn ends(&self) -> &Ends {
+        &self.ends
+    }
+    /// The shown scenes that a span covers; see [`Ends::covered`].
     pub fn covered(&self, span: &Span) -> Option<Range<usize>> {
-        let end = |id: Option<NodeId>| id.and_then(|id| self.at.get(&id));
-        let from = end(span.from).map_or(0, |at| at.0);
-        let until = end(span.until).map_or(self.scenes.len(), |at| at.0 + usize::from(at.1));
-        (from < until).then_some(from..until)
+        self.ends.covered(span)
     }
     pub fn threads(&self) -> impl Iterator<Item = &Thread> {
         self.plotlines.iter().chain(&self.characters).chain(&self.places)
@@ -267,9 +262,9 @@ mod tests {
         let first = Story::new(&b, Order::Reading, &mut Counts::default(), |v| v == volumes[0]);
         assert_eq!(first.covered(&span(Some(2), Some(4))), Some(2..3));
         assert_eq!(first.covered(&span(Some(3), None)), None);
-        let open = span(Some(1), Some(3));
+        let deleted = span(Some(1), Some(3));
         b.trash_node(scenes[3]);
-        assert_eq!(story(&b, Order::Reading).covered(&open), Some(1..4), "a deleted end is open");
+        assert_eq!(story(&b, Order::Reading).covered(&deleted), Some(1..3), "until the scene before");
     }
 
     #[test]

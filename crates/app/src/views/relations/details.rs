@@ -1,7 +1,14 @@
 //! The side panel about the selected people or the selected tie.
 
 use super::{Act, Selection, edits, kinds, paint, people, presence, scene_picker, tidy};
-use crate::{cx::Cx, i18n::tr, icons, playback::Moment, views::publish::books::spine, widgets};
+use crate::{
+    cx::Cx,
+    i18n::tr,
+    icons,
+    playback::{Moment, cut},
+    views::publish::books::spine,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::{RelationId, RelationKind, SheetId, Span, moment};
 use std::collections::BTreeSet;
@@ -182,9 +189,7 @@ fn span(ui: &mut Ui, cx: &Cx, span: &Span, moment: &Moment) -> Option<Span> {
         books(ui, cx, &new, moment);
     }
     let trouble = presence::trouble(&new, moment).map(|trouble| match (trouble, cx.nav.playhead.order) {
-        (presence::Trouble::SceneGone, _) => {
-            tr("One of these scenes was deleted. Until you choose another one, this end is open.")
-        }
+        (presence::Trouble::SceneGone, _) => cut(&moment.line.ends, &new).unwrap_or_default(),
         (_, moment::Order::Story) => tr("In story order this ends before it starts, so it never shows."),
         (_, moment::Order::Reading) => tr("In reading order this ends before it starts, so it never shows."),
     });
