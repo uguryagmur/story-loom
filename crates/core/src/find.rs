@@ -135,20 +135,7 @@ fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
 mod tests {
     use super::*;
 
-    #[test]
-    fn footnotes_do_not_get_in_the_way_and_stay() {
-        let mut p = Para::plain("the salt");
-        p.push_note(std::sync::Arc::new("Sea salt.".into()), Format::default());
-        p.push(" road", Format::default());
-        let mut t: Text = vec![p].into();
-        let query = Query { text: "salt road".into(), ..Query::default() };
-        let found = find(&t, &query, Language::EnglishUs);
-        assert_eq!(found.len(), 1);
-        replace_one(&mut t, &found[0], "old way");
-        t.check();
-        assert_eq!(t.readable(), ["the old way [Sea salt.]"]);
-    }
-    use crate::{AssetId, NodeKind, ParaKind, Style, lang::lower_char};
+    use crate::{AssetId, NodeKind, ParaKind, Style, Table, lang::lower_char};
     use Language::{EnglishUs, Turkish};
     use proptest::prelude::*;
     use std::{sync::Arc, time::Instant};
@@ -168,6 +155,75 @@ mod tests {
         let id = b.scenes()[0];
         b.node_mut(id).text = text;
         (b, id)
+    }
+
+    #[test]
+    fn footnotes_do_not_get_in_the_way_and_stay() {
+        let mut p = Para::plain("the salt");
+        p.push_note(Arc::new("Sea salt.".into()), Format::default());
+        p.push(" road", Format::default());
+        let mut t: Text = vec![p].into();
+        let query = Query { text: "salt road".into(), ..Query::default() };
+        let found = find(&t, &query, Language::EnglishUs);
+        assert_eq!(found.len(), 1);
+        replace_one(&mut t, &found[0], "old way");
+        t.check();
+        assert_eq!(t.readable(), ["the old way [Sea salt.]"]);
+    }
+
+    /// "Salt¹ and² salt", a table with two cells, and a last line. Every part has salt in it.
+    fn with_inner() -> Text {
+        let mut p = Para::plain("Salt");
+        p.push_note(Arc::new("Sea salt.\nRock salt.".into()), Format::default());
+        p.push(" and", Format::default());
+        p.push_note(Arc::new("Not salted".into()), Format::default());
+        p.push(" salt", Format::default());
+        let mut table = Table::new(2, 1);
+        (table.rows[0][0], table.rows[1][0]) = ("No".into(), "SALT".into());
+        vec![p, Para::table(table, "Salt trade"), Para::plain("salt")].into()
+    }
+
+    #[test]
+    fn a_scene_is_searched_as_one_reads_it() {
+        let (b, id) = book_with(with_inner(), EnglishUs);
+        let found = find_in_scene(&b, id, &query("salt"));
+        let inner = |para, part| TextRef::Inner(id, Inner { para, part });
+        let scene = TextRef::Scene(id);
+        let places: Vec<_> = found.iter().map(|(at, m)| (*at, m.start.para)).collect();
+        let (first, second) = (inner(0, Part::Note(0)), inner(0, Part::Note(1)));
+        let cell = inner(1, Part::Cell(1, 0));
+        let expect =
+            [(scene, 0), (first, 0), (first, 1), (second, 0), (scene, 0), (scene, 1), (cell, 0), (scene, 2)];
+        assert_eq!(places, expect);
+        for (at, m) in found {
+            assert_eq!(b.text(at).unwrap().slice(m).plain().to_lowercase(), "salt");
+        }
+        // A match that goes over the sign of a footnote comes before the footnote.
+        let over: Vec<_> = find_in_scene(&b, id, &query("t and")).into_iter().map(|f| f.0).collect();
+        assert_eq!(over, [scene]);
+        assert!(find_in_scene(&b, NodeId(99), &query("salt")).is_empty());
+    }
+
+    #[test]
+    fn footnotes_and_tables_are_replaced_too() {
+        let (mut b, id) = book_with(with_inner(), EnglishUs);
+        assert_eq!(replace_all(&mut b, &[id], &query("salt"), "sand"), 8);
+        b.check();
+        let expect =
+            ["sand [Sea sand. Rock sand.] and [Not sanded] sand", "sand trade", "No", "sand", "sand"];
+        assert_eq!(b.node(id).text.readable(), expect);
+        // What is only in a cell changes nothing else.
+        let before = b.node(id).text.clone();
+        assert_eq!(replace_all(&mut b, &[id], &query("no"), "Yes"), 2);
+        let after = &b.node(id).text;
+        assert_eq!(after.readable()[2], "Yes");
+        assert!(Arc::ptr_eq(&before.paras()[2], &after.paras()[2]));
+    }
+
+    #[test]
+    fn words_in_lists() {
+        assert!(contains("Der Straßenbau", " strasse ", Language::German));
+        assert!(contains("anything", "  ", EnglishUs) && !contains("Isparta", "ıs", EnglishUs));
     }
 
     #[test]

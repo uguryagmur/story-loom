@@ -10,6 +10,8 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) struct Search {
     /// The wanted text as [`Search::same`] writes it.
     chars: Vec<char>,
+    /// Which of the common characters a match can begin with: most of a text is passed over by this.
+    begins: [bool; 128],
     match_case: bool,
     /// The query has no letter that [`plain`] knows, so that "strasse" finds "Straße", but "ß" only "ß".
     plain: bool,
@@ -33,8 +35,7 @@ fn plain(lang: Language, c: char) -> Option<[char; 2]> {
 }
 
 /// Half-width katakana from U+FF61 on.
-const FULL_WIDTH: &str =
-    "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン\u{3099}\u{309a}";
+const FULL_WIDTH: &str = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン\u{3099}\u{309a}";
 
 impl Search {
     pub fn new(query: &Query, lang: Language) -> Self {
@@ -42,9 +43,17 @@ impl Search {
         let plain = !query.match_case && text.chars().all(|c| plain(lang, c).is_none());
         // Where words have no spaces between them, nobody can tell a whole one.
         let whole_word = query.whole_word && lang.spaced();
-        let mut s = Self { chars: vec![], match_case: query.match_case, plain, whole_word, lang };
+        let mut s = Self {
+            chars: vec![],
+            begins: [false; 128],
+            match_case: query.match_case,
+            plain,
+            whole_word,
+            lang,
+        };
         let wanted = text.chars().filter(|c| !s.is_optional(*c));
         s.chars = wanted.flat_map(|c| s.same(c)).filter(|c| *c != NONE).collect();
+        s.begins = std::array::from_fn(|i| s.begins(char::from(i as u8)));
         s
     }
 
@@ -65,13 +74,18 @@ impl Search {
             '“' | '”' | '„' | '‟' | '«' | '»' | '「' | '」' | '〝' | '〞' | '〟' => '"',
             '\u{a0}' | '\u{202f}' | '\u{3000}' => ' ',
             // Vowel signs, the long line inside words, and signs for the direction of writing.
-            '\u{610}'..='\u{61a}' | '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{6d6}'..='\u{6dc}' => NONE,
+            '\u{610}'..='\u{61a}' | '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{6d6}'..='\u{6dc}' => {
+                NONE
+            }
             '\u{200e}' | '\u{200f}' | '\u{61c}' => NONE,
+            // Whether Hindi letters melt into one is up to who types them.
+            '\u{200c}' | '\u{200d}' if self.lang == Language::Hindi => NONE,
             'أ' | 'إ' | 'آ' | 'ٱ' if !self.match_case => 'ا',
             'ى' | 'ی' if !self.match_case => 'ي',
             'ς' if !self.match_case => 'σ',
-            // Kana with a sound mark become two, as half-width ones are written.
-            '\u{304c}'..='\u{30fe}' => return parts(c),
+            // Kana with a sound mark become two, as half-width ones are written; so do Hindi letters
+            // with a dot, which have two spellings.
+            '\u{304c}'..='\u{30fe}' | '\u{958}'..='\u{95f}' => return parts(c),
             '\u{ff01}'..='\u{ff5e}' => {
                 return self.same(char::from_u32(c as u32 - 0xfee0).unwrap_or(c));
             }
@@ -88,11 +102,15 @@ impl Search {
         [one, NONE]
     }
 
+    fn begins(&self, c: char) -> bool {
+        self.chars.first() == Some(&self.same(c)[0])
+    }
+
     fn next(&self, text: &str, from: usize) -> Option<Range<usize>> {
-        let first = *self.chars.first()?;
         text[from..].char_indices().find_map(|(i, c)| {
             let start = from + i;
-            (self.same(c)[0] == first).then(|| self.end(&text[start..]))?.map(|len| start..start + len)
+            let begins = self.begins.get(c as usize).copied().unwrap_or_else(|| self.begins(c));
+            begins.then(|| self.end(&text[start..]))?.map(|len| start..start + len)
         })
     }
 
@@ -104,8 +122,8 @@ impl Search {
             let [one, two] = self.same(c);
             let Some(want) = wanted.peek().copied() else {
                 match c {
-                    // It makes another letter of the last one: ｶ and ﾞ are ガ.
-                    _ if matches!(one, '\u{3099}' | '\u{309a}') => return None,
+                    // It makes another letter of the last one: ｶ and ﾞ are ガ, ड and its dot are ड़.
+                    _ if matches!(one, '\u{3099}' | '\u{309a}' | '\u{93c}') => return None,
                     // Vowel signs belong to the letter before them.
                     _ if one == NONE && c != NOTE => end = i + c.len_utf8(),
                     _ => break,

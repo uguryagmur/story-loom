@@ -536,6 +536,7 @@ mod tests {
             ("Epilogue: The storm", false),
             ("Introduction to flying", true),
             ("Girişim", true),
+            ("Avant-propos : la mer", false),
         ] {
             b.node_mut(id).title = title.into();
             assert_eq!(b.is_numbered(id), numbered, "{title}");

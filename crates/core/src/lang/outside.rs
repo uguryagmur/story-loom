@@ -55,6 +55,54 @@ const OUTSIDE: &[&str] = &[
 
 /// "Prologue" and "Prologue: The storm", but not "Introduction to flying". The title is in lower case.
 pub(crate) fn is_outside(title: &str) -> bool {
-    let head = title.split([':', '：', '.', '–', '—', '-']).next().unwrap_or_default();
-    OUTSIDE.contains(&head.trim()) || OUTSIDE.contains(&title.trim())
+    let ends = |rest: &str| rest.is_empty() || rest.starts_with([':', '：', '.', '–', '—', '-']);
+    let title = title.trim();
+    OUTSIDE.iter().any(|w| title.strip_prefix(w).is_some_and(|rest| ends(rest.trim_start())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Language::*,
+        lang::{lower, upper},
+    };
+
+    #[test]
+    fn every_language_has_its_words() {
+        for (lang, title) in [
+            (EnglishUs, "Prologue"),
+            (EnglishUk, "Foreword"),
+            (Turkish, "Giriş"),
+            (Indonesian, "Kata Pengantar"),
+            (Czech, "Předmluva"),
+            (German, "Nachwort"),
+            (Spanish, "Epílogo"),
+            (French, "Avant-propos"),
+            (Italian, "Prefazione"),
+            (Dutch, "Voorwoord"),
+            (Norwegian, "Etterord"),
+            (Polish, "Posłowie"),
+            (Portuguese, "Prefácio"),
+            (Romanian, "Cuvânt înainte"),
+            (Finnish, "Esipuhe"),
+            (Swedish, "Förord"),
+            (Vietnamese, "Lời mở đầu"),
+            (Greek, "Πρόλογος"),
+            (Russian, "Пролог"),
+            (Ukrainian, "Післямова"),
+            (Arabic, "المقدمة"),
+            (Hindi, "प्रस्तावना"),
+            (Korean, "프롤로그"),
+            (Japanese, "プロローグ"),
+            (Chinese, "序章"),
+        ] {
+            let outside = |title: &str| is_outside(&lower(lang, title));
+            for title in [title.to_string(), upper(lang, title), format!("{title} : 1")] {
+                assert!(outside(&title), "{lang:?}: {title}");
+            }
+            assert!(!outside(&format!("{title}x")) && !outside(&format!("1 {title}")), "{lang:?}");
+        }
+        assert!(is_outside("序章：海") && !is_outside("第一章") && !is_outside(""));
+    }
 }
