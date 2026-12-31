@@ -13,7 +13,6 @@ case $arch in
     x86_64) target=x86_64-apple-darwin ;;
     *) echo "package.sh: arm64 or x86_64, not $arch" >&2; exit 1 ;;
 esac
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
@@ -26,7 +25,8 @@ packaging/macos/bundle.sh "${CARGO_TARGET_DIR:-target}/$target/release/storyloom
 cp "packaging/macos/Read me first.txt" "$work/StoryLoom/"
 ln -s /Applications "$work/StoryLoom/Applications"
 
-image=$out/StoryLoom-$version-macos-$arch.dmg
+# Without a version, because the website links to this name.
+image=$out/StoryLoom-macos-$arch.dmg
 # hdiutil sometimes finds its own volume busy; a second try works.
 for try in 1 2 3; do
     if hdiutil create -volname StoryLoom -srcfolder "$work/StoryLoom" -fs HFS+ -format UDZO -ov "$image"; then

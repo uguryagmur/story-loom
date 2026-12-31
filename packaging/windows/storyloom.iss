@@ -23,7 +23,7 @@ WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#Out}
-OutputBaseFilename=StoryLoom-{#Version}-windows-setup
+OutputBaseFilename=StoryLoom-windows-x64-setup
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

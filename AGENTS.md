@@ -98,3 +98,10 @@ cargo check -p storyloom --target aarch64-apple-darwin         # and x86_64-pc-w
 ```
 
 Crates: `loom-core`, `loom-io`, `loom-spell`, `storyloom`. Samples: `sample::book()`, `sample::series()`, `sample::huge(5)`. After a change of the interface look at the pictures in all three themes, with the eye of a designer.
+
+## Branches and releases
+
+- Work goes to `next`; `main` is what the next release is made from and what the website shows; `release` publishes.
+- What authors will notice gets a line under `## Next` in `CHANGELOG.md`, in plain words, one line for each paragraph.
+- The packages have no version in their names, because the website links to them. `.github/release/test.sh` checks the names and the scripts of the release.
+- How to release, and what to do when it fails: `docs/releasing.md`.

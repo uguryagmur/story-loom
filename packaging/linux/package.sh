@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Builds StoryLoom for Linux: an AppImage, which runs without being installed, and a .tar.gz
-# with install.sh, which also makes a double click open a book.
+# Builds StoryLoom for Linux: an AppImage, which runs without being installed, a .tar.gz with
+# install.sh, which also makes a double click open a book, and a .deb where dpkg-deb is installed.
+# The website links to these names, so they have no version. There is no .rpm, because rpm 6
+# refuses packages without a signature.
 #
 #     packaging/linux/package.sh [folder]     the folder is target/packages if none is given
 #
@@ -45,7 +47,7 @@ cargo build --release --locked -p storyloom
 program=${CARGO_TARGET_DIR:-target}/release/storyloom
 tools/check-offline.sh "$program"
 
-name=storyloom-$version-linux-$arch
+name=StoryLoom-linux-$arch
 tree=$work/$name
 install -Dm755 "$program" "$tree/bin/storyloom"
 install -Dm755 packaging/linux/install.sh "$tree/install.sh"
@@ -70,5 +72,16 @@ ln -s storyloom.png "$image/.DirIcon"
 cp "$appimagetool" "$work/appimagetool"
 chmod +x "$work/appimagetool"
 ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$work/appimagetool" --no-appstream \
-    --runtime-file "$runtime" "$image" "$out/StoryLoom-$version-$arch.AppImage"
+    --runtime-file "$runtime" "$image" "$out/$name.AppImage"
+
+# The .deb holds the same files as the AppImage.
+if command -v dpkg-deb >/dev/null; then
+    mkdir -p "$work/deb/DEBIAN"
+    cp -R "$image/usr" "$work/deb/usr"
+    size=$(du -sk "$work/deb/usr" | cut -f1)
+    sed "s/@VERSION@/$version/; s/@SIZE@/$size/" packaging/linux/deb-control > "$work/deb/DEBIAN/control"
+    dpkg-deb --root-owner-group --build "$work/deb" "$out/$name.deb"
+else
+    echo "package.sh: no .deb, because dpkg-deb is not installed" >&2
+fi
 ls -l "$out"

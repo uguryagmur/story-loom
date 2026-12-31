@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="hero.js" type="module"></script>
 <script src="loom.js" defer></script>
+<script src="download.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the text</a>
@@ -214,13 +215,37 @@
 <section class="download" id="download" aria-labelledby="download-title">
   <h2 id="download-title">Begin your book</h2>
   <p>StoryLoom is free, for Mac, Windows and Linux.</p>
-  <!-- When the first release is out, delete the next line. Nothing else has to change. -->
-  <p class="soon">The first release is in preparation. Until it is there, the page behind these buttons is empty.</p>
-  <ul>
-    <li><a class="button" href="https://github.com/uguryagmur/story-loom/releases">Mac</a></li>
-    <li><a class="button" href="https://github.com/uguryagmur/story-loom/releases">Windows</a></li>
-    <li><a class="button" href="https://github.com/uguryagmur/story-loom/releases">Linux</a></li>
+  <ul class="systems">
+    <li data-system="mac">
+      <h3>Mac</h3>
+      <p class="files">
+        <a class="button" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-macos-arm64.dmg">Download for Mac<small>Apple chip, M1 and later</small></a>
+        <a class="button quiet" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-macos-x86_64.dmg">For an older Mac<small>Intel chip</small></a>
+      </p>
+      <p>Drag StoryLoom into Applications and open it. The first time, your Mac says that it cannot check it, because StoryLoom is not registered with Apple. Close the message, open <b>System Settings</b>, <b>Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</p>
+      <p>macOS 11 or later. Which chip you have is in the Apple menu, under About This Mac.</p>
+    </li>
+    <li data-system="windows">
+      <h3>Windows</h3>
+      <p class="files">
+        <a class="button" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-windows-x64-setup.exe">Download for Windows<small>Installer</small></a>
+        <a class="button quiet" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-windows-x64.zip">Zip file<small>Runs without installing</small></a>
+      </p>
+      <p>The first time, Windows may say that it protected your computer, because it does not know StoryLoom yet. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+      <p>Windows 10 or 11, 64-bit.</p>
+    </li>
+    <li data-system="linux">
+      <h3>Linux</h3>
+      <p class="files">
+        <a class="button" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-linux-x86_64.deb">Download .deb<small>Ubuntu, Debian, Mint</small></a>
+        <a class="button quiet" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-linux-x86_64.AppImage">AppImage<small>Runs without installing</small></a>
+        <a class="button quiet" href="https://github.com/uguryagmur/story-loom/releases/latest/download/StoryLoom-linux-x86_64.tar.gz">.tar.gz<small>Fedora and all others</small></a>
+      </p>
+      <p>Unpack the .tar.gz and start <code>install.sh</code>. Allow the AppImage to run as a program before you open it.</p>
+      <p>A 64-bit system from 2024 or later, such as Ubuntu 24.04.</p>
+    </li>
   </ul>
+  <p>The warnings do not mean that something was found: a certificate costs money every year, and StoryLoom is free. A download is missing? See <a href="https://github.com/uguryagmur/story-loom/releases">all releases</a>.</p>
   <p>It is open source under the MIT licence: everyone may read, use, share and change it.</p>
 </section>
 
