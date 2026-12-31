@@ -38,6 +38,8 @@ pub struct Recent {
     pub title: String,
     pub author: String,
     pub words: usize,
+    /// The colours of the books of a series, in order; empty for a single book.
+    pub colors: Vec<loom_core::Rgb>,
     /// `2027-01-31T18:20`
     pub opened: String,
     pub locked: bool,

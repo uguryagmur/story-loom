@@ -9,6 +9,7 @@ mod card;
 mod focus;
 pub mod layer;
 mod layers;
+pub use layers::color_of;
 mod menu;
 mod overview;
 mod panel;

@@ -1,7 +1,7 @@
 //! Goals and writing history.
 
 mod charts;
-mod date;
+pub mod date;
 mod facts;
 
 use crate::{

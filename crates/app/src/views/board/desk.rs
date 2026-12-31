@@ -1,8 +1,9 @@
 //! What cards and outline have in common: selecting, editing in place, adding, dragging and
-//! the menu of a part, chapter or scene.
+//! the menu of a book, part, chapter or scene.
 
 use super::fields::{self, Field, Set};
 use crate::tree::{self, Row};
+use crate::views::write::volume::{self, Farewell};
 use crate::{
     cx::{Command, Cx},
     filter_bar::submenu,
@@ -41,6 +42,7 @@ pub struct Desk {
     /// A click on the selected card starts editing once it cannot become a double-click.
     waiting: Option<(Edit, f64)>,
     last_pass: u64,
+    farewell: Farewell,
 }
 
 impl Desk {
@@ -178,7 +180,20 @@ impl Desk {
         self.select(cx, id);
     }
 
+    /// A whole book goes only after a question.
     fn trash(&mut self, cx: &mut Cx, rows: &[Row], id: NodeId) {
+        if cx.book.node(id).kind == NodeKind::Volume {
+            self.farewell.ask(id);
+        } else {
+            self.put_away(cx, rows, id);
+        }
+    }
+    pub fn ask(&mut self, ctx: &Context, cx: &mut Cx) {
+        if let Some(book) = self.farewell.ui(ctx, cx) {
+            self.put_away(cx, &tree::rows(cx.book), book);
+        }
+    }
+    fn put_away(&mut self, cx: &mut Cx, rows: &[Row], id: NodeId) {
         let Some(at) = tree::find(rows, id) else { return };
         let end = tree::branch(rows, at).end;
         let beside = |r: &&Row| r.kind == rows[at].kind;
@@ -199,8 +214,12 @@ impl Desk {
             self.edit(r.id, Field::Title);
         }
         widgets::menu_line(ui, &t);
-        submenu(ui, &t, icons::CIRCLE_DOT, tr("Status"), |ui| fields::status(ui, cx, r.id));
-        submenu(ui, &t, icons::TAG, tr("Labels"), |ui| fields::pick(ui, cx, r.id, Set::Labels));
+        if r.kind == NodeKind::Volume {
+            volume::menu(ui, cx, r.id);
+        } else {
+            submenu(ui, &t, icons::CIRCLE_DOT, tr("Status"), |ui| fields::status(ui, cx, r.id));
+            submenu(ui, &t, icons::TAG, tr("Labels"), |ui| fields::pick(ui, cx, r.id, Set::Labels));
+        }
         widgets::menu_line(ui, &t);
         if r.kind == NodeKind::Scene
             && widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked()

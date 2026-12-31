@@ -1,7 +1,7 @@
 //! Questions about book files, in plain words and each with a way on.
 
 use super::{
-    Action,
+    Action, App,
     jobs::{Fresh, Source},
     keys, names,
 };
@@ -25,6 +25,9 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
 };
+
+/// Seconds after which waiting is worth a word.
+const PATIENCE: f64 = 0.25;
 
 pub enum Prompt {
     New(Box<NewBook>),
@@ -464,5 +467,25 @@ fn size(bytes: u64) -> String {
         format!("{} KB", bytes.div_ceil(1000))
     } else {
         format!("{:.1} MB", bytes as f64 / 1e6)
+    }
+}
+
+impl App {
+    /// A word when something takes longer, and nothing else can be clicked meanwhile.
+    pub(super) fn show_waiting(&mut self, ctx: &Context, t: &Theme) {
+        let now = ctx.input(|i| i.time);
+        let job = self.jobs.iter().find_map(|j| Some((j.waiting?, j.since)));
+        let Some((text, since)) = job.filter(|_| self.prompt.is_none()) else { return };
+        if now - since < PATIENCE {
+            return ctx.request_repaint_after_secs((PATIENCE - (now - since)) as f32);
+        }
+        let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(28, 20));
+        Modal::new(Id::unique("waiting")).frame(frame).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.add(Spinner::new().size(20.0).color(t.accent));
+                ui.label(widgets::text(text, 14.0, 500.0, t.text));
+            });
+        });
     }
 }

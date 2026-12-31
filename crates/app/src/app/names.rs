@@ -1,6 +1,6 @@
 //! Names and places of book files.
 
-use crate::i18n::tr;
+use crate::{i18n::tr, prefs::Recent, session::Session, tree, views::loom::color_of};
 use loom_core::{
     Book,
     store::{BookFile, Key, StoreError},
@@ -66,6 +66,33 @@ pub fn create(folder: &Path, name: &str, book: &mut Book, key: Option<Key>) -> R
     }
 }
 
+/// The name of the project. Unlike [`Book::name`] it is the series also while that has only its
+/// first book.
+fn project(book: &Book) -> &str {
+    tree::series(book).filter(|s| !s.is_empty()).unwrap_or(book.name())
+}
+/// The name of the file for a project.
+pub fn file_for(book: &Book) -> String {
+    safe_name(project(book))
+}
+
+/// What the first screen tells about a book. One with a password tells nothing but the name of
+/// its file.
+pub fn describe(recent: &mut Recent, s: &Session) {
+    let book = &s.book;
+    recent.locked = s.key.is_some();
+    (recent.title, recent.author, recent.words, recent.colors) = Default::default();
+    if recent.locked {
+        return;
+    }
+    recent.title = project(book).into();
+    recent.author.clone_from(&book.volume(book.first()).info.author);
+    recent.words = s.words();
+    if tree::series(book).is_some() {
+        recent.colors = book.volumes().iter().map(|v| color_of(book, *v)).collect();
+    }
+}
+
 /// "Documents › StoryLoom › Kış.loom" instead of a path with slashes.
 pub fn spoken(path: &Path) -> String {
     let home = std::env::home_dir().filter(|h| !h.as_os_str().is_empty());
@@ -118,6 +145,16 @@ mod tests {
         }
         let long = safe_name(&"ığ".repeat(400));
         assert!(long.len() <= LONGEST && long.starts_with("ığığ"));
+    }
+
+    #[test]
+    fn a_series_gives_its_name_to_the_file_from_the_first_book_on() {
+        let mut book = Book::new("Kül", "", Language::Turkish);
+        assert_eq!(file_for(&book), "Kül");
+        book.title = "Tuz Yolu".into();
+        assert_eq!(file_for(&book), "Tuz Yolu");
+        book.title = " ".into();
+        assert_eq!(file_for(&book), "Kül");
     }
 
     #[test]

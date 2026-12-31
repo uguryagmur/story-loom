@@ -1,8 +1,8 @@
 //! The window around the screens: first screen, settings, shortcuts.
 
-use eframe::egui::{Event, Key, Modifiers, Vec2, vec2};
+use eframe::egui::{Event, Key, Modifiers, Role, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, Language, NodeKind};
+use loom_core::{Book, Language, NodeKind, Rgb};
 use storyloom::{
     app::{App, Places},
     clock,
@@ -251,6 +251,7 @@ fn many_books() -> Prefs {
         })
         .collect();
     recent[0].words = 48_210;
+    recent[1].colors = vec![Rgb::nth(1), Rgb::nth(2), Rgb::nth(3)];
     // The last one is missing.
     for book in &recent[..6] {
         std::fs::write(&book.path, "").unwrap();
@@ -300,6 +301,104 @@ fn settings_of_the_window_are_written_only_where_they_belong() {
     assert_eq!(Prefs::load(&dir.path().join("data")).author, "Işıl");
 }
 
+// --- a series --------------------------------------------------------------------------------
+
+fn top_title(h: &mut Ui, name: &str) {
+    h.get_by_role_and_label(Role::Button, name).click();
+    h.run_steps(12);
+}
+
+#[test]
+fn the_title_renames_the_series_and_jumps_between_its_books() {
+    let mut h = open(sample::series());
+    let books = session(&mut h).book.volumes().to_vec();
+    top_title(&mut h, "The Salt Road Trilogy · The Salt Road");
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("Tuz Yolu".into()));
+    h.run_steps(3);
+    assert_eq!(session(&mut h).book.title, "Tuz Yolu");
+    h.get_by_role_and_label(Role::MenuItem, "2  The Drowned Map").click();
+    h.run_steps(12);
+    let s = session(&mut h);
+    assert_eq!(s.book.volume_of(s.nav.node.unwrap()), books[1]);
+    assert!(s.book.scenes().contains(&s.nav.node.unwrap()), "at its first scene");
+    top_title(&mut h, "Tuz Yolu · The Drowned Map");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    click(&mut h, "Undo");
+    assert_eq!(session(&mut h).book.title, "The Salt Road Trilogy");
+}
+
+#[test]
+fn a_single_book_becomes_a_series_from_its_title() {
+    let mut h = open(sample::book());
+    top_title(&mut h, "The Salt Road");
+    assert!(!sees(&h, "Name of the series"));
+    h.get_by_role_and_label(Role::MenuItem, "New book in this series").click();
+    h.run_steps(12);
+    assert_eq!(session(&mut h).book.volumes().len(), 2);
+    assert!(sees(&h, "Untitled series · Book 2"));
+    click(&mut h, "Undo");
+    assert!(!session(&mut h).book.is_series());
+    assert!(!sees(&h, "Untitled series"));
+}
+
+#[test]
+fn settings_name_the_series_and_every_book() {
+    let mut h = open(sample::series());
+    let books = session(&mut h).book.volumes().to_vec();
+    press(&mut h, Modifiers::COMMAND, Key::Comma);
+    click(&mut h, "This series");
+    h.get_by_role_and_label(Role::TextInput, "series title").focus();
+    h.run_steps(3);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("Işıklar".into()));
+    h.run_steps(3);
+    h.get_all_by_role_and_label(Role::TextInput, "author").nth(1).unwrap().focus();
+    h.run_steps(3);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("Nil Holt".into()));
+    h.run_steps(3);
+    let b = &session(&mut h).book;
+    assert_eq!(b.title, "Işıklar");
+    let authors: Vec<_> = books.iter().map(|v| b.volume(*v).info.author.as_str()).collect();
+    assert_eq!(authors, ["Defne Aydın", "Nil Holt", "Defne Aydın"]);
+}
+
+#[test]
+fn the_rail_fits_into_the_smallest_window() {
+    let session = Session::new(sample::book(), None, None);
+    let h = window(vec2(820.0, 560.0), Prefs::default(), Some(session));
+    let names = [
+        "Write",
+        "Loom",
+        "Board",
+        "Timeline",
+        "World",
+        "Relations",
+        "Map",
+        "Progress",
+        "Publish",
+        "Find",
+        "Settings",
+    ];
+    let rects = names.map(|n| h.get_by_role_and_label(Role::Tab, n).rect());
+    for (pair, name) in rects.windows(2).zip(names) {
+        assert!(pair[0].bottom() <= pair[1].top(), "{name} overlaps the next one: {pair:?}");
+    }
+    assert!(rects[0].top() >= 0.0 && rects[10].bottom() <= 560.0);
+}
+
+#[test]
+fn a_series_is_a_stack_of_covers() {
+    let h = window(vec2(1280.0, 800.0), series_first(), None);
+    assert!(h.query_by_label("3 books").is_some());
+    let old = tempfile::tempdir().unwrap();
+    let before = r#"{ "recent": [{ "path": "/books/Ada.loom", "title": "Ada", "words": 7 }] }"#;
+    std::fs::write(old.path().join("settings.json"), before).unwrap();
+    let prefs = Prefs::load(old.path());
+    assert_eq!((prefs.recent[0].words, prefs.recent[0].colors.len()), (7, 0), "older settings still load");
+}
+
 // --- pictures --------------------------------------------------------------------------------
 
 struct Shot {
@@ -308,6 +407,12 @@ struct Shot {
     prefs: Prefs,
     book: Option<Book>,
     act: fn(&mut Ui),
+}
+
+fn series_first() -> Prefs {
+    let mut prefs = many_books();
+    prefs.recent.swap(0, 1);
+    prefs
 }
 
 /// `SHOTS=home cargo test -p storyloom --test app -- --ignored` writes target/shots/shell-*.png.
@@ -324,6 +429,10 @@ fn pictures() {
         let chapter = book.children(book.first())[0];
         book.add_node(chapter, 9, NodeKind::Scene, "").unwrap();
         Shot { name, size, prefs: many_books(), book: Some(book), act }
+    };
+    let series = |name, size, act| {
+        let book = Some(sample::series());
+        Shot { name, size, prefs: many_books(), book, act }
     };
     let settings = |h: &mut Ui| press(h, Modifiers::COMMAND, Key::Comma);
     let shots = [
@@ -362,6 +471,39 @@ fn pictures() {
             press(h, Modifiers::COMMAND, Key::Comma);
             click(h, "Writing");
         }),
+        series("series-write", large, |_| {}),
+        series("series-write-small", small, |_| {}),
+        series("series-book", large, |h| {
+            let s = session(h);
+            s.nav.node = Some(s.book.volumes()[1]);
+            h.run_steps(6);
+            h.get_by_role_and_label(Role::TreeItem, "The Drowned Map").click_secondary();
+        }),
+        series("series-title", large, |h| {
+            h.get_by_role_and_label(Role::Button, "The Salt Road Trilogy · The Salt Road").click();
+        }),
+        series("series-board", large, |h| session(h).nav.view = View::Board),
+        series("series-board-small", small, |h| session(h).nav.view = View::Board),
+        series("series-outline", large, |h| {
+            session(h).nav.view = View::Board;
+            h.run_steps(4);
+            click(h, "Outline");
+        }),
+        series("series-settings", large, |h| {
+            press(h, Modifiers::COMMAND, Key::Comma);
+            click(h, "This series");
+        }),
+        home("series-home", large, series_first(), |_| {}),
+        home("series-home-small", small, series_first(), |_| {}),
+        home("series-new", small, many_books(), |h| {
+            click(h, "New book");
+            click(h, "A series");
+        }),
+        inside("one-write", large, |_| {}),
+        inside("one-title", large, |h| {
+            h.get_by_role_and_label(Role::Button, "The Salt Road").click();
+        }),
+        inside("one-board", large, |h| session(h).nav.view = View::Board),
         inside("shortcuts", large, |h| press(h, Modifiers::COMMAND, Key::Slash)),
         inside("password", large, |h| {
             press(h, Modifiers::COMMAND, Key::Comma);

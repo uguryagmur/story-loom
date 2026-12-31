@@ -1,4 +1,4 @@
-//! What can be changed about a part, chapter or scene without opening it.
+//! What can be changed about a book, part, chapter or scene without opening it.
 
 use super::desk::Desk;
 use crate::{
@@ -193,11 +193,11 @@ pub fn input(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, id: NodeId, field: Field
         return r;
     }
     let (text, name, undo) = match field {
-        Field::Title => (&n.title, tr("Title"), "rename"),
-        Field::Synopsis => (&n.synopsis, tr("Synopsis"), "synopsis"),
-        _ => (&n.when, tr("Date in the story"), "date"),
+        Field::Title => (cx.book.title_of(id), tr("Title"), "rename"),
+        Field::Synopsis => (n.synopsis.as_str(), tr("Synopsis"), "synopsis"),
+        _ => (n.when.as_str(), tr("Date in the story"), "date"),
     };
-    let mut value = text.clone();
+    let mut value = text.to_owned();
     let r = match (field, &look) {
         (Field::Title, Look::Card(size, hint)) => widgets::title_input(ui, &t, name, hint, &mut value, *size),
         (Field::Synopsis, _) => {
@@ -219,13 +219,10 @@ pub fn input(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, id: NodeId, field: Field
         _ => widgets::field(ui, name, name, &mut value),
     };
     if r.changed() {
-        cx.edit_run(undo, None, |b| {
-            let n = b.node_mut(id);
-            match field {
-                Field::Title => n.title = value,
-                Field::Synopsis => n.synopsis = value,
-                _ => n.when = value,
-            }
+        cx.edit_run(undo, None, |b| match field {
+            Field::Title => *b.title_mut(id) = value,
+            Field::Synopsis => b.node_mut(id).synopsis = value,
+            _ => b.node_mut(id).when = value,
         });
     }
     desk.take_focus(&r, field);

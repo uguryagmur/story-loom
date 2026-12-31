@@ -2,14 +2,15 @@
 
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, CommentId, Language, NodeId, NodeKind, Pos, SheetKind, Status};
+use loom_core::{Book, CommentId, Language, NodeId, NodeKind, Pos, Rgb, SheetKind, Status, TextRef};
 use storyloom::{
     app::App,
-    cx::Cx,
+    cx::{Cx, View},
     prefs::Prefs,
     sample,
     session::Session,
     theme::{Theme, ThemeKind, install_fonts},
+    tree,
     views::write::WriteView,
 };
 
@@ -478,4 +479,187 @@ fn a_new_comment_opens_in_the_inspector() {
     let b = &h.state().book;
     assert!(b.comments.is_empty());
     assert!(b.node(scene).text.para(0).marks.is_empty());
+}
+
+// --- a series --------------------------------------------------------------------------------
+
+/// Two books with a chapter each: "Salt" with "Tide", "Ash" with "Ember".
+fn two_books() -> (Book, [NodeId; 2]) {
+    let mut b = Book::new("Salt", "Defne", Language::EnglishUs);
+    b.title = "The Isles".into();
+    let one = b.first();
+    let tide = b.children(one)[0];
+    b.node_mut(tide).title = "Tide".into();
+    let (two, _) = tree::add(&mut b, None, NodeKind::Volume).unwrap();
+    *b.title_mut(two) = "Ash".into();
+    let ember = b.children(two)[0];
+    b.node_mut(ember).title = "Ember".into();
+    *b.text_mut(TextRef::Scene(b.scenes()[0])).unwrap() = "one two three".into();
+    *b.text_mut(TextRef::Scene(b.scenes()[1])).unwrap() = "four five".into();
+    (b, [one, two])
+}
+fn book_menu(h: &mut Ui, title: &str, item: &str) {
+    h.get_by_role_and_label(Role::TreeItem, title).click_secondary();
+    h.run_steps(12);
+    h.get_by_role_and_label(Role::MenuItem, item).click();
+    h.run_steps(12);
+}
+fn undo(h: &mut Ui) {
+    click(h, "Undo");
+}
+
+#[test]
+fn a_chapter_is_dragged_into_another_book() {
+    let (b, [one, two]) = two_books();
+    let tide = b.children(one)[0];
+    let mut h = open(b);
+    let (from, to) = (row(&h, "Tide"), row(&h, "Ember"));
+    drag(&mut h, from, pos2(to.x, to.y - 13.0));
+    assert_eq!(book(&h).children(two)[0], tide);
+    assert!(book(&h).children(one).is_empty());
+    book(&h).check();
+    undo(&mut h);
+    assert_eq!(book(&h).children(one), [tide]);
+}
+
+#[test]
+fn books_are_added_folded_and_moved_in_the_binder() {
+    let (b, [one, two]) = two_books();
+    let mut h = open(b);
+    click(&mut h, "Close Salt");
+    assert!(h.query_by_role_and_label(Role::TreeItem, "Tide").is_none());
+    assert!(h.query_by_role_and_label(Role::TreeItem, "Ember").is_some());
+
+    book_menu(&mut h, "Salt", "Move down");
+    assert_eq!(book(&h).volumes(), [two, one]);
+    book_menu(&mut h, "Salt", "Move up");
+    assert_eq!(book(&h).volumes(), [one, two]);
+    undo(&mut h);
+    assert_eq!(book(&h).volumes(), [two, one]);
+
+    click(&mut h, "New book in this series");
+    let new = selected(&h);
+    assert_eq!(book(&h).volumes(), [two, one, new]);
+    write(&mut h, "Kış");
+    assert_eq!(book(&h).title_of(new), "Kış", "its title is ready to type");
+    assert_eq!(book(&h).volume(new).info.author, "Defne");
+    assert_eq!(book(&h).scenes_in(new).len(), 1);
+    book(&h).check();
+}
+
+#[test]
+fn a_book_goes_to_the_trash_after_a_question_and_comes_back() {
+    let (b, [one, two]) = two_books();
+    let mut h = open(b);
+    book_menu(&mut h, "Ash", "Move to trash");
+    assert_eq!(book(&h).volumes(), [one, two], "asks first");
+    assert!(h.query_by_label_contains("1 scene, 2 words").is_some());
+    click(&mut h, "Cancel");
+    assert_eq!(book(&h).volumes(), [one, two]);
+
+    book_menu(&mut h, "Ash", "Move to trash");
+    click(&mut h, "Move to trash");
+    assert_eq!((book(&h).volumes(), book(&h).trash()), (&[one][..], &[two][..]));
+    assert!(h.query_by_role_and_label(Role::TreeItem, "Salt").is_none(), "one book needs no row");
+    click(&mut h, "Trash");
+    click(&mut h, "Restore Ash");
+    assert_eq!(book(&h).volumes(), [one, two]);
+    book(&h).check();
+    undo(&mut h);
+    undo(&mut h);
+    assert_eq!((book(&h).volumes(), book(&h).trash().len()), (&[one, two][..], 0));
+}
+
+#[test]
+fn the_inspector_knows_what_belongs_to_a_book() {
+    let (b, [_, two]) = two_books();
+    let mut h = open(b);
+    click_row(&mut h, "Ash");
+    assert!(h.query_by_label_contains("2 words  ·  1 scene").is_some());
+    let field = |h: &mut Ui, name: &str, text: &str| {
+        h.get_by_role_and_label(Role::TextInput, name).focus();
+        h.run_steps(3);
+        write(h, text);
+    };
+    field(&mut h, "Subtitle", "Küller");
+    field(&mut h, "Word goal", "40000");
+    click(&mut h, "Colour 5");
+    let b = book(&h);
+    assert_eq!(b.volume(two).info.subtitle, "Küller");
+    assert_eq!(b.node(two).word_goal, Some(40000));
+    assert_eq!(b.volume(two).color, Some(Rgb::PALETTE[4]));
+    undo(&mut h);
+    assert_eq!(book(&h).volume(two).color, None);
+    assert_eq!(book(&h).node(two).word_goal, Some(40000));
+    click(&mut h, "Publishing details");
+    assert_eq!(session(&h).nav.view, View::Publish);
+}
+
+#[test]
+fn the_line_below_the_text_counts_scene_book_and_series() {
+    let (mut b, [one, _]) = two_books();
+    b.node_mut(one).word_goal = Some(1000);
+    let mut h = open(b);
+    for text in ["Scene 3", "Book 3 of 1,000 words", "All books 5"] {
+        assert!(h.query_by_label(text).is_some(), "{text}");
+    }
+    click_row(&mut h, "Ember");
+    assert!(h.query_by_label("Book 2 words").is_some(), "the book she is in");
+    let h = open(sample::book());
+    assert!(h.query_by_label_contains("All books ").is_none());
+    assert!(h.query_by_label("New book in this series").is_none(), "one book stays simple");
+}
+
+#[test]
+fn the_binder_makes_way_for_the_page_beside_the_find_panel() {
+    let binder = |h: &Ui| h.query_by_role_and_label(Role::TreeItem, "An offer").is_some();
+    let mut h = open_at(sample::book(), vec2(1160.0, 800.0));
+    assert!(binder(&h));
+    press(&mut h, Modifiers::COMMAND, Key::F);
+    h.run_steps(20);
+    assert!(!binder(&h));
+    press(&mut h, Modifiers::COMMAND, Key::Backslash);
+    h.run_steps(20);
+    assert!(binder(&h), "unless she wants it");
+    press(&mut h, Modifiers::COMMAND, Key::Backslash);
+    h.run_steps(20);
+    assert!(!binder(&h));
+
+    let mut h = open_at(sample::book(), vec2(1160.0, 800.0));
+    press(&mut h, Modifiers::COMMAND, Key::F);
+    h.run_steps(20);
+    assert!(!binder(&h));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    h.run_steps(20);
+    assert!(binder(&h), "it comes back by itself");
+    let mut h = open_at(sample::book(), vec2(1280.0, 800.0));
+    press(&mut h, Modifiers::COMMAND, Key::F);
+    h.run_steps(20);
+    assert!(binder(&h), "there is room for all");
+}
+
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_writing_in_a_long_series() {
+    use eframe::egui::{Context, RawInput, Rect};
+    let ctx = Context::default();
+    let session = Session::new(sample::huge(5), None, None);
+    let mut app = App::new(&ctx, Prefs::default(), Some(session));
+    let mut times: Vec<_> = (0..200)
+        .map(|frame| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+                time: Some(f64::from(frame) / 60.0),
+                events: vec![Event::PointerMoved(pos2(200.0, 200.0 + (frame % 300) as f32))],
+                ..Default::default()
+            };
+            let start = std::time::Instant::now();
+            let out = ctx.run_ui(input, |ui| app.ui(ui));
+            assert!(!ctx.tessellate(out.shapes, 2.0).is_empty());
+            start.elapsed()
+        })
+        .collect();
+    times.sort();
+    println!("a frame of writing beside 3,000 scenes: median {:?}, worst {:?}", times[100], times[197]);
+    assert!(times[100].as_secs_f32() < 0.004, "{:?}", times[100]);
 }

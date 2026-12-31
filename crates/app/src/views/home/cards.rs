@@ -51,7 +51,7 @@ fn hero(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool, action: &mut Option<A
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 28.0;
             let (rect, cover_click) = ui.allocate_exact_size(vec2(138.0, 206.0), Sense::click());
-            cover(ui, t, rect, book, gone);
+            stack(ui, t, rect, book, gone);
             let cover_click = cover_click.on_hover_cursor(CursorIcon::PointingHand);
             menu(&cover_click, t, book, action, true);
             ui.vertical(|ui| {
@@ -88,7 +88,7 @@ fn card(ui: &mut Ui, t: &Theme, book: &Recent, width: f32, gone: bool, action: &
         ui.spacing_mut().item_spacing.y = 3.0;
         let (rect, r) = ui.allocate_exact_size(vec2(width, width * 1.48), Sense::click());
         let how = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
-        cover(ui, t, rect.translate(vec2(0.0, -4.0 * how)), book, gone);
+        stack(ui, t, rect.translate(vec2(0.0, -4.0 * how)), book, gone);
         if r.has_focus() {
             let ring = rect.translate(vec2(0.0, -4.0)).expand(3.0);
             ui.painter().rect_stroke(ring, 7.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
@@ -125,6 +125,11 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
     if book.locked {
         quiet(ui, format!("{}  {}", icons::LOCK, tr("With a password")), t.muted);
     } else {
+        let books = book.colors.len();
+        if books > 0 {
+            let word = if books == 1 { tr("book") } else { tr("books") };
+            quiet(ui, format!("{books} {word}"), t.muted);
+        }
         let word = if book.words == 1 { tr("word") } else { tr("words") };
         quiet(ui, format!("{} {word}", widgets::number(book.words)), t.muted);
     }
@@ -183,27 +188,50 @@ fn clamped(ui: &mut Ui, text: RichText, rows: usize) {
     ui.painter().galley(rect.min, galley, Color32::PLACEHOLDER);
 }
 
-/// A cloth-bound book. The colour belongs to the book and is the same every time.
-fn cover(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, gone: bool) {
-    let key = if book.uid.is_empty() { book.path.to_string_lossy() } else { (&book.uid).into() };
-    let nth = key.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
-    let [r, g, b] = Rgb::nth(nth % 10).0;
+/// A single book, or the books of a series behind each other, each in its colour.
+fn stack(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, gone: bool) {
+    let behind = book.colors.len().clamp(1, 3) - 1;
+    let step = vec2(rect.width() * 0.065, rect.width() * 0.05);
+    let front = Rect::from_min_max(
+        rect.min + vec2(0.0, step.y * behind as f32),
+        rect.max - vec2(step.x * behind as f32, 0.0),
+    );
+    for i in (1..=behind).rev() {
+        let back = front.translate(vec2(step.x, -step.y) * i as f32);
+        binding(ui.painter(), t, back, cloth(t, book.colors[i], gone));
+    }
+    let first = book.colors.first().copied().unwrap_or_else(|| {
+        let key = if book.uid.is_empty() { book.path.to_string_lossy() } else { (&book.uid).into() };
+        let nth = key.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+        Rgb::nth(nth % 10)
+    });
+    cover(ui, t, front, book, cloth(t, first, gone), gone);
+}
+
+fn cloth(t: &Theme, color: Rgb, gone: bool) -> Color32 {
+    let [r, g, b] = color.0;
     let cloth = mix(mix(Color32::from_rgb(r, g, b), BRAND_GREEN, 0.42), Color32::BLACK, 0.18);
-    let cloth = if gone { mix(cloth, t.bg, 0.65) } else { cloth };
-    let gold = mix(BRAND_GOLD, Color32::WHITE, 0.35);
-    let gold = if gone { mix(gold, cloth, 0.4) } else { gold };
-    let p = ui.painter();
+    if gone { mix(cloth, t.bg, 0.65) } else { cloth }
+}
+
+/// The cloth with the hinge beside the spine. Returns where the hinge is.
+fn binding(p: &Painter, t: &Theme, rect: Rect, cloth: Color32) -> f32 {
     let round = CornerRadius { nw: 3, sw: 3, ne: 6, se: 6 };
     p.add(t.shadow(14).as_shape(rect, round));
     p.rect_filled(rect, round, cloth);
-    // The hinge beside the spine.
     let hinge = rect.left() + rect.width() * 0.075;
-    p.rect_filled(
-        rect.with_max_x(hinge),
-        CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 },
-        mix(cloth, Color32::BLACK, 0.16),
-    );
+    let spine = CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 };
+    p.rect_filled(rect.with_max_x(hinge), spine, mix(cloth, Color32::BLACK, 0.16));
     p.vline(hinge + 1.0, rect.y_range(), Stroke::new(1.0, mix(cloth, Color32::WHITE, 0.12)));
+    hinge
+}
+
+/// A cloth-bound book. The colour belongs to the book and is the same every time.
+fn cover(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, cloth: Color32, gone: bool) {
+    let gold = mix(BRAND_GOLD, Color32::WHITE, 0.35);
+    let gold = if gone { mix(gold, cloth, 0.4) } else { gold };
+    let p = ui.painter();
+    let hinge = binding(p, t, rect, cloth);
     let inner = Rect::from_min_max(pos2(hinge + 9.0, rect.top() + 11.0), rect.max - vec2(11.0, 11.0));
     p.rect_stroke(inner, 2.0, Stroke::new(1.0, mix(cloth, gold, 0.55)), StrokeKind::Inside);
 

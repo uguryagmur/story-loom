@@ -6,6 +6,7 @@ mod cells;
 mod columns;
 mod desk;
 mod fields;
+mod headings;
 mod layout;
 mod outline;
 
@@ -67,6 +68,7 @@ impl BoardView {
         self.desk.follow(ui, cx, &rows);
         let revision = *cx.revision;
         self.desk.keys(ui, cx, &rows);
+        self.desk.ask(ui.ctx(), cx);
         if *cx.revision != revision {
             rows = tree::rows(cx.book);
         }
@@ -138,6 +140,11 @@ impl BoardView {
                         if widgets::menu_item(ui, &t, icon, name, keys).clicked() {
                             self.desk.add_after(cx, cx.nav.node, kind);
                         }
+                    }
+                    widgets::menu_line(ui, &t);
+                    let name = tr("New book in this series");
+                    if widgets::menu_item(ui, &t, icons::BOOK_PLUS, name, None).clicked() {
+                        self.desk.add_after(cx, cx.nav.node, NodeKind::Volume);
                     }
                 });
             });

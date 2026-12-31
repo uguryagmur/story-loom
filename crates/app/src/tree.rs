@@ -140,6 +140,13 @@ pub fn name(book: &Book, id: NodeId, number: Option<usize>) -> String {
     if title.trim().is_empty() { stand_in(book.node(id).kind, number) } else { title.into() }
 }
 
+/// The name of the series, maybe empty. None for a single book, unless the series has a name
+/// and waits for its second book.
+pub fn series(book: &Book) -> Option<&str> {
+    let title = book.title.trim();
+    (book.is_series() || !title.is_empty()).then_some(title)
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Titled {
     pub name: String,

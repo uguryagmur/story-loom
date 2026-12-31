@@ -718,6 +718,77 @@ fn rich_book() -> Book {
     b
 }
 
+// --- a series --------------------------------------------------------------------------------
+
+fn book_menu(h: &mut Ui, role: Role, title: &str, item: &str) {
+    h.get_by_role_and_label(role, title).click_secondary();
+    settle(h);
+    h.get_by_role_and_label(Role::MenuItem, item).click();
+    settle(h);
+}
+
+#[test]
+fn a_book_is_a_heading_over_the_whole_width() {
+    let mut h = open(sample::series());
+    let books = book(&h).volumes().to_vec();
+    let head = h.get_by_role_and_label(Role::Heading, "The Salt Road").rect();
+    assert!(head.width() > 1100.0 && head.bottom() <= card(&h, "A key without a door").top());
+
+    h.get_by_role_and_label(Role::Heading, "The Salt Road").click();
+    settle(&mut h);
+    press(&mut h, Modifiers::NONE, Key::F2);
+    settle(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    write(&mut h, "Tuz Yolu");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(book(&h).title_of(books[0]), "Tuz Yolu", "the title on the cover, not a second one");
+    assert!(book(&h).node(books[0]).title.is_empty());
+
+    book_menu(&mut h, Role::Heading, "Tuz Yolu", "Move down");
+    assert_eq!(book(&h).volumes(), [books[1], books[0], books[2]]);
+    undo(&mut h);
+    assert_eq!(book(&h).volumes(), books);
+    book(&h).check();
+}
+
+#[test]
+fn the_board_adds_books_and_asks_before_one_goes() {
+    let mut h = open(sample::book());
+    click(&mut h, "Add");
+    h.get_by_role_and_label(Role::MenuItem, "New book in this series").click();
+    settle(&mut h);
+    write(&mut h, "Kış");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let new = selected(&h);
+    assert_eq!(book(&h).volumes().len(), 2);
+    assert_eq!(book(&h).title_of(new), "Kış");
+
+    book_menu(&mut h, Role::Heading, "Kış", "Move to trash");
+    assert_eq!(book(&h).volumes().len(), 2, "asks first");
+    click(&mut h, "Move to trash");
+    assert_eq!(book(&h).trash(), [new]);
+    undo(&mut h);
+    assert_eq!(book(&h).volumes().len(), 2);
+    book(&h).check();
+}
+
+#[test]
+fn the_outline_shows_and_renames_books() {
+    let mut h = outline(sample::series());
+    let first = book(&h).first();
+    assert!(row(&h, "The Salt Road").height() > row(&h, "The Letter").height());
+    h.get_by_role_and_label(Role::Row, "The Salt Road").click();
+    settle(&mut h);
+    press(&mut h, Modifiers::NONE, Key::F2);
+    settle(&mut h);
+    press(&mut h, Modifiers::COMMAND, Key::A);
+    write(&mut h, "Işık");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(book(&h).title_of(first), "Işık");
+    undo(&mut h);
+    assert_eq!(book(&h).title_of(first), "The Salt Road");
+}
+
 /// `cargo test -p storyloom --test board pictures -- --ignored` writes target/shots/board-*.png.
 #[test]
 #[ignore = "writes pictures instead of checking anything"]

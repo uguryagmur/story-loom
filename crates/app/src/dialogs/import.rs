@@ -113,7 +113,7 @@ impl Import {
         widgets::dialog(ctx, "import", width, |ui| self.step(ui, cx, height)).unwrap_or(holds)
     }
 
-    fn read(&mut self, ctx: &Context, path: PathBuf) {
+    pub fn read(&mut self, ctx: &Context, path: PathBuf) {
         self.file = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
         self.step = Step::Reading(Job::start(ctx, move || read::read(&path)));
     }
