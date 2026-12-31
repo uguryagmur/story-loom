@@ -1,23 +1,533 @@
 //! Binder, editor and inspector.
 
-use crate::{cx::Cx, editor::Editor, i18n::tr, icons, widgets};
-use eframe::egui::Ui;
+mod binder;
+mod inspector;
+mod split;
+mod toolbar;
+mod tree;
 
-#[derive(Default)]
+use crate::{
+    cx::Cx,
+    editor::{Editor, Layout},
+    i18n::tr,
+    icons, widgets,
+};
+use binder::Binder;
+use eframe::egui::{Layout as Flow, *};
+use inspector::{Inspector, Tab};
+use loom_core::{Book, CommentId, Language, Node, NodeId, NodeKind, Pos, TextRef};
+use split::Split;
+use tree::Row;
+
+const NEW_SCENE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
+const NEW_CHAPTER: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N);
+const BINDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backslash);
+const INSPECTOR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
+
+/// Below this width there is only room for one panel beside the text.
+const NARROW: f32 = 880.0;
+
+/// Which texts are in the editor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    Scene,
+    Chapter,
+    Book,
+}
+
 pub struct WriteView {
     /// The main editor; the app asks it for the cursor when undoing.
     pub editor: Editor,
+    binder: Binder,
+    inspector: Inspector,
+    split: Option<Split>,
+    scope: Scope,
+    show_binder: bool,
+    show_inspector: bool,
+    /// The panel that is shown when there is only room for one.
+    inspector_first: bool,
+    /// The selection in the last frame, to notice when it changes.
+    selected: Option<NodeId>,
+    /// The scene the cursor was in.
+    cursor: Option<NodeId>,
+    comment: Option<CommentId>,
+    /// The newest comment in the last frame, to tell a new one from one the cursor enters.
+    newest_comment: Option<CommentId>,
+    write_title: bool,
+    focus_bar: bool,
+    /// The open book, to start afresh with another one.
+    book: String,
+}
+
+impl Default for WriteView {
+    fn default() -> Self {
+        Self {
+            editor: Editor::default(),
+            binder: Binder::default(),
+            inspector: Inspector::default(),
+            split: None,
+            scope: Scope::default(),
+            show_binder: true,
+            show_inspector: true,
+            inspector_first: false,
+            selected: None,
+            cursor: None,
+            comment: None,
+            newest_comment: None,
+            write_title: false,
+            focus_bar: false,
+            book: String::new(),
+        }
+    }
+}
+
+/// The title, or what stands for it: "Chapter 3", "Untitled scene".
+fn node_name(n: &Node, number: Option<usize>) -> String {
+    if !n.title.is_empty() {
+        return n.title.clone();
+    }
+    match (n.kind, number) {
+        (NodeKind::Scene, _) => tr("Untitled scene").into(),
+        (NodeKind::Chapter, Some(n)) => format!("{} {n}", tr("Chapter")),
+        (NodeKind::Chapter, None) => tr("Untitled chapter").into(),
+        (NodeKind::Part, Some(n)) => format!("{} {n}", tr("Part")),
+        (NodeKind::Part, None) => tr("Untitled part").into(),
+    }
+}
+
+/// What the middle shows: the part or chapter it belongs to, and its scenes.
+struct Page {
+    scope: Scope,
+    /// Row of the scene, chapter or part whose title stands above the text.
+    at: Option<usize>,
+    texts: Vec<TextRef>,
 }
 
 impl WriteView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        widgets::empty(
-            ui,
-            &cx.theme,
-            icons::PEN_LINE,
-            tr("Pick a scene"),
-            tr("Choose a scene on the left and start writing."),
-            None,
+        if self.book != cx.book.uid {
+            *self = Self {
+                show_binder: self.show_binder,
+                show_inspector: self.show_inspector,
+                book: cx.book.uid.clone(),
+                ..Self::default()
+            };
+        }
+        self.keys(ui, cx);
+        let rows = tree::rows(cx.book);
+        self.follow(cx, &rows);
+        let page = self.page(cx, &rows);
+        if cx.nav.focus {
+            return self.focus(ui, cx, &page);
+        }
+
+        let t = cx.theme;
+        let narrow = ui.available_width() < NARROW;
+        let both = self.show_binder && self.show_inspector;
+        let mut on = toolbar::Switches {
+            binder: self.show_binder && !(narrow && both && self.inspector_first),
+            inspector: self.show_inspector && !(narrow && both && !self.inspector_first),
+            split: self.split.is_some(),
+            scope: page.scope,
+        };
+        let before = (on.binder, on.inspector);
+        widgets::side(&t, Panel::left("binder"), 244.0)
+            .show_collapsible(ui, &mut on.binder, |ui| self.binder.ui(ui, cx, &rows));
+        widgets::side(&t, Panel::right("inspector"), 290.0).show_collapsible(ui, &mut on.inspector, |ui| {
+            let second = self.split.as_mut().filter(|s| s.active);
+            match second.and_then(|s| Some((s.text()?, &mut s.editor))) {
+                Some((text, editor)) => self.inspector.ui(ui, cx, editor, &[text]),
+                None => self.inspector.ui(ui, cx, &mut self.editor, &page.texts),
+            }
+        });
+        let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(8, 6));
+        Panel::top("write-tools").resizable(false).frame(bar).show(ui, |ui| {
+            let second = self.split.as_mut().filter(|s| s.active && s.text().is_some());
+            let has_text = second.is_some() || !page.texts.is_empty();
+            let editor = second.map_or(&mut self.editor, |s| &mut s.editor);
+            toolbar::ui(ui, cx, editor, has_text, &mut on);
+        });
+        let line = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(14, 5));
+        Panel::bottom("write-status").resizable(false).frame(line).show(ui, |ui| status(ui, cx, &rows));
+
+        if on.binder != before.0 {
+            self.toggle_binder(on.binder);
+        }
+        if on.inspector != before.1 {
+            self.toggle_inspector(on.inspector);
+        }
+        if on.split != self.split.is_some() {
+            self.split = on.split.then(Split::default);
+        }
+        if on.scope != page.scope {
+            self.set_scope(cx, &rows, on.scope);
+        }
+        CentralPanel::no_frame()
+            .frame(Frame::new().fill(t.bg))
+            .show(ui, |ui| self.middle(ui, cx, &rows, &page));
+        self.watch_comments(cx);
+        if std::mem::take(&mut self.binder.added) {
+            self.start_writing(cx);
+        }
+    }
+
+    fn toggle_binder(&mut self, on: bool) {
+        (self.show_binder, self.inspector_first) = (on, !on);
+    }
+    fn toggle_inspector(&mut self, on: bool) {
+        (self.show_inspector, self.inspector_first) = (on, on);
+    }
+
+    fn keys(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if ui.memory(|m| m.top_modal_layer().is_some()) {
+            return;
+        }
+        let pressed = |s: KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(&s));
+        // The ones with Shift first: a shortcut without it also matches with it.
+        if pressed(NEW_CHAPTER) {
+            self.binder.added |= binder::add(cx, cx.nav.node, NodeKind::Chapter);
+        }
+        if pressed(NEW_SCENE) {
+            self.binder.added |= binder::add(cx, cx.nav.node, NodeKind::Scene);
+        }
+        if cx.nav.focus && std::mem::take(&mut self.binder.added) {
+            self.start_writing(cx);
+        }
+        let narrow = ui.available_width() < NARROW;
+        if pressed(INSPECTOR) && !cx.nav.focus {
+            let hidden = narrow && self.show_binder && !self.inspector_first;
+            self.toggle_inspector(!self.show_inspector || hidden);
+        }
+        if pressed(BINDER) && !cx.nav.focus {
+            let hidden = narrow && self.show_inspector && self.inspector_first;
+            self.toggle_binder(!self.show_binder || hidden);
+        }
+        let step = |key| pressed(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), key));
+        let back = step(Key::ArrowUp) | step(Key::ArrowLeft);
+        let on = step(Key::ArrowDown) | step(Key::ArrowRight);
+        if back || on {
+            let scenes = cx.book.scenes();
+            let at = cx.nav.node.and_then(|id| cx.book.scenes_in(id).first().copied());
+            let at = scenes.iter().position(|s| Some(*s) == at);
+            let to = match at {
+                Some(i) if on => i + 1,
+                Some(i) => i.saturating_sub(1),
+                None => 0,
+            };
+            cx.nav.node = scenes.get(to).copied().or(cx.nav.node);
+        }
+    }
+
+    /// Keeps the selection valid and in step with the cursor.
+    fn follow(&mut self, cx: &mut Cx, rows: &[Row]) {
+        if cx.nav.node.is_none_or(|id| tree::find(rows, id).is_none()) {
+            let first = rows.iter().find(|r| r.kind == NodeKind::Scene).or(rows.first());
+            cx.nav.node = first.map(|r| r.id);
+        }
+        if cx.nav.node != self.selected {
+            self.selected = cx.nav.node;
+            self.binder.reveal = true;
+            if let Some(id) = self.selected
+                && self.scope != Scope::Scene
+                && cx.book.node(id).kind == NodeKind::Scene
+            {
+                self.editor.restore(Some((TextRef::Scene(id), Pos::default())));
+            }
+            return;
+        }
+        let Some((TextRef::Scene(id), _)) = self.editor.place() else { return };
+        if self.cursor.replace(id) != Some(id) && self.scope != Scope::Scene && tree::find(rows, id).is_some()
+        {
+            (cx.nav.node, self.selected) = (Some(id), Some(id));
+            self.binder.reveal = true;
+        }
+    }
+
+    fn page(&self, cx: &Cx, rows: &[Row]) -> Page {
+        let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
+        // A selected chapter or part shows all of its scenes.
+        let scope = match selected {
+            Some(i) if self.scope == Scope::Scene && rows[i].kind != NodeKind::Scene => Scope::Chapter,
+            _ => self.scope,
+        };
+        let at = match scope {
+            Scope::Scene => selected,
+            Scope::Chapter => selected.map(|i| tree::chapter(rows, i).unwrap_or(i)),
+            Scope::Book => None,
+        };
+        let range = match (scope, at) {
+            (Scope::Book, _) => 0..rows.len(),
+            (_, Some(i)) => tree::branch(rows, i),
+            (_, None) => 0..0,
+        };
+        let texts = tree::scenes(rows, range).into_iter().map(TextRef::Scene).collect();
+        Page { scope, at, texts }
+    }
+
+    fn set_scope(&mut self, cx: &mut Cx, rows: &[Row], scope: Scope) {
+        self.scope = scope;
+        let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
+        if scope == Scope::Scene
+            && let Some(first) =
+                selected.and_then(|i| tree::scenes(rows, tree::branch(rows, i)).first().copied())
+        {
+            cx.nav.node = Some(first);
+        } else if let Some(i) = selected.filter(|i| rows[*i].kind == NodeKind::Scene) {
+            self.editor.restore(Some((TextRef::Scene(rows[i].id), Pos::default())));
+        }
+    }
+
+    /// After adding something: its title if that is above the text, otherwise the text.
+    fn start_writing(&mut self, cx: &mut Cx) {
+        let Some(id) = cx.nav.node else { return };
+        if !cx.nav.focus && (self.scope == Scope::Scene || cx.book.node(id).kind != NodeKind::Scene) {
+            if self.scope == Scope::Book {
+                self.scope = Scope::Chapter;
+            }
+            self.write_title = true;
+        } else if let Some(scene) = cx.book.scenes_in(id).first() {
+            self.editor.select(TextRef::Scene(*scene), Pos::default()..Pos::default());
+        }
+    }
+
+    /// A comment that was just added or clicked opens in the inspector.
+    fn watch_comments(&mut self, cx: &Cx) {
+        let editor = self.split.as_ref().filter(|s| s.active).map_or(&self.editor, |s| &s.editor);
+        let open = editor.open_comment;
+        let newest =
+            std::mem::replace(&mut self.newest_comment, cx.book.comments.keys().next_back().copied());
+        if std::mem::replace(&mut self.comment, open) == open {
+            return;
+        }
+        if let Some(id) = open.filter(|c| cx.book.comments.contains_key(c)) {
+            self.toggle_inspector(true);
+            self.inspector.tab = Tab::Comments;
+            self.inspector.show_comment = Some((id, Some(id) > newest));
+        }
+    }
+
+    // --- the middle ------------------------------------------------------------------------
+
+    fn middle(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], page: &Page) {
+        let Some(split) = &mut self.split else {
+            return self.text(ui, cx, rows, page);
+        };
+        let t = cx.theme;
+        let [left, right] = widgets::split(ui, &t, tr("Divider"), &mut split.ratio, 260.0);
+        if ui.input(|i| i.pointer.any_pressed())
+            && let Some(p) = ui.input(|i| i.pointer.interact_pos())
+        {
+            if right.contains(p) {
+                split.active = true;
+            } else if left.contains(p) {
+                split.active = false;
+            }
+        }
+        ui.painter().rect_filled(right, 0.0, t.panel);
+        let open = ui
+            .scope_builder(UiBuilder::new().id_salt("second").max_rect(right), |ui| split.ui(ui, cx, rows))
+            .inner;
+        if !open {
+            self.split = None;
+        }
+        ui.scope_builder(UiBuilder::new().id_salt("first").max_rect(left), |ui| {
+            self.text(ui, cx, rows, page)
+        });
+    }
+
+    fn text(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], page: &Page) {
+        let t = cx.theme;
+        if rows.is_empty() {
+            let body = tr("Chapters and scenes appear on the left. Start with the first one.");
+            let action = Some((icons::PLUS, tr("Add a chapter")));
+            if widgets::empty(ui, &t, icons::FEATHER, tr("A new book"), body, action) {
+                self.binder.added |= binder::add(cx, None, NodeKind::Chapter);
+            }
+            return;
+        }
+        self.header(ui, cx, rows, page);
+        if page.texts.is_empty() {
+            let part = page.at.is_some_and(|i| rows[i].kind == NodeKind::Part);
+            let (label, kind) = if part {
+                (tr("Add a chapter"), NodeKind::Chapter)
+            } else {
+                (tr("Add a scene"), NodeKind::Scene)
+            };
+            let body = tr("There is no scene in here yet.");
+            if widgets::empty(
+                ui,
+                &t,
+                icons::FEATHER,
+                tr("Nothing to read yet"),
+                body,
+                Some((icons::PLUS, label)),
+            ) {
+                self.binder.added |= binder::add(cx, cx.nav.node, kind);
+            }
+            return;
+        }
+        self.editor.show(ui, cx, &page.texts, Layout::Page);
+    }
+
+    /// The title above the text, with where it is in the book in quiet type.
+    fn header(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], page: &Page) {
+        let t = cx.theme;
+        let area = ui.available_rect_before_wrap();
+        let width = cx.prefs.editor.width.min(area.width() - 48.0).max(80.0);
+        let left = area.center().x - width / 2.0;
+        let place = Rect::from_min_size(pos2(left, area.top() + 20.0), vec2(width, area.height()));
+        ui.scope_builder(UiBuilder::new().id_salt("title").max_rect(place), |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            let above = above_title(cx.book, rows, page);
+            ui.add(Label::new(widgets::text(above, 12.5, 500.0, t.muted)).truncate());
+            let id = page.at.map(|i| rows[i].id);
+            let (mut value, hint) = match page.at {
+                Some(i) => {
+                    let n = cx.book.node(rows[i].id);
+                    (n.title.clone(), node_name(&Node { kind: n.kind, ..Node::default() }, rows[i].number))
+                }
+                None => (cx.book.info.title.clone(), tr("Untitled book").into()),
+            };
+            let r =
+                ui.push_id(id, |ui| widgets::title_input(ui, &t, tr("Title"), &hint, &mut value, 28.0)).inner;
+            if std::mem::take(&mut self.write_title) {
+                r.request_focus();
+            }
+            if r.changed() {
+                cx.edit_run("title", None, |b| match id {
+                    Some(id) => b.node_mut(id).title = value,
+                    None => b.info.title = value,
+                });
+            }
+            if r.lost_focus() {
+                cx.history.end_run();
+                if ui.input(|i| i.key_pressed(Key::Enter))
+                    && let Some(first) = page.texts.first()
+                {
+                    self.editor.select(*first, Pos::default()..Pos::default());
+                }
+            }
+        });
+        ui.add_space(10.0);
+    }
+
+    // --- focus mode ------------------------------------------------------------------------
+
+    /// Only the page and the word count. The mouse at the top edge shows the way out.
+    fn focus(&mut self, ui: &mut Ui, cx: &mut Cx, page: &Page) {
+        let t = cx.theme;
+        let busy = Popup::is_any_open(ui.ctx()) || ui.memory(|m| m.top_modal_layer().is_some());
+        if !busy && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            cx.nav.focus = false;
+        }
+        let all = ui.max_rect();
+        let text = all.with_min_y(all.top() + 28.0).with_max_y(all.bottom() - 34.0);
+        ui.scope_builder(UiBuilder::new().id_salt("first").max_rect(text), |ui| {
+            self.editor.show(ui, cx, &page.texts, Layout::Page);
+        });
+        let words: usize = page
+            .texts
+            .iter()
+            .map(|at| match at {
+                TextRef::Scene(id) => cx.counts.words(cx.book, *id),
+                _ => 0,
+            })
+            .sum();
+        let words = widgets::line(ui, widgets::text(count(words), 12.0, 400.0, t.faint), 200.0);
+        widgets::paint_line(ui, all.center().x - words.size().x / 2.0, all.bottom() - 17.0, words);
+
+        let edge = if self.focus_bar { 64.0 } else { 6.0 };
+        self.focus_bar = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.y < all.top() + edge);
+        let how = ui.ctx().animate_bool(Id::unique("focus-bar-shown"), self.focus_bar);
+        if how == 0.0 {
+            return;
+        }
+        Area::new(Id::unique("focus-bar")).anchor(Align2::CENTER_TOP, vec2(0.0, 12.0 * how - 4.0)).show(
+            ui.ctx(),
+            |ui| {
+                ui.set_opacity(how);
+                widgets::card(&t).inner_margin(Margin::symmetric(8, 4)).shadow(t.shadow(16)).show(ui, |ui| {
+                    if widgets::quiet(ui, &t, icons::MINIMIZE_2, tr("Leave focus mode")).clicked() {
+                        cx.nav.focus = false;
+                    }
+                });
+            },
         );
     }
+}
+
+fn above_title(book: &Book, rows: &[Row], page: &Page) -> String {
+    let scenes = match page.texts.len() {
+        1 => format!("1 {}", tr("scene")),
+        n => format!("{n} {}", tr("scenes")),
+    };
+    let numbered = |i: usize| node_name(&Node { kind: rows[i].kind, ..Node::default() }, rows[i].number);
+    let Some(i) = page.at else {
+        return format!("{} · {scenes}", tr("Whole book"));
+    };
+    if rows[i].kind != NodeKind::Scene {
+        return format!("{} · {scenes}", numbered(i));
+    }
+    let mut parts = vec![];
+    if let Some(up) = rows[i].up {
+        parts.push(numbered(up));
+        parts.push(book.node(rows[up].id).title.clone());
+    }
+    parts.push(book.node(rows[i].id).when.clone());
+    parts.retain(|p| !p.is_empty());
+    if parts.is_empty() { tr("Scene").into() } else { parts.join(" · ") }
+}
+
+fn count(words: usize) -> String {
+    format!("{} {}", widgets::number(words), if words == 1 { tr("word") } else { tr("words") })
+}
+
+/// Word counts on the left, today's writing on the right.
+fn status(ui: &mut Ui, cx: &mut Cx, rows: &[Row]) {
+    let t = cx.theme;
+    let wide = ui.available_width() > 540.0;
+    let quiet = |s: String| widgets::text(s, 12.0, 450.0, t.muted);
+    let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
+    ui.horizontal(|ui| {
+        ui.set_min_height(20.0);
+        ui.spacing_mut().item_spacing.x = 14.0;
+        let mut at = selected.filter(|i| rows[*i].kind == NodeKind::Scene);
+        if let Some(i) = at {
+            let n = cx.counts.words(cx.book, rows[i].id);
+            ui.label(quiet(format!("{} {}", tr("Scene"), widgets::number(n))));
+        }
+        at = selected.and_then(|i| tree::chapter(rows, i));
+        if let Some(i) = at.filter(|_| wide) {
+            let n = cx.counts.words(cx.book, rows[i].id);
+            ui.label(quiet(format!("{} {}", tr("Chapter"), widgets::number(n))));
+        }
+        let total = cx.counts.total(cx.book);
+        ui.label(quiet(format!("{} {}", tr("Book"), count(total))));
+
+        ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+            if wide {
+                ui.label(quiet(
+                    match cx.book.language {
+                        Language::Turkish => "Türkçe",
+                        Language::EnglishUs => "English (US)",
+                        Language::EnglishUk => "English (UK)",
+                    }
+                    .into(),
+                ));
+            }
+            let today = jiff::Zoned::now().date().to_string();
+            let written = cx.book.days.get(&today).map_or(0, |d| d.net.max(0)) as usize;
+            match cx.book.goals.daily_words.filter(|g| *g > 0) {
+                Some(goal) => {
+                    widgets::progress(ui, &t, written as f32 / goal as f32, 64.0);
+                    let goal = widgets::number(goal as usize);
+                    let of = format!("{} {} {} {goal}", tr("Today"), widgets::number(written), tr("of"));
+                    ui.label(quiet(of));
+                }
+                None => _ = ui.label(quiet(format!("{} {}", tr("Today"), widgets::number(written)))),
+            }
+        });
+    });
 }
