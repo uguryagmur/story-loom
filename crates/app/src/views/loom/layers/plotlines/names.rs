@@ -106,7 +106,10 @@ impl Plotlines {
             ui.set_min_width(200.0);
             self.about_line(ui, cx, line, thread);
         });
-        r.on_hover_cursor(CursorIcon::PointingHand).on_hover_ui(|ui| card::show(ui, cx, stage.story, target));
+        r.on_hover_cursor(CursorIcon::PointingHand).on_hover_ui(|ui| {
+            // The card of a plotline needs no names of scenes.
+            card::show(ui, cx, stage.story, &Default::default(), target, None);
+        });
     }
 
     fn rename(&mut self, line: PlotlineId, thread: &Thread) {

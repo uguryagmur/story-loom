@@ -324,11 +324,12 @@ impl App {
         let has = |p: &Path, end: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(end));
         if let Some(path) = dropped.iter().find(|p| has(p, "loom")) {
             self.open(ctx, path.clone());
-        } else if let Some(path) = dropped.first() {
-            if MANUSCRIPTS.iter().any(|end| has(path, end)) {
-                self.offer_import(ctx, path.clone());
+        } else if let Some(first) = dropped.first() {
+            let known = |p: &PathBuf| MANUSCRIPTS.iter().any(|end| has(p, end));
+            if known(first) {
+                self.offer_import(ctx, dropped.iter().filter(|p| known(p)).cloned().collect());
             } else if self.session.is_none() {
-                self.open(ctx, path.clone());
+                self.open(ctx, first.clone());
             }
         }
 
@@ -339,23 +340,24 @@ impl App {
         }
     }
 
-    /// A manuscript was dropped on the window: it goes into the open book, or into a new one.
-    fn offer_import(&mut self, ctx: &Context, path: PathBuf) {
+    /// Manuscripts were dropped on the window: they go into the open project, or the first one
+    /// into a new one.
+    fn offer_import(&mut self, ctx: &Context, mut paths: Vec<PathBuf>) {
         // The screens take what is dropped for a picture.
         ctx.input_mut(|i| i.raw.dropped_files.clear());
         match (&mut self.prompt, &mut self.dialogs.open) {
-            (Some(Prompt::New(form)), _) => form.take_file(path),
+            (Some(Prompt::New(form)), _) => form.take_file(paths.swap_remove(0)),
             (Some(_), _) | (None, Some(Dialog::Password(_))) => {}
-            (None, Some(Dialog::Import(import))) => import.read(ctx, vec![path]),
+            (None, Some(Dialog::Import(import))) => import.read(ctx, paths),
             (None, open) if self.session.is_some() => {
                 let mut import = Import::default();
-                import.read(ctx, vec![path]);
+                import.read(ctx, paths);
                 *open = Some(Dialog::Import(import));
             }
             _ => {
                 let mut prompt = self.new_book(true);
                 if let Prompt::New(form) = &mut prompt {
-                    form.take_file(path);
+                    form.take_file(paths.swap_remove(0));
                 }
                 self.prompt = Some(prompt);
             }
