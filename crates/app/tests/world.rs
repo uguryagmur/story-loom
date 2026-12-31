@@ -321,7 +321,7 @@ fn field_names_come_from_another_sheet() {
 fn a_dropped_picture_is_added_changed_and_removed() {
     let mut h = open(sample::book());
     let id = session(&h).nav.sheet.unwrap();
-    drop_file(&mut h, "/x/notes.txt", b"no picture".to_vec());
+    drop_file(&mut h, "/x/notes.pdf", b"no picture".to_vec());
     assert!(book(&h).sheets[&id].image.is_none() && !session(&h).unsaved());
     drop_file(&mut h, "/x/şapka.png", png([90, 140, 180], [40, 80, 60], [30, 40]));
     let image = book(&h).sheets[&id].image.unwrap();

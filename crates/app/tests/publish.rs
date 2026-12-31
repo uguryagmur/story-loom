@@ -306,8 +306,9 @@ fn a_cover_goes_to_the_book_it_was_chosen_for() {
     h.run_steps(1);
     let two = book(&h).volumes()[1];
     h.state_mut().session.nav.node = Some(two); // before the picture is there
+    let before = sample::series().assets.len();
     let start = Instant::now();
-    while book(&h).assets.is_empty() {
+    while book(&h).assets.len() == before {
         assert!(start.elapsed() < Duration::from_secs(20));
         h.run_steps(1);
     }
@@ -463,10 +464,10 @@ fn the_cover_is_added_changed_and_removed() {
     std::fs::write(&path, picture(1000, 1600)).unwrap();
     click(&mut h, "Change cover…");
     wait_for(&mut h, "Good for an e-book");
-    let b = book(&h);
+    let (b, before) = (book(&h), sample::book().assets.len());
     assert_eq!(
         (b.assets.len(), b.assets[&b.volume(b.first()).info.cover.unwrap()].name.as_str()),
-        (1, "kapak.png")
+        (before + 1, "kapak.png")
     );
 
     std::fs::write(&path, "no picture").unwrap();
@@ -480,7 +481,7 @@ fn the_cover_is_added_changed_and_removed() {
     h.run_steps(4);
     assert!(book(&h).volume(book(&h).first()).info.cover.is_some());
     click(&mut h, "Remove cover");
-    assert!(book(&h).volume(book(&h).first()).info.cover.is_none() && book(&h).assets.is_empty());
+    assert!(book(&h).volume(book(&h).first()).info.cover.is_none() && book(&h).assets.len() == before);
     let s = &mut h.state_mut().session;
     s.history.undo(&mut s.book, None);
     assert!(

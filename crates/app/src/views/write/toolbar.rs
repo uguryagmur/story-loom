@@ -354,14 +354,15 @@ mod tests {
     #[test]
     fn only_working_images_get_into_the_book() {
         let mut s = Session::new(sample::book(), None, None);
+        let before = s.book.assets.len();
         for broken in [vec![], b"not an image".to_vec(), b"\x89PNG\r\n\x1a\n".to_vec()] {
             assert!(matches!(add(&mut s, "x.png", broken)[..], [Command::Say(_)]));
         }
-        assert!(s.book.assets.is_empty() && !s.unsaved());
+        assert!(s.book.assets.len() == before && !s.unsaved());
         let mut png = std::io::Cursor::new(vec![]);
         image::RgbaImage::new(2, 2).write_to(&mut png, image::ImageFormat::Png).unwrap();
         assert!(add(&mut s, "ışık.png", png.into_inner()).is_empty());
-        let asset = s.book.assets.values().next().unwrap();
+        let asset = s.book.assets.values().last().unwrap();
         assert_eq!((asset.name.as_str(), asset.mime.as_str()), ("ışık.png", "image/png"));
     }
 }

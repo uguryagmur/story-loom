@@ -176,7 +176,7 @@ fn a_dropped_picture_becomes_a_map() {
     assert_eq!(b.assets[&b.maps[0].image].mime, "image/png");
     assert_eq!(session(&h).nav.map, Some(b.maps[0].id));
 
-    h.input_mut().dropped_files = vec![Arc::new(Dropped("notes.txt", b"no picture".to_vec()))];
+    h.input_mut().dropped_files = vec![Arc::new(Dropped("notes.pdf", b"no picture".to_vec()))];
     h.run_steps(6);
     assert_eq!(book(&h).maps.len(), 1);
     assert!(h.query_by_label_contains("Only PNG and JPEG").is_some());
