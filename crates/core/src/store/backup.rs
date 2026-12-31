@@ -1,11 +1,11 @@
 //! Dated copies of a book file.
 
 use super::{
-    StoreError, crypto,
+    BookFile, StoreError, crypto,
     disk::{Lock, Temp},
     is_safe_uid,
 };
-use crate::store::Key;
+use crate::{Book, store::Key};
 use jiff::{ToSpan, civil::DateTime};
 use std::{
     collections::BTreeSet,
@@ -17,9 +17,12 @@ use std::{
 };
 
 const STAMP: &str = "%Y-%m-%dT%H-%M";
+/// Ends the name of a copy that holds what is in no other file.
+const UNSAVED: &str = " unsaved";
 
 /// Dated copies of the book file, encrypted if the book is: all of the last 24 hours, one per
-/// day for two weeks, one per week for half a year, then one per month.
+/// day for two weeks, one per week for half a year, then one per month. Changes that could not
+/// be saved in the book itself stay for good.
 #[derive(Clone, Debug)]
 pub struct Backups {
     pub dir: PathBuf,
@@ -31,6 +34,16 @@ pub struct Backup {
     /// `2027-01-31T18:20`
     pub created: String,
     pub bytes: u64,
+    /// Changes that could not be saved in the book.
+    pub unsaved: bool,
+}
+
+/// A copy in the folder; in the order of their dates.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Copy {
+    at: DateTime,
+    unsaved: bool,
+    path: PathBuf,
 }
 
 impl Backups {
@@ -38,23 +51,38 @@ impl Backups {
     pub fn list(&self, book_uid: &str) -> Vec<Backup> {
         let copies = self.copies(book_uid).into_iter().rev();
         copies
-            .filter_map(|(created, path)| {
+            .filter_map(|Copy { at, unsaved, path }| {
                 let bytes = fs::metadata(&path).ok()?.len();
-                Some(Backup { path, created: created.strftime("%Y-%m-%dT%H:%M").to_string(), bytes })
+                Some(Backup { path, created: at.strftime("%Y-%m-%dT%H:%M").to_string(), bytes, unsaved })
             })
             .collect()
+    }
+
+    /// Keeps changes that cannot be saved in the book itself.
+    pub fn keep_unsaved(&self, book: &Book, key: Option<Key>, now: DateTime) -> Result<PathBuf, StoreError> {
+        let folder = self.folder(&book.uid)?;
+        fs::create_dir_all(&folder)?;
+        // Not `alone`: a backup from the disk that made the save fail may never end.
+        let path = free(&folder, now, UNSAVED)?;
+        BookFile::create(&path, &mut book.clone(), key, false).map(|_| path)
     }
 
     /// Encrypts the readable backups of a book that has got a password. Call it when the first
     /// save with the password is done; until then new backups are still readable. Goes on after
     /// a failure and reports the first one. Backups that are encrypted already keep the password
-    /// they were made with.
+    /// they were made with. Quick when there is nothing to do.
     pub fn encrypt_all(&self, book_uid: &str, key: &Key) -> Result<(), StoreError> {
         let folder = self.folder(book_uid)?;
-        let _alone = alone();
-        let mut result = remove_leftovers(&folder).map_err(StoreError::from);
-        for (_, path) in self.copies(book_uid) {
-            result = result.and(encrypt(&path, key));
+        let mut result = {
+            let _alone = alone();
+            remove_leftovers(&folder).map_err(StoreError::from)
+        };
+        for Copy { path, .. } in self.copies(book_uid) {
+            result = result.and(match encrypt(&path, key) {
+                // It was thinned out meanwhile.
+                Err(StoreError::Io(e)) if e.kind() == io::ErrorKind::NotFound && !path.exists() => Ok(()),
+                result => result,
+            });
         }
         result
     }
@@ -67,14 +95,17 @@ impl Backups {
     }
 
     /// Oldest first. Only files that carry the name of a backup.
-    fn copies(&self, uid: &str) -> Vec<(DateTime, PathBuf)> {
+    fn copies(&self, uid: &str) -> Vec<Copy> {
         let entries = self.folder(uid).and_then(fs::read_dir);
         let mut copies: Vec<_> = entries
             .into_iter()
             .flatten()
             .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| Some((created(e.file_name().to_str()?)?, e.path())))
+            .filter_map(|e| {
+                let (at, unsaved) = created(e.file_name().to_str()?)?;
+                Some(Copy { at, unsaved, path: e.path() })
+            })
             .collect();
         copies.sort();
         copies
@@ -83,38 +114,44 @@ impl Backups {
     /// Copies the file, unless the newest backup is the same, and removes what is too old.
     pub(super) fn add(&self, uid: &str, file: &Path, now: DateTime) -> io::Result<()> {
         let folder = self.folder(uid)?;
+        // Before `alone`: the disk with the book may not answer.
+        let (bytes, permissions) = (fs::read(file)?, fs::metadata(file)?.permissions());
         let _alone = alone();
         fs::create_dir_all(&folder)?;
         remove_leftovers(&folder)?;
-        let bytes = fs::read(file)?;
-        let newest = self.copies(uid).pop();
-        if newest.is_some_and(|(_, path)| fs::read(path).is_ok_and(|b| b == bytes)) {
+        let regular = || self.copies(uid).into_iter().filter(|c| !c.unsaved);
+        if regular().next_back().is_some_and(|c| fs::read(c.path).is_ok_and(|b| b == bytes)) {
             return Ok(());
         }
-        // A backup never replaces another one, even within the same minute.
-        let mut at = now;
-        let path = loop {
-            let path = folder.join(format!("{}.loom", at.strftime(STAMP)));
-            if fs::symlink_metadata(&path).is_err() {
-                break path;
-            }
-            at = at.checked_add(1.minute()).map_err(io::Error::other)?;
-        };
-        Temp::write(&path, Some(fs::metadata(file)?.permissions()), &[&bytes])?.replace(&path)?;
+        let path = free(&folder, now, "")?;
+        Temp::write(&path, Some(permissions), &[&bytes])?.replace(&path)?;
 
-        let copies = self.copies(uid);
-        let old = expired(now, copies.iter().map(|(at, _)| *at));
-        for (_, path) in copies.iter().filter(|(at, _)| old.contains(at)) {
-            _ = fs::remove_file(path);
+        let old = expired(now, regular().map(|c| c.at));
+        for copy in regular().filter(|c| old.contains(&c.at)) {
+            _ = fs::remove_file(copy.path);
         }
         Ok(())
     }
 }
 
-fn created(name: &str) -> Option<DateTime> {
-    let stamp = name.strip_suffix(".loom")?;
+/// A backup never replaces another one, even within the same minute.
+fn free(folder: &Path, now: DateTime, ending: &str) -> io::Result<PathBuf> {
+    let mut at = now;
+    loop {
+        let path = folder.join(format!("{}{ending}.loom", at.strftime(STAMP)));
+        if fs::symlink_metadata(&path).is_err() {
+            return Ok(path);
+        }
+        at = at.checked_add(1.minute()).map_err(io::Error::other)?;
+    }
+}
+
+/// When a copy was made, and whether it holds unsaved changes.
+fn created(name: &str) -> Option<(DateTime, bool)> {
+    let name = name.strip_suffix(".loom")?;
+    let stamp = name.strip_suffix(UNSAVED).unwrap_or(name);
     let at = DateTime::strptime(STAMP, stamp).ok()?;
-    (at.strftime(STAMP).to_string() == stamp).then_some(at)
+    (at.strftime(STAMP).to_string() == stamp).then_some((at, stamp != name))
 }
 
 /// Unfinished copies of a crash; they may hold readable text of a book that is encrypted now.
@@ -126,7 +163,10 @@ fn remove_leftovers(folder: &Path) -> io::Result<()> {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let target = name.to_str().and_then(|n| n.strip_prefix('.')?.strip_suffix(".saving"));
-        if target.and_then(created).is_some() {
+        let Some(target) = target.filter(|t| created(t).is_some()) else { continue };
+        // Unsaved changes are written at any time, and their file is locked while that lasts.
+        let lock = Lock::take(&fs::canonicalize(folder)?.join(target));
+        if !matches!(lock, Err(StoreError::AlreadyOpen)) {
             fs::remove_file(entry.path())?;
         }
     }
@@ -154,13 +194,25 @@ fn hold(path: &Path) -> Result<Option<Lock>, StoreError> {
 }
 
 fn encrypt(path: &Path, key: &Key) -> Result<(), StoreError> {
+    if crypto::has_password(path)? {
+        return Ok(());
+    }
+    // In this order, and only for this file: a save that needs a backup must not wait for a
+    // reader, nor for all the others.
     let _lock = hold(path)?;
+    let _alone = alone();
+    let made = fs::metadata(path)?;
     let mut bytes = zeroize::Zeroizing::new(fs::read(path)?);
     if crypto::is_encrypted(&bytes) {
         return Ok(());
     }
     let header = crypto::seal(key, &mut bytes)?;
-    Ok(Temp::write(path, Some(fs::metadata(path)?.permissions()), &[&header, &bytes])?.replace(path)?)
+    Temp::write(path, Some(made.permissions()), &[&header, &bytes])?.replace(path)?;
+    // Its time tells whether unsaved changes are newer than the book.
+    if let Ok(time) = made.modified() {
+        _ = fs::File::options().write(true).open(path).and_then(|f| f.set_modified(time));
+    }
+    Ok(())
 }
 
 /// Which backups can go. Stay: all of the last 24 hours, the last of each day for 14 days, of
@@ -236,7 +288,9 @@ mod tests {
 
     #[test]
     fn only_names_of_backups_count() {
-        assert_eq!(created("2027-01-31T18-20.loom"), Some(date(2027, 1, 31).at(18, 20, 0, 0)));
+        assert_eq!(created("2027-01-31T18-20.loom"), Some((date(2027, 1, 31).at(18, 20, 0, 0), false)));
+        let unsaved = created("2027-01-31T18-20 unsaved.loom");
+        assert_eq!(unsaved, Some((date(2027, 1, 31).at(18, 20, 0, 0), true)));
         for name in [
             "2027-01-31T18-20.loom.bak",
             "2027-1-31T18-20.loom",

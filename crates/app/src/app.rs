@@ -6,12 +6,15 @@ mod closing;
 mod files;
 mod jobs;
 mod keys;
+mod locking;
 pub mod names;
 mod prompts;
+mod versions;
 
 pub use files::{Pick, Places};
 pub use jobs::{Fresh, Source};
-pub use prompts::{Answer, day_name, explain};
+pub use prompts::{Answer, explain};
+pub use versions::day_name;
 
 use crate::{
     cx::{Command, Cx, View},
@@ -30,6 +33,7 @@ use crate::{
 use closing::Then;
 use eframe::egui::*;
 use jobs::Job;
+use locking::NewKey;
 use loom_core::{Book, NodeId, Place, TextRef};
 use prompts::Prompt;
 use std::{
@@ -52,13 +56,17 @@ pub struct App {
     /// Asks for a file or folder with the dialog of the system. Tests answer themselves.
     pub pick: Box<dyn FnMut(Pick) -> Option<PathBuf>>,
     prompt: Option<Prompt>,
+    /// What she has to know once nothing else is asked.
+    notices: Vec<Prompt>,
+    /// A book that was handed over while another one was being opened.
+    next: Option<PathBuf>,
     jobs: Vec<Job>,
     /// What comes after the open book is saved and closed.
     leaving: Option<Then>,
     /// Since when.
     left: f64,
-    /// The first revision that is saved with a new password; then the backups get it, too.
-    new_key: Option<u64>,
+    /// A password that is not in the file yet; then the backups get it, too.
+    new_key: Option<NewKey>,
     /// She was asked about a version from outside and has not decided.
     undecided: bool,
     /// Books of the list whose files are gone.
@@ -89,6 +97,8 @@ impl App {
             places,
             pick: Box::new(files::ask_system),
             prompt: None,
+            notices: vec![],
+            next: None,
             jobs: vec![look],
             leaving: None,
             left: 0.0,
@@ -247,7 +257,7 @@ impl App {
         let place = if redo { s.history.redo(&mut s.book, here) } else { s.history.undo(&mut s.book, here) };
         let Some(place) = place else { return };
         s.revision += 1;
-        s.count(label);
+        s.count_step(label);
         // Before a redo the cursor may have been anywhere.
         let Some(place) = (if redo { changed(&before, &s.book, place) } else { place }) else { return };
         let there = |id| s.book.get(id).is_some() && s.book.is_live(id);

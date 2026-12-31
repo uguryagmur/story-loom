@@ -2,17 +2,21 @@
 
 use super::{
     App,
-    jobs::{self, Job, Ready},
+    jobs::{self, Done, Job, Ready},
     look_at,
     prompts::{Prompt, explain},
 };
-use crate::{dialogs::Dialogs, editor::place, i18n::tr, views::Views};
+use crate::{clock, dialogs::Dialogs, editor::place, i18n::tr, views::Views};
 use eframe::egui::*;
-use loom_core::store::{Saver, StoreError};
+use loom_core::store::StoreError;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
+    time::Duration,
 };
+
+/// How long the end of the program waits for the last save. Then the text is kept elsewhere.
+const LAST_WAIT: Duration = Duration::from_secs(10);
 
 /// What comes after the open book is saved and closed.
 pub enum Then {
@@ -45,6 +49,10 @@ impl App {
         session.count(session.history.undo_label());
     }
     pub(super) fn go_on(&mut self, ctx: &Context) {
+        // A password that is just being set belongs to this book, not to the next.
+        if self.key_is_coming() {
+            return;
+        }
         let Some(then) = self.leaving.take() else { return };
         if let Some(s) = self.session.as_mut().filter(|s| s.unsaved() && s.saver.is_some()) {
             if s.problem.is_none() {
@@ -70,7 +78,7 @@ impl App {
         }
         (self.views, self.dialogs) = (Views::default(), Dialogs::default());
         place::forget(ctx);
-        (self.prompt, self.undecided) = (None, false);
+        (self.prompt, self.undecided, self.new_key) = (None, false, None);
         self.look_for_missing(ctx);
     }
     pub(super) fn look_for_missing(&mut self, ctx: &Context) {
@@ -79,14 +87,21 @@ impl App {
 
     /// Closes although the last changes cannot be saved. They go to the earlier versions.
     pub(super) fn close_anyway(&mut self, ctx: &Context) {
+        let new_password = self.new_key.is_some();
         match self.rescue() {
             Ok(()) => {
-                // What is left to save is safe elsewhere.
+                // What is left to save is safe elsewhere, and the file stays as it was.
                 if let Some(s) = &mut self.session {
                     s.saved = s.revision;
+                    s.abandon();
                 }
                 self.go_on(ctx);
-                self.say(ctx, tr("The last changes are kept among the earlier versions of the book."));
+                let kept = tr("The last changes are kept among the earlier versions of the book.");
+                if new_password {
+                    self.say(ctx, format!("{kept} {}", tr("The password was not changed.")));
+                } else {
+                    self.say(ctx, kept);
+                }
             }
             Err(e) => {
                 let text = format!("{} {}", tr("A copy could not be made either."), explain(&e).1);
@@ -95,11 +110,19 @@ impl App {
         }
     }
     fn rescue(&mut self) -> Result<(), StoreError> {
-        let (Some(s), Some(backups)) = (&self.session, self.places.backups()) else {
+        let (Some(s), Some(backups)) = (&mut self.session, self.places.backups()) else {
             return Err(std::io::Error::other(tr("There is no folder for backups.")).into());
         };
-        jobs::rescue(&backups, &s.book, s.key.clone(), &crate::clock::now())?;
-        if let Some(recent) = s.path.as_deref().and_then(|p| self.prefs.recent_mut(p)) {
+        let now = clock::now().parse().unwrap_or_else(|_| jiff::Zoned::now().datetime());
+        // While the file has a password, so have the changes, even if it was to be removed.
+        let old = self.new_key.as_ref().and_then(|n| n.before.clone());
+        backups.keep_unsaved(&s.book, s.key.clone().or(old), now)?;
+        if let Some(new) = self.new_key.take() {
+            s.key = new.before;
+        }
+        let path = s.path.clone();
+        self.remember();
+        if let Some(recent) = path.and_then(|p| self.prefs.recent_mut(&p)) {
             recent.rescued = true;
         }
         Ok(())
@@ -108,26 +131,34 @@ impl App {
     /// The program ends, whether the author closed the window or the system asks for it.
     pub fn exit(&mut self) {
         self.settle();
+        let (keys, jobs) = std::mem::take(&mut self.jobs).into_iter().partition(|j: &Job| j.key);
+        self.jobs = jobs;
+        for job in keys {
+            if let Some(Done::Key(result)) = job.finish() {
+                self.key_is_ready(result);
+            }
+        }
         self.remember();
-        let pending_key = self.new_key.take().and_then(|_| self.encrypt_backups());
+        let mut protect = self.new_key.as_ref().and_then(|_| self.encrypt_backups());
         if let Some(mut s) = self.session.take() {
             s.save_now();
             // Waiting for a disk that does not answer would keep the program from ending.
             let silent = s.is_silent();
             s.let_go();
-            let result = s.saver.take().map_or(Ok(()), Saver::finish);
+            let result = s.saver.take().map_or(Ok(()), |s| s.finish_within(LAST_WAIT));
             if (silent || result.is_err()) && s.unsaved() {
                 self.session = Some(s);
                 // Nobody is there any more to be told if this fails, too.
                 _ = self.rescue();
+                protect = None;
             }
         }
-        if let Some(work) = pending_key {
+        if let Some(work) = protect {
             work();
         }
-        std::mem::take(&mut self.jobs).into_iter().for_each(Job::finish);
+        std::mem::take(&mut self.jobs).into_iter().for_each(|job| _ = job.finish());
         if let Some(dir) = &self.places.data {
-            _ = self.prefs.save(dir);
+            _ = self.prefs.save(dir, &self.stored);
         }
     }
 

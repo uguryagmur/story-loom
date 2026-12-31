@@ -3,10 +3,9 @@
 use super::{
     Action, App,
     jobs::{Fresh, Source},
-    keys, names,
+    keys, names, versions,
 };
 use crate::{
-    clock,
     dialogs::{
         buttons,
         password::{Secret, secret_field},
@@ -53,6 +52,17 @@ pub enum Prompt {
         path: PathBuf,
         list: Vec<Backup>,
     },
+    /// Changes that are newer than the file and only among the earlier versions.
+    Kept {
+        path: PathBuf,
+        version: Backup,
+    },
+    /// Something about files she can look at.
+    Files {
+        head: &'static str,
+        body: &'static str,
+        paths: Vec<PathBuf>,
+    },
     Message {
         head: String,
         body: String,
@@ -81,6 +91,10 @@ pub struct Facts<'a> {
     pub leaving: bool,
     pub path: Option<&'a Path>,
     pub waiting: bool,
+    /// The last save is under way.
+    pub saving: bool,
+    /// The password has changed, but not in the file: `true` for a new one, `false` for none.
+    pub new_password: Option<bool>,
 }
 
 /// An error as a heading and a text that says what to do.
@@ -142,7 +156,7 @@ pub fn explain(error: &StoreError) -> (String, String) {
 }
 
 /// Heading and text of a question.
-fn words(ui: &mut Ui, t: &Theme, head: &str, body: &str) {
+pub(super) fn words(ui: &mut Ui, t: &Theme, head: &str, body: &str) {
     ui.label(widgets::title(head, 20.0, t.text));
     ui.label(widgets::text(body, 13.5, 400.0, t.muted));
 }
@@ -178,7 +192,7 @@ impl Prompt {
                     Answer::Close
                 }
             }
-            Self::Versions { path, list } => versions(ctx, t, path, list),
+            Self::Versions { path, list } => versions::list(ctx, t, path, list),
             _ => {
                 let mut answer = Answer::Stay;
                 let width = if matches!(self, Self::Changed { .. }) { 500.0 } else { 460.0 };
@@ -189,6 +203,8 @@ impl Prompt {
                     Self::CannotOpen { source, error } => answer = cannot_open(ui, t, source, error),
                     Self::NotSaved { error } => answer = not_saved(ui, t, facts, error.as_ref()),
                     Self::Changed { error } => answer = changed(ui, t, facts, error.as_ref()),
+                    Self::Kept { path, version } => answer = versions::offer(ui, t, path, version),
+                    Self::Files { head, body, paths } => answer = files(ui, t, head, body, paths),
                     Self::Message { head, body } => {
                         words(ui, t, head, body);
                         buttons(ui, |ui| {
@@ -322,6 +338,18 @@ fn not_saved(ui: &mut Ui, t: &Theme, facts: &Facts, error: Option<&String>) -> A
         tr("Nothing is lost: your text is still here, and StoryLoom tries again every few seconds.")
     };
     ui.label(widgets::text(calm, 13.5, 400.0, t.muted));
+    if let Some(new) = facts.new_password.filter(|_| facts.leaving) {
+        let password = if new {
+            tr(
+                "The new password is not in the file yet. If you close anyway, the book opens as it did before, and only the kept changes need the new password.",
+            )
+        } else {
+            tr(
+                "The password is not removed yet. If you close anyway, the book and the kept changes still need it.",
+            )
+        };
+        ui.label(widgets::text(password, 13.5, 500.0, t.text));
+    }
     note(ui, t, error);
     buttons(ui, |ui| {
         if widgets::primary(ui, t, "", tr("Try again")).clicked() {
@@ -340,6 +368,28 @@ fn not_saved(ui: &mut Ui, t: &Theme, facts: &Facts, error: Option<&String>) -> A
     answer
 }
 
+fn files(ui: &mut Ui, t: &Theme, head: &str, body: &str, paths: &[PathBuf]) -> Answer {
+    /// More would not fit into a small window.
+    const SHOWN: usize = 6;
+    let mut answer = Answer::Stay;
+    words(ui, t, head, body);
+    paths.iter().take(SHOWN).for_each(|path| file_line(ui, t, path));
+    if let Some(more) = paths.len().checked_sub(SHOWN).filter(|n| *n > 0) {
+        ui.label(widgets::text(format!("+ {more}"), 12.5, 500.0, t.muted));
+    }
+    buttons(ui, |ui| {
+        if widgets::primary(ui, t, "", tr("OK")).clicked() {
+            answer = Answer::Close;
+        }
+        if let Some(path) = paths.first()
+            && widgets::secondary(ui, t, "", tr("Show in folder")).clicked()
+        {
+            answer = Answer::Do(Action::Show(path.clone()));
+        }
+    });
+    answer
+}
+
 fn changed(ui: &mut Ui, t: &Theme, facts: &Facts, error: Option<&String>) -> Answer {
     let mut answer = Answer::Stay;
     let body = tr(
@@ -353,7 +403,7 @@ fn changed(ui: &mut Ui, t: &Theme, facts: &Facts, error: Option<&String>) -> Ans
     ui.add_space(6.0);
     let choice = |ui: &mut Ui, icon: &str, name: &str, what: &str| {
         let r = big_choice(ui, t, icon, name, what);
-        r.clicked() && !facts.waiting
+        r.clicked() && !facts.waiting && !facts.saving
     };
     if choice(ui, icons::PEN_LINE, tr("Keep mine"), tr("The other version becomes a copy next to it.")) {
         answer = Answer::KeepMine;
@@ -384,96 +434,6 @@ pub fn big_choice(ui: &mut Ui, t: &Theme, icon: &str, name: &str, what: &str) ->
     widgets::paint_line(ui, rect.left() + 56.0, rect.top() + 39.0, body);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     r.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-fn versions(ctx: &Context, t: &Theme, path: &Path, list: &[Backup]) -> Answer {
-    let mut answer = Answer::Stay;
-    let shown = question(ctx, "versions", 520.0, |ui| {
-        let name = file_name(path);
-        ui.horizontal(|ui| {
-            ui.label(widgets::title(tr("Earlier versions"), 20.0, t.text));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button(ui, t, icons::X, tr("Close"), false).clicked() {
-                    answer = Answer::Close;
-                }
-            });
-        });
-        let body = tr("A version opens as a copy next to the book. The book itself is not changed.");
-        ui.label(widgets::text(body, 13.5, 400.0, t.muted));
-        ui.add_space(6.0);
-        if list.is_empty() {
-            ui.add_space(12.0);
-            let none = tr(
-                "There are none on this computer yet. StoryLoom keeps the first one when a book is opened.",
-            );
-            ui.label(widgets::text(none, 13.5, 400.0, t.text));
-            ui.add_space(12.0);
-            return;
-        }
-        let height = (ctx.content_rect().height() - 260.0).clamp(120.0, 380.0);
-        ScrollArea::vertical().max_height(height).show_rows(ui, 44.0, list.len(), |ui, rows| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let mut day = rows.start.checked_sub(1).map(|i| &list[i].created[..10]);
-            for version in &list[rows] {
-                let date = &version.created[..10];
-                let first = day.replace(date) != Some(date);
-                if version_line(ui, t, version, first) {
-                    let when = version.created.replace('T', " ").replace(':', "");
-                    let copy = format!("{name} ({} {when})", tr("version"));
-                    let folder = path.parent().unwrap_or(Path::new(".")).to_owned();
-                    let source = Source { path: version.path.clone(), copy: Some((folder, copy)) };
-                    answer = Answer::Open(source, None);
-                }
-            }
-        });
-    });
-    if shown.is_none() { Answer::Close } else { answer }
-}
-
-/// Date, time and size of a version. The date stands only at the first one of a day.
-fn version_line(ui: &mut Ui, t: &Theme, version: &Backup, first: bool) -> bool {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 12.0, 44.0), Sense::hover());
-    let y = rect.center().y;
-    if first {
-        ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, t.line));
-        let date = widgets::line(ui, widgets::text(day_name(&version.created), 13.5, 600.0, t.text), 180.0);
-        widgets::paint_line(ui, rect.left() + 4.0, y, date);
-    }
-    let time = version.created.get(11..).unwrap_or_default();
-    widgets::paint_line(
-        ui,
-        rect.left() + 190.0,
-        y,
-        widgets::line(ui, widgets::text(time, 13.5, 450.0, t.text), 60.0),
-    );
-    let size = widgets::line(ui, widgets::text(size(version.bytes), 12.5, 400.0, t.muted), 80.0);
-    widgets::paint_line(ui, rect.left() + 260.0, y, size);
-    let button = rect.with_min_x(rect.right() - 90.0);
-    let builder =
-        UiBuilder::new().max_rect(button).layout(Layout::right_to_left(Align::Center)).id_salt(&version.path);
-    ui.scope_builder(builder, |ui| {
-        let name = format!("{} {} {time}", tr("Open"), clock::spoken(&version.created));
-        widgets::quiet_named(ui, t, "", tr("Open"), &name, None).clicked()
-    })
-    .inner
-}
-
-/// "Today", "Yesterday" or the date.
-pub fn day_name(when: &str) -> String {
-    let day = |s: &str| s.get(..10)?.parse::<jiff::civil::Date>().ok();
-    match day(&clock::today()).zip(day(when)) {
-        Some((today, day)) if today == day => tr("Today").into(),
-        Some((today, day)) if today.yesterday().ok() == Some(day) => tr("Yesterday").into(),
-        _ => clock::spoken(when),
-    }
-}
-
-fn size(bytes: u64) -> String {
-    if bytes < 1_000_000 {
-        format!("{} KB", bytes.div_ceil(1000))
-    } else {
-        format!("{:.1} MB", bytes as f64 / 1e6)
-    }
 }
 
 impl App {

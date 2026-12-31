@@ -45,6 +45,8 @@ pub struct Session {
     waiting: Option<f64>,
     /// The saver does not answer.
     silent: bool,
+    /// The last save has failed, so there is no answer to wait for.
+    failed: bool,
     /// Words of the book and the revision they were counted at.
     words: usize,
     counted: u64,
@@ -59,6 +61,8 @@ pub struct News {
     pub failed: bool,
     /// A backup failed for the first time.
     pub no_backup: bool,
+    /// The file had been moved, renamed or deleted; it is there again.
+    pub was_gone: bool,
 }
 
 /// Decides when to save. All times are in seconds.
@@ -111,6 +115,7 @@ impl Session {
             timer: Timer::default(),
             waiting: None,
             silent: false,
+            failed: false,
             counted: 0,
             minute: String::new(),
         }
@@ -152,14 +157,15 @@ impl Session {
                     let retry = !matches!(e, StoreError::ChangedOutside);
                     self.timer.retry = retry.then_some(now + RETRY);
                     self.problem = Some(e);
+                    self.failed = done.revision >= self.timer.asked;
                     news.failed = true;
                 }
             }
+            news.was_gone |= done.was_gone;
             news.no_backup |= done.backup_error.is_some() && self.backup_problem.is_none();
             self.backup_problem = done.backup_error;
         }
-        let answered = self.problem.is_some() && !self.silent;
-        if self.saver.is_none() || self.saved >= self.timer.asked || answered {
+        if self.saver.is_none() || self.saved >= self.timer.asked || self.failed {
             self.waiting = None;
         } else if now - *self.waiting.get_or_insert(now) >= SILENCE {
             // She is told once, and again if she tries again.
@@ -187,10 +193,27 @@ impl Session {
     pub fn is_silent(&self) -> bool {
         self.silent
     }
+    /// Whether a save is under way that may still be answered.
+    pub fn is_saving(&self) -> bool {
+        self.waiting.is_some_and(f64::is_finite)
+    }
     /// Gives up a saver that does not answer; to end it properly would wait for the disk.
     pub fn let_go(&mut self) {
-        if std::mem::take(&mut self.silent) {
-            std::mem::forget(self.saver.take());
+        if self.silent {
+            self.abandon();
+        }
+    }
+    /// Gives up the file with everything that is not saved in it.
+    pub fn abandon(&mut self) {
+        self.silent = false;
+        if let Some(saver) = self.saver.take() {
+            saver.abandon();
+        }
+    }
+    /// Takes back a decision to save over another version that has not been carried out.
+    pub fn discard_saves(&self) {
+        if let Some(saver) = &self.saver {
+            saver.discard();
         }
     }
     /// Saves without waiting, unless that is happening already or there is nothing to save.
@@ -208,7 +231,7 @@ impl Session {
         self.timer.seen = self.revision;
         self.timer.asked = self.revision;
         self.timer.retry = None;
-        self.waiting = None;
+        (self.waiting, self.failed) = (None, false);
         if over {
             saver.save_over(self.book.clone(), self.revision);
         } else {
@@ -230,7 +253,7 @@ impl Session {
     }
     /// Goes on in another file that holds the book as it was at `revision`.
     pub fn move_to(&mut self, path: PathBuf, saver: Saver, revision: u64) {
-        self.let_go();
+        self.abandon();
         (self.path, self.saver) = (Some(path), Some(saver));
         self.waiting = None;
         (self.saved, self.timer.asked) = (revision, revision);
@@ -242,6 +265,13 @@ impl Session {
     /// Notes the words and the time of a change in the history of the day. `label` is the name
     /// of the change in the undo history. The record is saved together with the change.
     pub fn count(&mut self, label: Option<&'static str>) {
+        self.tally(label, false);
+    }
+    /// Notes that a change was undone or redone: words go or come back, but none are written.
+    pub fn count_step(&mut self, label: Option<&'static str>) {
+        self.tally(label, true);
+    }
+    fn tally(&mut self, label: Option<&'static str>, step: bool) {
         if self.counted == self.revision {
             return;
         }
@@ -251,7 +281,11 @@ impl Session {
         let now = clock::now();
         let today = clock::today();
         if label.is_some_and(|l| WRITING.contains(&l)) {
+            let added = self.book.days.get(&today).map_or(0, |d| d.added);
             progress::record(&mut self.book, &today, before, words);
+            if let Some(day) = self.book.days.get_mut(&today).filter(|_| step) {
+                day.added = added;
+            }
             self.nav.written += words as i64 - before as i64;
         }
         if self.minute != now {

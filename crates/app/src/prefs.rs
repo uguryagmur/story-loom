@@ -11,6 +11,8 @@ use std::{
 };
 
 const FILE: &str = "settings.json";
+/// How many books the list keeps.
+const RECENT: usize = 24;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -175,11 +177,22 @@ impl Prefs {
             Self::default()
         })
     }
-    pub fn save(&self, dir: &Path) -> io::Result<()> {
+    /// `before` are the settings as this program has last read or written them. Books that another
+    /// StoryLoom has added to the list since then, or knows better, stay.
+    pub fn save(&self, dir: &Path, before: &Self) -> io::Result<()> {
         fs::create_dir_all(dir)?;
+        // One at a time; the system releases it when the file is closed.
+        let alone = File::create(dir.join("settings.lock"))?;
+        _ = alone.lock();
+        let there =
+            fs::read_to_string(dir.join(FILE)).ok().and_then(|s| serde_json::from_str::<Self>(&s).ok());
+        let mut all = self.clone();
+        if let Some(there) = there.filter(|t| t.recent != before.recent) {
+            all.recent = merged(&self.recent, &before.recent, there.recent);
+        }
         let new = dir.join("settings.json.new");
         let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec_pretty(self)?)?;
+        file.write_all(&serde_json::to_vec_pretty(&all)?)?;
         file.sync_all()?;
         fs::rename(new, dir.join(FILE))
     }
@@ -195,8 +208,25 @@ impl Prefs {
         let known = self.recent.iter().position(|r| same(&r.path, path)).map(|i| self.recent.remove(i));
         let recent = Recent { path: path.into(), opened: now, ..known.unwrap_or_default() };
         self.recent.insert(0, recent);
-        self.recent.truncate(24);
+        self.recent.truncate(RECENT);
     }
+}
+
+/// The list of this program with what another one has changed in it, the last opened book first.
+fn merged(mine: &[Recent], before: &[Recent], theirs: Vec<Recent>) -> Vec<Recent> {
+    let find = |list: &[Recent], path: &Path| list.iter().find(|r| same(&r.path, path)).cloned();
+    let mut all: Vec<Recent> = mine
+        .iter()
+        .filter_map(|r| {
+            let changed_here = find(before, &r.path).as_ref() != Some(r);
+            if changed_here { Some(r.clone()) } else { find(&theirs, &r.path) }
+        })
+        .collect();
+    let added = |r: &Recent| find(mine, &r.path).is_none() && find(before, &r.path).is_none();
+    all.extend(theirs.iter().filter(|r| added(r)).cloned());
+    all.sort_by(|a, b| b.opened.cmp(&a.opened));
+    all.truncate(RECENT);
+    all
 }
 
 #[cfg(test)]
@@ -210,11 +240,57 @@ mod tests {
         assert_eq!(Prefs::load(&data), Prefs::default());
         let mut prefs = Prefs { author: "Işıl".into(), scale: 1.2, ..Prefs::default() };
         prefs.opened(Path::new("/books/Kış.loom"), "2027-01-31T18:20".into());
-        prefs.save(&data).unwrap();
+        prefs.save(&data, &Prefs::default()).unwrap();
         assert_eq!(Prefs::load(&data), prefs);
         fs::write(data.join(FILE), "{ \"author\": ").unwrap();
         assert_eq!(Prefs::load(&data), Prefs::default());
         assert!(data.join("settings damaged.json").exists());
+    }
+
+    #[test]
+    fn two_programs_keep_the_books_of_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let mut start = Prefs::default();
+        for (name, when) in [("a", "2027-01-01T10:00"), ("b", "2027-01-02T10:00"), ("c", "2027-01-03T10:00")]
+        {
+            start.opened(Path::new(name), when.into());
+            start.recent_mut(Path::new(name)).unwrap().title = format!("title of {name}");
+        }
+        start.save(data, &Prefs::default()).unwrap();
+        let (mut one, mut two) = (start.clone(), start.clone());
+        // One opens a book, forgets another and learns that the third is a secret now.
+        one.opened(Path::new("new"), "2027-01-04T10:00".into());
+        one.recent.retain(|r| r.path != Path::new("a"));
+        one.recent_mut(Path::new("b")).unwrap().title.clear();
+        one.save(data, &start).unwrap();
+        two.opened(Path::new("c"), "2027-01-05T10:00".into());
+        two.save(data, &start).unwrap();
+        let shown = || Prefs::load(data).recent.iter().map(Recent::name).collect::<Vec<_>>();
+        assert_eq!(shown(), ["title of c", "new", "b"]);
+        // What this program forgets is gone, although the other one had it.
+        let before = two.clone();
+        two.recent.retain(|r| r.path != Path::new("c"));
+        two.save(data, &before).unwrap();
+        assert_eq!(shown(), ["new", "b"]);
+    }
+
+    #[test]
+    fn two_programs_never_write_half_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for author in ["a", "b", "c", "d"] {
+                let prefs = Prefs { author: author.repeat(20_000), ..Prefs::default() };
+                let dir = dir.path();
+                scope.spawn(move || {
+                    for _ in 0..20 {
+                        prefs.save(dir, &prefs).unwrap();
+                        assert_eq!(Prefs::load(dir).author.len(), 20_000);
+                    }
+                });
+            }
+        });
+        assert!(!dir.path().join("settings damaged.json").exists());
     }
 
     #[test]

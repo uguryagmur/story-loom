@@ -29,6 +29,11 @@ use storyloom::{
 };
 use tempfile::TempDir;
 
+#[path = "files/keeping.rs"]
+mod keeping;
+#[path = "files/secrets.rs"]
+mod secrets;
+
 struct Desk {
     h: Harness<'static, Option<App>>,
     dir: TempDir,
@@ -1088,5 +1093,40 @@ fn pictures() {
         d.drop_file(&path);
         d.until_sees("This book is damaged");
         shoot(&mut d, "damaged");
+
+        let mut d = desk();
+        let path = d.path("Tuz Yolu.loom");
+        book_file(&path, "Tuz Yolu", "Deniz çekildi.", None);
+        d.open(&path);
+        keeping::block(&path, true);
+        set_password(&mut d, None, "mavi kapı");
+        d.until_sees("Not saved");
+        d.write(" Kum ıslaktı.");
+        d.click("All books");
+        d.until_sees("Close anyway");
+        shoot(&mut d, "leaving-password");
+        d.click("Close anyway");
+        d.until("the book is closed", |d| !d.is_open());
+        shoot(&mut d, "password-not-changed");
+        keeping::block(&path, false);
+        d.open(&path);
+        shoot(&mut d, "kept");
+        d.click("Not now");
+        d.command(Key::Comma);
+        d.click("Safety");
+        d.click("Earlier versions…");
+        shoot(&mut d, "versions-kept");
+        d.click("Close");
+        for name in ["Tuz Yolu (other version 2027-01-01 1000)", "Yedek"] {
+            fs::copy(&path, d.path(&format!("{name}.loom"))).unwrap();
+        }
+        set_password(&mut d, None, "mavi kapı");
+        d.until_sees("Some copies can still be read");
+        shoot(&mut d, "copies");
+        d.click("OK");
+        fs::rename(&path, d.path("Tuz Yolu son.loom")).unwrap();
+        d.write(" Yine.");
+        d.until_sees("The file of this book was gone");
+        shoot(&mut d, "gone");
     }
 }

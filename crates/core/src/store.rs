@@ -63,6 +63,14 @@ struct Seen {
     hash: u64,
 }
 
+/// What is in the place of the book before a save.
+enum Found {
+    /// What we last read or wrote.
+    Same,
+    Another,
+    Nothing,
+}
+
 /// An open book file. Holds a lock so that no second window can open the same book.
 pub struct BookFile {
     path: PathBuf,
@@ -70,6 +78,8 @@ pub struct BookFile {
     real: PathBuf,
     uid: String,
     seen: Option<Seen>,
+    /// The file had been moved, renamed or deleted, and a save has made it again.
+    was_gone: bool,
     _lock: Option<Lock>,
     /// `None` for a book without a password. Change it to add, change or remove the password;
     /// the next save writes the file accordingly.
@@ -89,7 +99,7 @@ impl BookFile {
             book.uid = new_uid();
         }
         let uid = book.uid.clone();
-        let mut file = Self { path: path.into(), real, uid, seen: None, _lock: lock, key };
+        let mut file = Self { path: path.into(), real, uid, seen: None, was_gone: false, _lock: lock, key };
         file.save(book)?;
         Ok(file)
     }
@@ -132,7 +142,16 @@ impl BookFile {
         // What a crash left behind. The book itself is complete, as was just seen.
         _ = fs::remove_file(disk::temp_path(&real));
         let uid = book.uid.clone();
-        Ok((Self { path: path.into(), real, uid, seen: Some(seen), _lock: lock, key }, book))
+        let seen = Some(seen);
+        Ok((Self { path: path.into(), real, uid, seen, was_gone: false, _lock: lock, key }, book))
+    }
+
+    /// Makes a copy of a book a book of its own, with its own backups. If the file cannot be
+    /// written now, the next save does it.
+    pub fn part_from_original(&mut self, book: &mut Book) {
+        book.uid = new_uid();
+        self.uid.clone_from(&book.uid);
+        _ = self.save(book);
     }
 
     pub fn path(&self) -> &Path {
@@ -163,37 +182,55 @@ impl BookFile {
             modified: temp.modified,
             hash: disk::hash(&parts),
         };
-        let mut other = None;
-        if self.changed_outside()? {
-            if !over {
-                return Err(StoreError::ChangedOutside);
-            }
-            other = Some(disk::set_aside(&self.real)?);
-        }
+        let found = self.look()?;
+        let other = match found {
+            Found::Same | Found::Nothing => None,
+            Found::Another if over => Some(disk::set_aside(&self.real)?),
+            Found::Another => return Err(StoreError::ChangedOutside),
+        };
         if let Err(e) = temp.replace(&self.real) {
             if let Some(other) = other {
                 disk::put_back(&other, &self.real);
             }
             return Err(e.into());
         }
+        self.was_gone |= matches!(found, Found::Nothing) && self.seen.is_some();
         self.seen = Some(seen);
         self.uid.clone_from(&book.uid);
         Ok(())
     }
 
     /// Sync services touch files without changing them, so a new time alone means nothing.
-    fn changed_outside(&self) -> io::Result<bool> {
-        let Some(seen) = &self.seen else { return Ok(false) };
+    fn look(&self) -> io::Result<Found> {
+        let Some(seen) = &self.seen else { return Ok(Found::Nothing) };
         let meta = match fs::metadata(&self.real) {
             Ok(meta) => meta,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Found::Nothing),
             Err(e) => return Err(e),
         };
         if meta.len() != seen.bytes {
-            return Ok(true);
+            return Ok(Found::Another);
         }
         let same_time = seen.modified.is_some() && meta.modified().ok() == seen.modified;
-        Ok(!same_time && disk::hash(&[&fs::read(&self.real)?]) != seen.hash)
+        let same = same_time || disk::hash(&[&fs::read(&self.real)?]) == seen.hash;
+        Ok(if same { Found::Same } else { Found::Another })
+    }
+}
+
+/// Which book the file with this copy of a book belongs to. `NeedsPassword` if it is encrypted
+/// and `key` does not fit. Does not lock or change anything.
+pub fn uid_of(path: &Path, key: Option<&Key>) -> Result<String, StoreError> {
+    let encrypted = crypto::has_password(path)?;
+    if encrypted && key.is_none() {
+        return Err(StoreError::NeedsPassword);
+    }
+    if fs::metadata(path)?.len() > format::MAX_FILE {
+        return Err(StoreError::Damaged("it is too big".into()));
+    }
+    let mut bytes = Zeroizing::new(fs::read(path)?);
+    match key.filter(|_| encrypted) {
+        Some(key) => format::uid(crypto::open_with(&mut bytes, key)?),
+        None => format::uid(&bytes),
     }
 }
 

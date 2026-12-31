@@ -9,6 +9,7 @@ use wgpu as _;
 
 use eframe::egui::{Context, IconData, Ui, ViewportBuilder, ViewportCommand};
 use std::{
+    ffi::OsString,
     path::PathBuf,
     sync::{Mutex, PoisonError},
 };
@@ -18,13 +19,16 @@ use storyloom::{
     prefs::{Prefs, data_dir},
 };
 
+#[cfg(any(target_os = "macos", windows, test))]
+use storyloom::i18n::tr;
+
 static INBOX: Inbox = Inbox::new();
 
 fn main() -> eframe::Result {
     // First of all, before any thread starts.
     let guard = guard::block_network();
-    if let Some(book) = std::env::args_os().nth(1) {
-        INBOX.deliver(book.into());
+    if let Some(book) = book_named(std::env::args_os()) {
+        INBOX.deliver(book);
     }
     #[cfg(target_os = "macos")]
     mac_open::listen();
@@ -39,7 +43,7 @@ fn main() -> eframe::Result {
             .with_min_inner_size([820.0, 560.0]),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "StoryLoom",
         options,
         Box::new(|cc| {
@@ -47,7 +51,31 @@ fn main() -> eframe::Result {
             let app = App::start(&cc.egui_ctx, prefs, Places::system(), guard);
             Ok(Box::new(Window { app, inbox: &INBOX }))
         }),
-    )
+    );
+    // What a program prints when it ends is seen by nobody there.
+    #[cfg(any(target_os = "macos", windows))]
+    if let Err(e) = &result {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("StoryLoom")
+            .set_description(no_window(e))
+            .show();
+    }
+    result
+}
+
+/// The book on the command line. The Finder can add a number of its own to an app that was
+/// downloaded: `-psn_0_12345`.
+fn book_named(arguments: impl Iterator<Item = OsString>) -> Option<PathBuf> {
+    arguments.skip(1).find(|a| !a.to_string_lossy().starts_with("-psn_")).map(PathBuf::from)
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+fn no_window(error: &eframe::Error) -> String {
+    let what = tr(
+        "StoryLoom could not open its window. Your books are not affected. Please pass this on to the person who gave you StoryLoom:",
+    );
+    format!("{what} {error}")
 }
 
 /// For the title bar and the taskbar. On macOS the one of the app bundle stays, which has the
@@ -171,6 +199,22 @@ mod tests {
         assert!(ctx.has_requested_repaint());
         assert_eq!(inbox.take(), Some("Kış.loom".into()));
         assert_eq!(inbox.take(), None);
+    }
+
+    #[test]
+    fn the_number_of_the_finder_is_no_book() {
+        let named = |arguments: &[&str]| book_named(arguments.iter().map(OsString::from));
+        assert_eq!(named(&["storyloom"]), None);
+        assert_eq!(named(&["storyloom", "-psn_0_12345"]), None);
+        for arguments in [&["storyloom", "Kış.loom"][..], &["storyloom", "-psn_0_12345", "Kış.loom"]] {
+            assert_eq!(named(arguments), Some("Kış.loom".into()));
+        }
+    }
+
+    #[test]
+    fn a_window_that_does_not_open_gives_words_to_pass_on() {
+        let text = no_window(&eframe::Error::AppCreation("no graphics".into()));
+        assert!(text.contains("could not open its window") && text.contains("no graphics"));
     }
 
     #[test]
