@@ -45,7 +45,8 @@ pub fn rows(book: &Book) -> Vec<Row> {
         };
         let number = match n.kind {
             NodeKind::Part => count(&mut parts),
-            NodeKind::Chapter => count(&mut chapters),
+            NodeKind::Chapter if book.is_numbered(id) => count(&mut chapters),
+            NodeKind::Chapter => None,
             NodeKind::Scene => None,
         };
         let (up, index) = (path.last().copied(), next[depth]);

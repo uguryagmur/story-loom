@@ -38,6 +38,8 @@ pub struct Playhead {
     /// Index into the scenes of `order`; `None` shows the whole story at once.
     pub at: Option<usize>,
     pub playing: bool,
+    /// When the current scene came on while playing.
+    pub since: f64,
     /// Only this character's journey.
     pub follow: Option<SheetId>,
 }
@@ -49,6 +51,7 @@ pub enum Command {
     Write(NodeId),
     OpenSheet(SheetId),
     Import,
+    /// The find panel, the command palette and the other dialogs of `dialogs`.
     Find,
     Palette,
     Settings,

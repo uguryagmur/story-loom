@@ -407,7 +407,7 @@ impl Editor {
             Action::Comment if range.is_empty() => {}
             Action::Comment => {
                 cx.history.end_run();
-                let created = jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M").to_string();
+                let created = crate::clock::now();
                 let id = cx.edit_run("comment", self.place(), |b| {
                     let id: CommentId = b.new_id();
                     b.comments.insert(id, Comment { created, ..Comment::default() });

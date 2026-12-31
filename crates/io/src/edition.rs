@@ -95,8 +95,11 @@ impl Edition {
                     fresh = true;
                 }
                 NodeKind::Chapter => {
-                    chapters += 1;
-                    let number = format!("{} {chapters}", word("Chapter", "Bölüm"));
+                    let mut number = String::new();
+                    if book.is_numbered(id) {
+                        chapters += 1;
+                        number = format!("{} {chapters}", word("Chapter", "Bölüm"));
+                    }
                     sections.push(Section { number, title: n.title.clone(), ..blank(SectionKind::Chapter) });
                     fresh = true;
                 }

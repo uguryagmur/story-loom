@@ -123,6 +123,29 @@ impl Book {
         self.nodes.iter().find(|(_, n)| n.children.contains(&id)).map(|(p, _)| *p)
     }
     /// Whether the node is in the manuscript, not in the trash.
+    /// Whether a chapter counts for "Chapter 1, 2, 3": prologues and the like do not.
+    pub fn is_numbered(&self, chapter: NodeId) -> bool {
+        const OUTSIDE: [&str; 14] = [
+            "prologue",
+            "prolog",
+            "epilogue",
+            "epilog",
+            "preface",
+            "foreword",
+            "afterword",
+            "introduction",
+            "interlude",
+            "önsöz",
+            "sonsöz",
+            "giriş",
+            "son söz",
+            "ön söz",
+        ];
+        let title = lang::lower(self.language, &self.node(chapter).title);
+        // "Prologue" and "Prologue: The storm", but not "Introduction to flying".
+        let head = title.split([':', '.', '–', '—', '-']).next().unwrap_or_default().trim();
+        !OUTSIDE.contains(&head)
+    }
     pub fn is_live(&self, id: NodeId) -> bool {
         let mut top = id;
         while let Some(p) = self.parent(top) {
@@ -439,6 +462,24 @@ mod tests {
         assert_eq!(b.story_order(), story);
         b.move_in_story(last, 0);
         assert_eq!(b.story_order()[0], last);
+    }
+
+    #[test]
+    fn prologues_have_no_number() {
+        let mut b = Book::new("", "", Language::Turkish);
+        let id = b.roots()[0];
+        for (title, numbered) in [
+            ("", true),
+            ("Prolog", false),
+            ("ÖNSÖZ", false),
+            ("Giriş", false),
+            ("Epilogue: The storm", false),
+            ("Introduction to flying", true),
+            ("Girişim", true),
+        ] {
+            b.node_mut(id).title = title.into();
+            assert_eq!(b.is_numbered(id), numbered, "{title}");
+        }
     }
 
     #[test]

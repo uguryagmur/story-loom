@@ -2,6 +2,7 @@
 
 use crate::{
     cx::{Command, Cx, View},
+    dialogs::Dialogs,
     i18n::tr,
     icons,
     prefs::Prefs,
@@ -16,6 +17,7 @@ pub struct App {
     pub prefs: Prefs,
     pub session: Option<Session>,
     views: Views,
+    dialogs: Dialogs,
     commands: Vec<Command>,
     toast: Option<(String, f64)>,
     applied: Option<ThemeKind>,
@@ -24,7 +26,15 @@ pub struct App {
 impl App {
     pub fn new(ctx: &Context, prefs: Prefs, session: Option<Session>) -> Self {
         theme::install_fonts(ctx);
-        Self { prefs, session, views: Views::default(), commands: vec![], toast: None, applied: None }
+        Self {
+            prefs,
+            session,
+            views: Views::default(),
+            dialogs: Dialogs::default(),
+            commands: vec![],
+            toast: None,
+            applied: None,
+        }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -55,13 +65,18 @@ impl App {
             rail(ui, &mut cx);
             top_bar(ui, &mut cx, session.saved);
         }
+        self.dialogs.panel(ui, &mut cx, &mut self.views.write.editor);
         CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| self.views.ui(ui, &mut cx));
+        self.dialogs.ui(ui.ctx(), &mut cx);
         self.run_commands(ui.ctx());
         self.show_toast(ui.ctx(), &t);
     }
 
     fn run_commands(&mut self, ctx: &Context) {
         for command in std::mem::take(&mut self.commands) {
+            if self.session.is_some() && self.dialogs.run(&command) {
+                continue;
+            }
             match (command, &mut self.session) {
                 (Command::Say(s), _) => self.toast = Some((s, ctx.input(|i| i.time))),
                 (Command::CloseBook, _) => self.session = None,

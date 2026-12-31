@@ -517,7 +517,7 @@ fn status(ui: &mut Ui, cx: &mut Cx, rows: &[Row]) {
                     .into(),
                 ));
             }
-            let today = jiff::Zoned::now().date().to_string();
+            let today = crate::clock::today();
             let written = cx.book.days.get(&today).map_or(0, |d| d.net.max(0)) as usize;
             match cx.book.goals.daily_words.filter(|g| *g > 0) {
                 Some(goal) => {

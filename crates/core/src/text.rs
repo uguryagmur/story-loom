@@ -287,8 +287,7 @@ impl Text {
     pub fn slice(&self, range: Range<Pos>) -> Text {
         let (a, b) = self.ordered(range);
         let mut out = Vec::with_capacity(b.para - a.para + 1);
-        for i in a.para..=b.para {
-            let p = &self.paras[i];
+        for (i, p) in self.paras.iter().enumerate().take(b.para + 1).skip(a.para) {
             let from = if i == a.para { a.byte } else { 0 };
             let to = if i == b.para { b.byte } else { p.text.len() };
             if from == 0 && to == p.text.len() {
