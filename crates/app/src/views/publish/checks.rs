@@ -1,0 +1,248 @@
+//! What the author may want to look at before the book leaves the house.
+
+use super::formats::Format;
+use crate::i18n::tr;
+use loom_core::{Book, CommentId, Node, NodeId, NodeKind, ParaKind, Status, Text, TextRef};
+use loom_io::{Edition, SectionKind};
+use std::collections::BTreeSet;
+
+/// Where something is put right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Title,
+    Author,
+    Cover,
+    Page(TextRef),
+    Node(NodeId),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Check {
+    pub text: String,
+    /// Something is missing; otherwise it is only good to know.
+    pub serious: bool,
+    /// Each with a name to choose from if there are several.
+    pub places: Vec<(Place, String)>,
+}
+
+/// The start of the first chapter, to show what it will look like.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Opening {
+    pub number: String,
+    pub title: String,
+    pub text: String,
+}
+
+/// Everything that is looked up in the whole book. Made once for every revision.
+#[derive(Default)]
+pub struct Survey {
+    pub opening: Opening,
+    /// There is at least one word of the story to export.
+    pub has_story: bool,
+    empty: Vec<(Place, String)>,
+    left_out: Vec<(Place, String)>,
+    scenes_left_out: usize,
+    unfinished: Vec<(Place, String)>,
+    comments: Vec<(Place, String)>,
+    open_comments: usize,
+}
+
+impl Survey {
+    pub fn of(book: &Book) -> Self {
+        let mut s = Self::default();
+        let mut skip_below: Option<usize> = None;
+        for (depth, id) in book.walk() {
+            if skip_below.is_some_and(|d| depth > d) {
+                continue;
+            }
+            let n = book.node(id);
+            skip_below = n.exclude.then_some(depth);
+            let place = || (Place::Node(id), name(n));
+            if n.exclude {
+                s.scenes_left_out += book.scenes_in(id).len();
+                s.left_out.push(place());
+            } else if n.kind == NodeKind::Scene {
+                if is_blank(&n.text) {
+                    s.empty.push(place());
+                }
+                if n.status != Status::Done {
+                    s.unfinished.push(place());
+                }
+                let open = open_comments(book, &n.text);
+                if open > 0 {
+                    s.open_comments += open;
+                    s.comments.push(place());
+                }
+            }
+        }
+        for (at, name) in PAGES {
+            let open = book.text(at).map_or(0, |t| open_comments(book, t));
+            if open > 0 {
+                s.open_comments += open;
+                s.comments.push((Place::Page(at), tr(name).into()));
+            }
+        }
+
+        let edition = Edition::of(book);
+        let mut chapters = edition.sections.iter().filter(|s| s.kind == SectionKind::Chapter);
+        if let Some(first) = chapters.find(|s| !s.paras.is_empty()) {
+            s.has_story = true;
+            let words = first.paras.iter().filter(|p| !p.is_block() && !p.text.trim().is_empty());
+            s.opening = Opening {
+                number: first.number.clone(),
+                title: first.title.trim().into(),
+                text: words.take(4).map(|p| p.text.trim()).collect::<Vec<_>>().join("\n"),
+            };
+        }
+        s
+    }
+
+    /// The lines of "Before you publish" for this format.
+    pub fn checks(&self, book: &Book, format: Format) -> Vec<Check> {
+        let mut out = vec![];
+        let mut add = |serious, text: String, places: Vec<(Place, String)>| {
+            out.push(Check { text, serious, places });
+        };
+        let one = |place| vec![(place, String::new())];
+        if book.info.title.trim().is_empty() {
+            add(true, tr("The book has no title").into(), one(Place::Title));
+        }
+        if book.info.author.trim().is_empty() {
+            add(true, tr("The author's name is missing").into(), one(Place::Author));
+        }
+        if format == Format::Epub && book.info.cover.is_none_or(|id| !book.assets.contains_key(&id)) {
+            add(true, tr("The e-book has no cover").into(), one(Place::Cover));
+        }
+        if !self.empty.is_empty() {
+            let text = count(self.empty.len(), tr("scene is empty"), tr("scenes are empty"));
+            add(true, text, self.empty.clone());
+        }
+        if self.open_comments > 0 {
+            let n = self.open_comments;
+            let text = if format.has_comments() {
+                count(
+                    n,
+                    tr("open comment will be visible in the document"),
+                    tr("open comments will be visible in the document"),
+                )
+            } else {
+                count(n, tr("open comment"), tr("open comments"))
+            };
+            add(format.has_comments(), text, self.comments.clone());
+        }
+        if self.scenes_left_out > 0 || !self.left_out.is_empty() {
+            let text = count(self.scenes_left_out, tr("scene is left out"), tr("scenes are left out"));
+            add(false, text, self.left_out.clone());
+        }
+        if !self.unfinished.is_empty() {
+            let text = count(
+                self.unfinished.len(),
+                tr("scene is not marked Done"),
+                tr("scenes are not marked Done"),
+            );
+            add(false, text, self.unfinished.clone());
+        }
+        out
+    }
+}
+
+/// The pages with a text of their own, in the order of the book.
+pub const PAGES: [(TextRef, &str); 5] = [
+    (TextRef::Copyright, "Copyright"),
+    (TextRef::Dedication, "Dedication"),
+    (TextRef::Epigraph, "Epigraph"),
+    (TextRef::Acknowledgements, "Acknowledgements"),
+    (TextRef::AboutAuthor, "About the author"),
+];
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{} {}", crate::widgets::number(n), if n == 1 { one } else { many })
+}
+
+fn name(n: &Node) -> String {
+    let named = [&n.title, &n.synopsis].into_iter().map(|s| s.trim()).find(|s| !s.is_empty());
+    named.map_or_else(
+        || match n.kind {
+            NodeKind::Part => tr("Untitled part").into(),
+            NodeKind::Chapter => tr("Untitled chapter").into(),
+            NodeKind::Scene => tr("Untitled scene").into(),
+        },
+        Into::into,
+    )
+}
+
+fn is_blank(text: &Text) -> bool {
+    text.paras().iter().all(|p| p.kind == ParaKind::SceneBreak || (!p.is_block() && p.text.trim().is_empty()))
+}
+
+fn open_comments(book: &Book, text: &Text) -> usize {
+    let marks = text.paras().iter().flat_map(|p| &p.marks);
+    let ids: BTreeSet<CommentId> = marks.filter_map(|m| m.format.comment).collect();
+    ids.iter().filter(|id| book.comments.get(id).is_some_and(|c| !c.resolved)).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::{Comment, Language, Pos};
+
+    fn texts(book: &Book, format: Format) -> Vec<String> {
+        Survey::of(book).checks(book, format).into_iter().map(|c| c.text).collect()
+    }
+
+    #[test]
+    fn an_empty_book_misses_everything() {
+        let b = Book::new(" ", "", Language::Turkish);
+        assert!(!Survey::of(&b).has_story);
+        assert_eq!(
+            texts(&b, Format::Epub),
+            [
+                "The book has no title",
+                "The author's name is missing",
+                "The e-book has no cover",
+                "1 scene is empty",
+                "1 scene is not marked Done"
+            ]
+        );
+        assert_eq!(texts(&b, Format::Pdf).len(), 4);
+        assert!(texts(&Book::default(), Format::Pdf).len() == 2);
+    }
+
+    #[test]
+    fn a_finished_book_has_nothing_to_check() {
+        let mut b = Book::new("Işık", "Ela", Language::Turkish);
+        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
+        b.node_mut(chapter).title = "Mektup".into();
+        b.node_mut(scene).text = "\nBir.\nİki.".into();
+        b.node_mut(scene).status = Status::Done;
+        let s = Survey::of(&b);
+        assert!(s.has_story && s.checks(&b, Format::Pdf).is_empty());
+        let opening =
+            Opening { number: "Bölüm 1".into(), title: "Mektup".into(), text: "Bir.\nİki.".into() };
+        assert_eq!(s.opening, opening);
+    }
+
+    #[test]
+    fn scenes_left_out_are_not_asked_for_words_or_comments() {
+        let mut b = Book::new("Işık", "Ela", Language::Turkish);
+        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
+        let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "İkinci").unwrap();
+        for (i, at) in [scene, scene, second].into_iter().enumerate() {
+            let id = b.new_id();
+            b.comments.insert(id, Comment { resolved: i == 0, ..Comment::default() });
+            let text = &mut b.node_mut(at).text;
+            if text.is_empty() {
+                *text = "bir iki".into();
+            }
+            let from = if i == 0 { 0 } else { 4 };
+            text.format(Pos::new(0, from)..Pos::new(0, from + 3), |f| f.comment = Some(id));
+        }
+        let word = Survey::of(&b).checks(&b, Format::Manuscript);
+        assert_eq!(word[0].text, "2 open comments will be visible in the document");
+        assert_eq!(word[0].places.len(), 2);
+        assert!(word[0].serious && !Survey::of(&b).checks(&b, Format::Text)[0].serious);
+        b.node_mut(chapter).exclude = true;
+        assert_eq!(texts(&b, Format::Text), ["2 scenes are left out"]);
+        assert!(!Survey::of(&b).has_story);
+    }
+}
