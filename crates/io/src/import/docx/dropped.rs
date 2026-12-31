@@ -4,9 +4,13 @@ use super::super::split::count;
 
 #[derive(Default)]
 pub struct Dropped {
-    pub insertions: usize,
-    pub deletions: usize,
+    /// Tracked changes, which are comments now.
+    pub changes: usize,
+    /// Tracked changes of formats, which are not.
+    pub formats: bool,
+    /// Tables that only drew a frame.
     pub tables: usize,
+    /// Footnotes in places that cannot have any.
     pub notes: usize,
     pub images: usize,
     pub symbols: usize,
@@ -27,12 +31,13 @@ impl Dropped {
         if self.notes > 0 {
             notes.push(turned(self.notes, "footnote", "text in brackets"));
         }
-        if self.insertions + self.deletions > 0 {
-            notes.push(format!(
-                "Tracked changes were accepted: {} kept, {} left out",
-                count(self.insertions, "insertion"),
-                count(self.deletions, "deletion")
-            ));
+        match self.changes {
+            0 => {}
+            1 => notes.push("1 tracked change was accepted and is a comment now".into()),
+            n => notes.push(format!("{n} tracked changes were accepted and are comments now")),
+        }
+        if self.formats {
+            notes.push("Tracked changes of the formatting were accepted without a comment".into());
         }
         if self.images > 0 {
             notes.push(format!(

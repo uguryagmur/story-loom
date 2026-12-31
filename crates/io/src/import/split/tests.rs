@@ -1,4 +1,5 @@
 use super::*;
+use loom_core::CommentId;
 
 fn text(s: &str) -> Line {
     Line { para: Para::plain(s), ..Line::default() }
@@ -16,7 +17,7 @@ fn page(l: Line) -> Line {
 }
 /// `part/title[scene|scene]` for every chapter; paragraphs are joined with a space.
 fn shape(lines: Vec<Line>) -> String {
-    let m = split(lines);
+    let m = split(lines, &mut Remarks::default());
     let chapters: Vec<String> = m
         .chapters
         .iter()
@@ -158,13 +159,23 @@ fn nothing_and_only_headings() {
 }
 
 #[test]
-fn a_comment_on_a_heading_moves_to_the_text() {
+fn comments_and_footnotes_on_a_heading_move_to_the_text() {
+    let mut remarks = Remarks::default();
     let mut h = styled(1, "Chapter 1");
-    h.para.format_range(0..9, |f| f.comment = Some(CommentId(0)));
-    let m = split(vec![h, text("  First words.")]);
+    let mut star = text("***");
+    for (star_line, range) in [(false, 0..7), (false, 8..9), (true, 0..3)] {
+        let p = if star_line { &mut star.para } else { &mut h.para };
+        let remark = remarks.add(loom_core::Comment { text: range.start.to_string(), ..Default::default() });
+        remarks.put(p, vec![(range, On { remark, beside: false })]).unwrap();
+    }
+    h.para.push_note(Arc::new("Dipnot.".into()), Format::default());
+    let mut m = split(vec![h, text("  First words."), star, text("Last")], &mut remarks);
+    let (comments, lost) = remarks.settle(&mut m.chapters[0].scenes.iter_mut().collect::<Vec<_>>());
     let p = m.chapters[0].scenes[0].para(0);
-    assert_eq!((p.text.as_str(), p.marks[0].end), ("First words.", 5));
-    assert_eq!(p.marks[0].format.comment, Some(CommentId(0)));
+    assert_eq!((p.text.as_str(), p.marks[0].end), ("First words.\u{fffc}", 5));
+    assert_eq!((p.marks[0].format.comment, p.notes[0].plain().as_str()), (Some(CommentId(0)), "Dipnot."));
+    let said: Vec<_> = comments.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!((said, lost.len(), m.chapters[0].title.as_str()), (vec!["0\n8", "0"], 0, ""));
 }
 
 /// Lines that begin like a heading but whose first words belong to the sentence or the name.
@@ -194,7 +205,7 @@ fn a_sentence_at_the_top_of_a_page_stays_whole() {
             assert_eq!(got, format!("[a|{line} b]"));
         }
     }
-    assert_eq!(shape(vec![text("a"), page(text("Bölüm 3 Deniz")), text("b")]), "Bölüm 3 Deniz[a|b]");
+    assert_eq!(shape(vec![text("a"), page(text("Bölüm 3 Deniz")), text("b")]), "Deniz[a|b]");
 }
 
 #[test]
@@ -257,13 +268,85 @@ fn parts_stand_before_their_pages() {
 
 #[test]
 fn endless_headings_are_quick() {
-    let m = split((0..200_000).map(|_| text("Chapter 1")).collect());
+    let m = split((0..200_000).map(|_| text("Chapter 1")).collect(), &mut Remarks::default());
     assert!(m.word_count() > 0);
     let threes = (0..150_000).map(|i| if i % 4 == 3 { text("x") } else { text(&format!("Chapter 1: {i}")) });
-    split(threes.collect());
+    split(threes.collect(), &mut Remarks::default());
     let bold = |i: usize| match i % 4 {
         3 => text("x"),
         _ => centred("a"),
     };
-    split((0..200_000).map(bold).collect());
+    split((0..200_000).map(bold).collect(), &mut Remarks::default());
+}
+
+/// Number and title without a mark between them, one case for each decision.
+#[test]
+fn a_title_comes_apart_from_its_number() {
+    for (line, title) in [
+        ("Chapter 3 The Sea", "The Sea"),
+        ("CHAPTER 3 THE SEA", "THE SEA"),
+        ("Chapter Three The Sea", "The Sea"),
+        ("Bölüm 3 Deniz", "Deniz"),
+        ("BÖLÜM 3 DENİZ", "DENİZ"),
+        ("Bölüm Üç Deniz", "Deniz"),
+        ("3. Bölüm Deniz", "Deniz"),
+        ("Üçüncü Bölüm Deniz", "Deniz"),
+        ("Bölüm III Kim Geldi?", "Kim Geldi?"),
+        ("Kapitel 3 Das Meer", "Das Meer"),
+        ("Drittes Kapitel Das Meer", "Das Meer"),
+        ("Chapitre trois La mer", "La mer"),
+        ("Tercer capítulo El mar", "El mar"),
+        ("3. luku Meri", "Meri"),
+        ("Глава третья Море", "Море"),
+        ("الفصل الثالث البحر", "البحر"),
+        ("अध्याय तीन समुद्र", "समुद्र"),
+        ("第三章 海", "海"),
+        ("제3장 바다", "바다"),
+        // The number counts what follows, or the words are a sentence.
+        ("Chapter One Hundred Ways to Leave", "Chapter One Hundred Ways to Leave"),
+        ("Chapter One More Time", "Chapter One More Time"),
+        ("Chapter One Day", "Chapter One Day"),
+        ("Chapter 2 Years Later", "Chapter 2 Years Later"),
+        ("Bölüm Bir Gün", "Bölüm Bir Gün"),
+        ("Bölüm 3 Yıl Sonra", "Bölüm 3 Yıl Sonra"),
+        ("Kapitel Zwei Jahre später", "Kapitel Zwei Jahre später"),
+        ("Chapter One was the hardest", "Chapter One was the hardest"),
+        ("Bölüm üç daha uzundu", "Bölüm üç daha uzundu"),
+        ("Chapter 3, She Said", "Chapter 3, She Said"),
+        // A single letter can be a word.
+        ("Chapter I Remember", "Chapter I Remember"),
+        ("Capitolo I Promessi Sposi", "Capitolo I Promessi Sposi"),
+        // No number at all.
+        ("Part Time", "Part Time"),
+        ("Chapter Onerous Duties", "Chapter Onerous Duties"),
+        ("Bölüm Birlikte", "Bölüm Birlikte"),
+    ] {
+        assert_eq!(shape(vec![styled(1, line), text("a")]), format!("{title}[a]"), "{line}");
+    }
+    let next = |a: &str, b: &str| shape(vec![styled(1, a), text("a"), styled(1, b), text("b")]);
+    assert_eq!(next("Chapter I The Sea", "Chapter II The Land"), "The Sea[a] The Land[b]");
+    assert_eq!(next("Chapter Four Rain", "Chapter Two Men"), "Rain[a] Chapter Two Men[b]");
+    assert_eq!(next("Chapter 1 Rain", "Chapter Seven Dwarfs"), "Rain[a] Chapter Seven Dwarfs[b]");
+}
+
+#[test]
+fn numbers_in_order_make_headings_of_plain_lines() {
+    let shape = |s: &str| typed(&s.replace('/', "\n"));
+    assert_eq!(shape("Bölüm 1 Deniz/a/Bölüm 2 Dağ/b"), "Deniz[a] Dağ[b]");
+    assert_eq!(shape("第一章初见/a/第二章离别/b"), "初见[a] 离别[b]");
+    assert_eq!(shape("a/Bölüm 7 Deniz/b"), "[a Bölüm 7 Deniz b]");
+    assert_eq!(shape("Chapter 1/a/Chapter 2 Havana was hot./b"), "[a Chapter 2 Havana was hot. b]");
+    assert_eq!(shape("Drei/a/Vier/b"), "[a] [b]");
+    assert_eq!(shape("Elf/a"), "[Elf a]");
+    // Typed by hand at the start, then the book.
+    assert_eq!(
+        shape("Bölüm 1 A/Bölüm 2 B/Bölüm 3 C/x/Bölüm 1 A/a/Bölüm 2 B/b"),
+        "A[Bölüm 1 A Bölüm 2 B Bölüm 3 C x|a] B[b]"
+    );
+}
+
+#[test]
+fn named_scenes_begin_new_scenes() {
+    assert_eq!(typed("Kapitel 1\nSzene 1\na\nSzene 2: Nacht\nb"), "[Szene 1 a|Szene 2: Nacht b]");
+    assert_eq!(typed("Chapter 1\nScene 1\na\nScene 2\nb"), "[Scene 1 a Scene 2 b]");
 }

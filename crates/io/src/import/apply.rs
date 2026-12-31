@@ -2,7 +2,7 @@
 
 use super::dates;
 use super::split::numbered_title;
-use super::words::{self, Kind, key, squeeze};
+use super::words::{self, Apart, Kind, key, squeeze};
 use super::xlsx::{Column, Mapping, Sheet, Target};
 use super::{add, clear_if_empty};
 use loom_core::{Book, Field, Named, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind, Text};
@@ -339,7 +339,10 @@ fn find_chapter(book: &mut Book, volume: NodeId, name: &str) -> NodeId {
     if let Some(id) = with_title(book, name) {
         return id;
     }
-    let parsed = words::heading(name).filter(|h| h.kind == Kind::Chapter && !h.loose);
+    let parsed = words::heading(name).filter(|h| {
+        let apart = !h.loose || matches!(h.apart, Apart::Likely | Apart::Always);
+        h.kind == Kind::Chapter && apart
+    });
     let (number, title) = match parsed {
         Some(h) => (h.number, h.title),
         None => numbered_title(name).map_or((None, name.into()), |(n, title)| (Some(n), title)),

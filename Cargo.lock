@@ -2013,6 +2013,7 @@ name = "loom-io"
 version = "0.1.0"
 dependencies = [
  "calamine",
+ "encoding_rs",
  "harfrust",
  "hypher",
  "image",
@@ -2020,6 +2021,7 @@ dependencies = [
  "loom-core",
  "quick-xml 0.43.0",
  "thiserror 2.0.27",
+ "unicode-normalization",
  "unicode-segmentation",
  "zip",
 ]
