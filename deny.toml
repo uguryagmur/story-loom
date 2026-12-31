@@ -1,0 +1,34 @@
+# For cargo-deny: which licences and sources the crates of StoryLoom may have.
+#
+#     cargo deny check licenses sources
+#
+# That none of them can use a network is checked by tools/check-offline.sh, which looks at the
+# code instead of at names.
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+
+[licenses]
+# MIT and what asks for no more than to be named. No licence that spreads to StoryLoom.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Tools that only run in tests or while building count, too.
+include-dev = true
+private = { ignore = true }
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

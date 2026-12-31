@@ -1,0 +1,141 @@
+# Every push and pull request: is StoryLoom still whole, on all three systems, and offline?
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # New versions bring new warnings, so they come when somebody has time for them.
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  style:
+    name: Format, clippy, rules, licences
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+      - run: cargo fmt --all --check
+      - name: Rules of AGENTS.md
+        # This test needs nothing but the standard library, so it does not wait for the app.
+        run: |
+          CARGO_MANIFEST_DIR=$PWD/crates/app rustc --edition 2024 --test crates/app/tests/rules.rs -o "$RUNNER_TEMP/rules"
+          "$RUNNER_TEMP/rules"
+      - run: shellcheck tools/*.sh packaging/*/*.sh
+      - &cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3, keyed by Cargo.lock
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Licences and sources of the crates
+        run: |
+          file=cargo-deny-0.22.3-x86_64-unknown-linux-musl
+          curl --proto '=https' -sSfL --retry 3 -o deny.tar.gz \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$file.tar.gz"
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz" | sha256sum --check
+          tar -xzf deny.tar.gz -C "$RUNNER_TEMP" --strip-components=1 "$file/cargo-deny"
+          "$RUNNER_TEMP/cargo-deny" --locked check licenses sources
+
+  test:
+    name: Tests on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Linux, runner: ubuntu-24.04 }
+          - { system: macOS, runner: macos-15 }
+          - { system: Windows, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: Keep the line ends of the files on Windows
+        run: git config --global core.autocrlf false
+      - *checkout
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - *cache
+      - &screen
+        name: A screen in memory, for tests/offline.rs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb x11-xkb-utils libegl1 libgl1 libgl1-mesa-dri \
+            libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
+      - run: python3 tools/test.py
+        if: runner.os != 'Windows'
+      - run: python tools/test.py
+        if: runner.os == 'Windows'
+      - name: Double click on a book in the Finder
+        if: runner.os == 'macOS'
+        run: |
+          packaging/macos/bundle.sh target/debug/storyloom aarch64-apple-darwin "$RUNNER_TEMP/StoryLoom.app"
+          packaging/macos/smoke.sh "$RUNNER_TEMP/StoryLoom.app"
+
+  offline:
+    name: Offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - *cache
+      - run: tools/check-offline.sh
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target/coverage"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - *screen
+      - name: Get cargo-llvm-cov
+        run: |
+          curl --proto '=https' -sSfL --retry 3 -o cov.tar.gz \
+            https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz
+          echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  cov.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/tools"
+          tar -xzf cov.tar.gz -C "$RUNNER_TEMP/tools"
+      - run: STORYLOOM_TOOLS=$RUNNER_TEMP/tools tools/coverage.sh
+
+  epub:
+    name: EPUB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - *cache
+      - name: Get epubcheck
+        run: |
+          curl --proto '=https' -sSfL --retry 3 -o epubcheck.zip \
+            https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  epubcheck.zip" | sha256sum --check
+          unzip -q epubcheck.zip -d "$RUNNER_TEMP"
+      - run: |
+          EPUBCHECK=$RUNNER_TEMP/epubcheck-5.4.0/epubcheck.jar \
+            cargo test --locked -p loom-io --test export -- --ignored --exact epubcheck_finds_nothing
