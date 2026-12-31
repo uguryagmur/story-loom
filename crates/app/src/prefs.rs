@@ -1,8 +1,15 @@
 //! Settings of the app on this computer. Nothing about the content of books is stored here.
 
-use crate::theme::ThemeKind;
+use crate::{cx::View, theme::ThemeKind};
+use loom_core::{Language, NodeId};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+const FILE: &str = "settings.json";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -10,8 +17,42 @@ pub struct Prefs {
     pub theme: ThemeKind,
     pub scale: f32,
     pub author: String,
-    pub recent: Vec<PathBuf>,
+    /// Of the last new book.
+    pub language: Language,
+    pub recent: Vec<Recent>,
     pub editor: EditorPrefs,
+    /// Size of the window in points, without the interface size.
+    pub window: Option<[f32; 2]>,
+    pub maximized: bool,
+}
+/// What the first screen shows of a book, and where the author was in it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Recent {
+    pub path: PathBuf,
+    /// Names the folder with the backups, also when the file itself is gone.
+    pub uid: String,
+    /// Title, author and words stay empty for a book with a password.
+    pub title: String,
+    pub author: String,
+    pub words: usize,
+    /// `2027-01-31T18:20`
+    pub opened: String,
+    pub locked: bool,
+    /// The last changes did not get into the file; they are among the earlier versions.
+    pub rescued: bool,
+    pub view: View,
+    pub node: Option<NodeId>,
+}
+impl Recent {
+    /// The title, or the name of the file if there is none or it is a secret.
+    pub fn name(&self) -> String {
+        if self.title.is_empty() { file_name(&self.path) } else { self.title.clone() }
+    }
+}
+/// The name of a book file as the author knows it, without the ending.
+pub fn file_name(path: &Path) -> String {
+    path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,8 +76,11 @@ impl Default for Prefs {
             theme: ThemeKind::default(),
             scale: 1.0,
             author: String::new(),
+            language: Language::default(),
             recent: vec![],
             editor: EditorPrefs::default(),
+            window: None,
+            maximized: false,
         }
     }
 }
@@ -55,38 +99,93 @@ impl Default for EditorPrefs {
     }
 }
 
+fn folder_of(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+fn home() -> PathBuf {
+    folder_of(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_else(std::env::temp_dir)
+}
+
 /// The folder for settings and backups on this system.
 pub fn data_dir() -> PathBuf {
-    let var = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
-    if let Some(dir) = var("STORYLOOM_DATA") {
+    if let Some(dir) = folder_of("STORYLOOM_DATA") {
         return dir;
     }
-    let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_else(std::env::temp_dir);
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/StoryLoom")
+        home().join("Library/Application Support/StoryLoom")
     } else if cfg!(windows) {
-        var("APPDATA").unwrap_or(home).join("StoryLoom")
+        folder_of("APPDATA").unwrap_or_else(home).join("StoryLoom")
     } else {
-        var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share")).join("storyloom")
+        folder_of("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share")).join("storyloom")
     }
+}
+/// Where new books go unless the author chooses another folder.
+pub fn books_dir() -> PathBuf {
+    home().join("Documents").join("StoryLoom")
 }
 
 impl Prefs {
     /// Falls back to the defaults if there are none or they cannot be read.
-    pub fn load() -> Self {
-        let text = fs::read_to_string(data_dir().join("settings.json")).unwrap_or_default();
-        serde_json::from_str(&text).unwrap_or_default()
+    pub fn load(dir: &Path) -> Self {
+        let Ok(text) = fs::read_to_string(dir.join(FILE)) else { return Self::default() };
+        serde_json::from_str(&text).unwrap_or_else(|_| {
+            // The next save would replace them for good.
+            _ = fs::rename(dir.join(FILE), dir.join("settings damaged.json"));
+            Self::default()
+        })
     }
-    pub fn save(&self) -> std::io::Result<()> {
-        let dir = data_dir();
-        fs::create_dir_all(&dir)?;
-        let tmp = dir.join("settings.json.new");
-        fs::write(&tmp, serde_json::to_string_pretty(self).expect("settings are plain data"))?;
-        fs::rename(tmp, dir.join("settings.json"))
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        fs::create_dir_all(dir)?;
+        let new = dir.join("settings.json.new");
+        let mut file = File::create(&new)?;
+        file.write_all(&serde_json::to_vec_pretty(self)?)?;
+        file.sync_all()?;
+        fs::rename(new, dir.join(FILE))
     }
-    pub fn opened(&mut self, path: PathBuf) {
-        self.recent.retain(|p| *p != path);
-        self.recent.insert(0, path);
-        self.recent.truncate(12);
+
+    pub fn recent(&self, path: &Path) -> Option<&Recent> {
+        self.recent.iter().find(|r| r.path == path)
+    }
+    pub fn recent_mut(&mut self, path: &Path) -> Option<&mut Recent> {
+        self.recent.iter_mut().find(|r| r.path == path)
+    }
+    /// Puts a book at the top of the list. What is known about it stays.
+    pub fn opened(&mut self, path: &Path, now: String) {
+        let known = self.recent.iter().position(|r| r.path == path).map(|i| self.recent.remove(i));
+        let recent = Recent { path: path.into(), opened: now, ..known.unwrap_or_default() };
+        self.recent.insert(0, recent);
+        self.recent.truncate(24);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_come_back_and_damaged_ones_are_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("new folder");
+        assert_eq!(Prefs::load(&data), Prefs::default());
+        let mut prefs = Prefs { author: "Işıl".into(), scale: 1.2, ..Prefs::default() };
+        prefs.opened(Path::new("/books/Kış.loom"), "2027-01-31T18:20".into());
+        prefs.save(&data).unwrap();
+        assert_eq!(Prefs::load(&data), prefs);
+        fs::write(data.join(FILE), "{ \"author\": ").unwrap();
+        assert_eq!(Prefs::load(&data), Prefs::default());
+        assert!(data.join("settings damaged.json").exists());
+    }
+
+    #[test]
+    fn the_last_opened_book_comes_first_and_keeps_what_is_known() {
+        let mut prefs = Prefs::default();
+        for name in ["a", "b", "a"] {
+            prefs.opened(Path::new(name), format!("opened {name}"));
+            prefs.recent_mut(Path::new(name)).unwrap().words += 1;
+        }
+        let seen: Vec<_> = prefs.recent.iter().map(|r| (r.name(), r.words)).collect();
+        assert_eq!(seen, [("a".into(), 2), ("b".into(), 1)]);
+        (0..99).for_each(|i| prefs.opened(Path::new(&i.to_string()), String::new()));
+        assert_eq!(prefs.recent.len(), 24);
     }
 }

@@ -1,0 +1,136 @@
+//! Names and places of book files.
+
+use crate::i18n::tr;
+use loom_core::{
+    Book,
+    store::{BookFile, Key, StoreError},
+};
+use std::{
+    fs,
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// The longest name in bytes. Leaves room for " (other version …)" within the 255 of most systems.
+const LONGEST: usize = 150;
+
+/// A title as a file name that works on every system.
+pub fn safe_name(title: &str) -> String {
+    let sign = |c: char| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c };
+    let clean: String = title.chars().map(sign).collect();
+    let words: Vec<_> = clean.split_whitespace().collect();
+    let name = words.join(" ");
+    let name = name[..name.floor_char_boundary(LONGEST)].trim_matches([' ', '.']);
+    let device = |n: &str| {
+        let n = n.split('.').next().unwrap_or(n).trim_end().to_ascii_uppercase();
+        ["CON", "PRN", "AUX", "NUL"].contains(&n.as_str())
+            || (n.len() == 4
+                && (n.starts_with("COM") || n.starts_with("LPT"))
+                && n.ends_with(|c: char| c.is_ascii_digit()))
+    };
+    match name {
+        "" => tr("Untitled book").into(),
+        name if device(name) => format!("{name}_"),
+        name => name.into(),
+    }
+}
+
+/// The first of "name.loom", "name 2.loom", … that does not exist.
+fn free(folder: &Path, name: &str, from: u32) -> (u32, PathBuf) {
+    let mut n = from;
+    loop {
+        let path = folder.join(if n == 1 { format!("{name}.loom") } else { format!("{name} {n}.loom") });
+        if fs::symlink_metadata(&path).is_err() {
+            return (n, path);
+        }
+        n += 1;
+    }
+}
+pub fn free_path(folder: &Path, name: &str) -> PathBuf {
+    free(folder, name, 1).1
+}
+
+/// Writes a book to a new file. Never replaces anything: a taken name gets a number.
+pub fn create(folder: &Path, name: &str, book: &mut Book, key: Option<Key>) -> Result<BookFile, StoreError> {
+    fs::create_dir_all(folder)?;
+    let mut from = 1;
+    loop {
+        let (n, path) = free(folder, name, from);
+        match BookFile::create(&path, book, key.clone(), false) {
+            // Another program was quicker.
+            Err(StoreError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => from = n + 1,
+            Err(StoreError::AlreadyOpen) => from = n + 1,
+            result => return result,
+        }
+    }
+}
+
+/// "Documents › StoryLoom › Kış.loom" instead of a path with slashes.
+pub fn spoken(path: &Path) -> String {
+    let home = std::env::home_dir().filter(|h| !h.as_os_str().is_empty());
+    let short = home.and_then(|h| path.strip_prefix(h).ok()).filter(|p| !p.as_os_str().is_empty());
+    let Some(short) = short else { return path.display().to_string() };
+    short.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(" › ")
+}
+
+/// Opens the folder of a file in the file manager of the system.
+pub fn show_in_folder(path: &Path) -> io::Result<()> {
+    let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        if path.is_file() {
+            c.arg("-R").arg(path);
+        } else {
+            c.arg(folder);
+        }
+        c
+    } else {
+        let mut c = Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" });
+        c.arg(folder);
+        c
+    };
+    let mut child = command.spawn()?;
+    // Somebody has to wait for it, or it stays in the list of processes.
+    std::thread::spawn(move || _ = child.wait());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::Language;
+
+    #[test]
+    fn titles_become_file_names() {
+        for (title, name) in [
+            ("Kış Güneşi", "Kış Güneşi"),
+            ("  Ne? / Nerede:  \"Işık\"\n", "Ne Nerede Işık"),
+            ("../../etc/passwd", "etc passwd"),
+            ("Bitti...", "Bitti"),
+            ("con", "con_"),
+            ("Com1.x", "Com1.x_"),
+            ("Comet", "Comet"),
+            ("???", "Untitled book"),
+            ("", "Untitled book"),
+        ] {
+            assert_eq!(safe_name(title), name, "{title}");
+        }
+        let long = safe_name(&"ığ".repeat(400));
+        assert!(long.len() <= LONGEST && long.starts_with("ığığ"));
+    }
+
+    #[test]
+    fn nothing_is_ever_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("new/folder");
+        let mut names = vec![];
+        for title in ["a", "b", "c"] {
+            let mut book = Book::new(title, "", Language::Turkish);
+            let file = create(&folder, "Kış", &mut book, None).unwrap();
+            names.push(file.path().file_name().unwrap().to_str().unwrap().to_owned());
+        }
+        assert_eq!(names, ["Kış.loom", "Kış 2.loom", "Kış 3.loom"]);
+        assert_eq!(BookFile::open(&folder.join("Kış.loom"), None).unwrap().1.info.title, "a");
+    }
+}

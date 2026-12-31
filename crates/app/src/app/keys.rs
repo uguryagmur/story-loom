@@ -1,0 +1,212 @@
+//! Shortcuts that work everywhere, and the sheet that lists all of them.
+
+use super::{App, bars::VIEWS};
+use crate::{
+    cx::{Command, View},
+    dialogs::question,
+    i18n::tr,
+    icons,
+    theme::Theme,
+    widgets,
+};
+use eframe::egui::*;
+
+const CMD: Modifiers = Modifiers::COMMAND;
+const CMD_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+const fn key(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(modifiers, key)
+}
+
+pub const VIEW_KEYS: [KeyboardShortcut; 8] = [
+    key(CMD, Key::Num1),
+    key(CMD, Key::Num2),
+    key(CMD, Key::Num3),
+    key(CMD, Key::Num4),
+    key(CMD, Key::Num5),
+    key(CMD, Key::Num6),
+    key(CMD, Key::Num7),
+    key(CMD, Key::Num8),
+];
+pub const FIND: KeyboardShortcut = key(CMD, Key::F);
+pub const FOCUS: KeyboardShortcut = key(CMD_SHIFT, Key::F);
+pub const SETTINGS: KeyboardShortcut = key(CMD, Key::Comma);
+pub const UNDO: KeyboardShortcut = key(CMD, Key::Z);
+pub const REDO: KeyboardShortcut = key(CMD_SHIFT, Key::Z);
+const PALETTE: KeyboardShortcut = key(CMD, Key::K);
+const SAVE: KeyboardShortcut = key(CMD, Key::S);
+const OPEN: KeyboardShortcut = key(CMD, Key::O);
+const NEW: KeyboardShortcut = key(CMD, Key::N);
+const HELP: KeyboardShortcut = key(CMD, Key::Slash);
+
+/// Takes the key press if exactly these keys are down: Cmd+Alt+1 is not Cmd+1.
+fn pressed(ctx: &Context, shortcut: KeyboardShortcut) -> bool {
+    ctx.input_mut(|i| {
+        let at = i.events.iter().position(|e| {
+            matches!(e, Event::Key { key, pressed: true, modifiers, .. }
+                if *key == shortcut.logical_key && modifiers.matches_exact(shortcut.modifiers))
+        });
+        at.map(|at| i.events.remove(at)).is_some()
+    })
+}
+
+impl App {
+    fn dialog_open(&self, ctx: &Context) -> bool {
+        self.prompt.is_some() || ctx.memory(|m| m.top_modal_layer().is_some())
+    }
+
+    /// Shortcuts that no view or field may have.
+    pub(super) fn keys_before(&mut self, ctx: &Context) {
+        if pressed(ctx, SAVE) {
+            self.commands.push(Command::SaveNow);
+        }
+        if self.dialog_open(ctx) {
+            return;
+        }
+        for (shortcut, command) in
+            [(SETTINGS, Command::Settings), (OPEN, Command::OpenBook), (HELP, Command::Shortcuts)]
+        {
+            if pressed(ctx, shortcut) {
+                self.commands.push(command);
+            }
+        }
+        // On many keyboards the slash needs Shift.
+        if pressed(ctx, key(CMD_SHIFT, Key::Slash)) || pressed(ctx, key(CMD_SHIFT, Key::Questionmark)) {
+            self.commands.push(Command::Shortcuts);
+        }
+        let Some(session) = &mut self.session else { return };
+        if pressed(ctx, FIND) {
+            self.commands.push(Command::Find);
+        }
+        if pressed(ctx, PALETTE) {
+            self.commands.push(Command::Palette);
+        }
+        let nav = &mut session.nav;
+        if pressed(ctx, FOCUS) {
+            nav.focus = !(nav.focus && nav.view == View::Write);
+            nav.view = View::Write;
+        }
+        for (shortcut, (view, ..)) in VIEW_KEYS.into_iter().zip(VIEWS) {
+            if pressed(ctx, shortcut) {
+                nav.focus &= view == View::Write;
+                nav.view = view;
+            }
+        }
+    }
+
+    /// Shortcuts that a view or field may have used already.
+    pub(super) fn keys_after(&mut self, ctx: &Context) {
+        if self.dialog_open(ctx) {
+            return;
+        }
+        if pressed(ctx, NEW) {
+            self.commands.push(Command::NewBook);
+        }
+        // Text fields undo by themselves, and the editors ask for it with a command.
+        let typing = ctx.text_edit_focused();
+        let asked = self.commands.iter().any(|c| matches!(c, Command::Undo | Command::Redo));
+        if !typing && !asked && self.session.is_some() {
+            if pressed(ctx, REDO) || (!cfg!(target_os = "macos") && pressed(ctx, key(CMD, Key::Y))) {
+                self.commands.push(Command::Redo);
+            } else if pressed(ctx, UNDO) {
+                self.commands.push(Command::Undo);
+            }
+        }
+        let question = |e: &Event| matches!(e, Event::Text(s) if s == "?");
+        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.events.iter().any(question)) {
+            self.commands.push(Command::Shortcuts);
+        }
+    }
+}
+
+/// All shortcuts, in groups. Returns whether the sheet stays open.
+pub fn sheet(ctx: &Context, t: &Theme) -> bool {
+    const ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
+    let mut stays = true;
+    let groups: [(&str, &[(&str, KeyboardShortcut)]); 4] = [
+        (
+            tr("Everywhere"),
+            &[
+                (tr("Find and replace"), FIND),
+                (tr("Go anywhere, do anything"), PALETTE),
+                (tr("Save now"), SAVE),
+                (tr("Undo"), UNDO),
+                (tr("Redo"), REDO),
+                (tr("Open a book"), OPEN),
+                (tr("New book, on the first screen"), NEW),
+                (tr("Settings"), SETTINGS),
+                (tr("This sheet"), HELP),
+            ],
+        ),
+        (
+            tr("Screens"),
+            &[
+                (VIEWS[0].2, VIEW_KEYS[0]),
+                (VIEWS[1].2, VIEW_KEYS[1]),
+                (VIEWS[2].2, VIEW_KEYS[2]),
+                (VIEWS[3].2, VIEW_KEYS[3]),
+                (VIEWS[4].2, VIEW_KEYS[4]),
+                (VIEWS[5].2, VIEW_KEYS[5]),
+                (VIEWS[6].2, VIEW_KEYS[6]),
+                (VIEWS[7].2, VIEW_KEYS[7]),
+            ],
+        ),
+        (
+            tr("Writing"),
+            &[
+                (tr("New scene"), NEW),
+                (tr("New chapter"), key(CMD_SHIFT, Key::N)),
+                (tr("Next scene"), key(ALT, Key::ArrowDown)),
+                (tr("Previous scene"), key(ALT, Key::ArrowUp)),
+                (tr("Focus mode"), FOCUS),
+                (tr("Chapters and scenes"), key(CMD, Key::Backslash)),
+                (tr("Details of the scene"), key(CMD_SHIFT, Key::I)),
+            ],
+        ),
+        (
+            tr("Text"),
+            &[
+                (tr("Bold"), key(CMD, Key::B)),
+                (tr("Italic"), key(CMD, Key::I)),
+                (tr("Underline"), key(CMD, Key::U)),
+                (tr("Heading"), key(ALT, Key::Num1)),
+                (tr("Body text"), key(ALT, Key::Num0)),
+            ],
+        ),
+    ];
+    let shown = question(ctx, "shortcuts", 680.0, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(widgets::title(tr("Shortcuts"), 22.0, t.text));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                stays = !widgets::icon_button(ui, t, icons::X, tr("Close"), false).clicked();
+            });
+        });
+        ui.columns(2, |columns| {
+            columns.iter_mut().for_each(|c| c.spacing_mut().item_spacing.y = 3.0);
+            for (i, (name, lines)) in groups.iter().enumerate() {
+                let ui = &mut columns[i % 2];
+                ui.add_space(8.0);
+                widgets::section(ui, t, name);
+                for (label, shortcut) in *lines {
+                    line(ui, t, tr(label), *shortcut);
+                }
+            }
+        });
+    });
+    stays && shown.is_some()
+}
+
+fn line(ui: &mut Ui, t: &Theme, label: &str, shortcut: KeyboardShortcut) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 16.0, 25.0), Sense::hover());
+    let keys = [("Comma", ","), ("Backslash", "\\"), ("Slash", "/")]
+        .iter()
+        .fold(ui.ctx().format_shortcut(&shortcut), |s, (name, sign)| s.replace(name, sign));
+    let keys = widgets::line(ui, widgets::text(keys, 12.0, 500.0, t.muted), 200.0);
+    let cap = Rect::from_center_size(
+        pos2(rect.right() - keys.size().x / 2.0 - 8.0, rect.center().y),
+        vec2(keys.size().x + 16.0, 21.0),
+    );
+    ui.painter().rect(cap, 6.0, t.hover, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    widgets::paint_line(ui, cap.left() + 8.0, cap.center().y, keys);
+    let label = widgets::line(ui, widgets::text(label, 13.0, 450.0, t.text), cap.left() - rect.left() - 8.0);
+    widgets::paint_line(ui, rect.left(), rect.center().y, label);
+}
