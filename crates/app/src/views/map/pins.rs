@@ -12,7 +12,7 @@ use super::{
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
-    icons,
+    icons, playback,
     theme::{Theme, mix, serif_italic},
     widgets,
 };
@@ -119,12 +119,16 @@ impl MapView {
         }
         if r.clicked() {
             match mark {
-                Mark::Scene(i) => show_scene(cx, i, self.stage.order[i]),
+                Mark::Scene(i) => self.show_scene(cx, i),
                 Mark::Place(id) => cx.nav.sheet = Some(id),
             }
         }
         if r.double_clicked() {
             open(cx, target);
+        }
+        // With hundreds of pins, what only the one under the mouse needs takes most of the time.
+        if !hot && !r.secondary_clicked() {
+            return rect;
         }
         Popup::context_menu(&r).show(|ui| {
             ui.set_min_width(220.0);
@@ -216,7 +220,7 @@ impl MapView {
                 for (i, id) in &scenes[range] {
                     let label = format!("{}  {}", i + 1, scene_name(cx.book, *id));
                     if widgets::menu_choice(ui, &t, "", &label, look.now == Some(*i)).clicked() {
-                        show_scene(cx, *i, *id);
+                        self.show_scene(cx, *i);
                     }
                 }
             });
@@ -290,10 +294,12 @@ impl MapView {
     }
 }
 
-/// Makes a scene the moment that all screens show.
-fn show_scene(cx: &mut Cx, index: usize, id: NodeId) {
-    cx.nav.node = Some(id);
-    (cx.nav.playhead.at, cx.nav.playhead.playing) = (Some(index), false);
+impl MapView {
+    /// Makes a scene the moment that all screens show.
+    fn show_scene(&self, cx: &mut Cx, index: usize) {
+        cx.nav.node = self.stage.order.get(index).copied();
+        playback::go_to(&mut cx.nav.playhead, &self.stage.line, index);
+    }
 }
 fn open(cx: &mut Cx, target: PinTarget) {
     cx.commands.push(match target {

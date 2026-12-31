@@ -6,7 +6,10 @@ use crate::{
     i18n::tr,
     icons,
     theme::Theme,
-    views::publish::job::{Crashed, Job},
+    views::publish::{
+        books,
+        job::{Crashed, Job},
+    },
     widgets,
 };
 use eframe::egui::*;
@@ -41,8 +44,8 @@ pub struct Tables {
     crashed: Option<Key>,
 }
 
-/// Version of the mappings and revision of the book.
-type Key = (u64, u64);
+/// Version of the mappings, revision of the project, and the book that gets the scenes.
+type Key = (u64, u64, NodeId);
 
 /// The book as it will be. Made on a thread of its own after every change, so that the
 /// summary is exact and importing takes no time.
@@ -89,17 +92,20 @@ impl Tables {
             }
             self.trying = None;
         }
-        let key = (self.version, *cx.revision);
+        let key = self.key(cx);
         let known = self.trial.as_ref().is_some_and(|t| t.key == key) || self.crashed == Some(key);
         if !known && self.trying.is_none() {
             let (tables, mappings) = (self.book.clone(), self.mappings.clone());
-            let (book, volume) = (cx.book.clone(), cx.volume());
-            self.trying =
-                Some((key, Job::start(ctx, move || try_out(key, book, volume, &tables, &mappings))));
+            let book = cx.book.clone();
+            self.trying = Some((key, Job::start(ctx, move || try_out(key, book, &tables, &mappings))));
         }
     }
-    fn result(&self, cx: &Cx) -> Option<&Trial> {
-        self.trial.as_ref().filter(|t| t.key == (self.version, *cx.revision))
+    fn key(&self, cx: &mut Cx) -> Key {
+        (self.version, *cx.revision, cx.volume())
+    }
+    fn result(&self, cx: &mut Cx) -> Option<&Trial> {
+        let key = self.key(cx);
+        self.trial.as_ref().filter(|t| t.key == key)
     }
 
     /// Puts the tried book in the place of the open one, in one step for undo.
@@ -237,11 +243,11 @@ impl Tables {
         }
     }
 
-    fn summary(&self, ui: &mut Ui, cx: &Cx) {
+    fn summary(&self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
         ui.horizontal(|ui| {
             ui.set_min_height(26.0);
-            if self.crashed == Some((self.version, *cx.revision)) {
+            if self.crashed == Some(self.key(cx)) {
                 let words = tr("These tables cannot be added like this. Please leave one of them out.");
                 ui.label(widgets::text(icons::CIRCLE_ALERT, 15.0, 400.0, t.danger));
                 ui.label(widgets::text(words, 13.5, 500.0, t.text));
@@ -252,10 +258,22 @@ impl Tables {
                 ui.label(widgets::text(tr("Counting…"), 13.5, 450.0, t.muted));
                 return;
             };
-            let words = sentence(&trial.added);
+            let (words, scenes) = (sentence(&trial.added), trial.added.scenes);
             let icon = if trial.added == Added::default() { icons::INFO } else { icons::SPARKLES };
             ui.label(widgets::text(icon, 15.0, 400.0, t.accent));
-            ui.add(Label::new(widgets::text(words, 13.5, 600.0, t.text)).truncate());
+            // Characters and places belong to the whole series, scenes to one book.
+            let picks = scenes > 0 && cx.book.is_series();
+            let room = ui.available_width() - if picks { 330.0 } else { 0.0 };
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(Label::new(widgets::text(words, 13.5, 600.0, t.text)).truncate());
+            });
+            if picks {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    books::picker(ui, cx, 210.0);
+                    ui.label(widgets::text(tr("Scenes go into"), 13.0, 450.0, t.muted));
+                });
+            }
         });
     }
 }
@@ -352,15 +370,15 @@ fn describe(target: Target, column: &Column) -> (&'static str, String) {
 }
 
 /// Adds all sheets to a copy of the book and looks at what is new.
-fn try_out(key: Key, before: Book, volume: NodeId, tables: &Workbook, mappings: &[Mapping]) -> Trial {
+fn try_out(key: Key, before: Book, tables: &Workbook, mappings: &[Mapping]) -> Trial {
     let mut book = before.clone();
     let all = || tables.sheets.iter().zip(mappings);
     // Characters first, so that the scenes find them.
     for (sheet, mapping) in all().filter(|(_, m)| m.target != Target::Scenes) {
-        apply(&mut book, volume, sheet, mapping);
+        apply(&mut book, key.2, sheet, mapping);
     }
     for (sheet, mapping) in all().filter(|(_, m)| m.target == Target::Scenes) {
-        apply(&mut book, volume, sheet, mapping);
+        apply(&mut book, key.2, sheet, mapping);
     }
     let added = compare(&before, &book);
     Trial { key, book, added }

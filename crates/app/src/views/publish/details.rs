@@ -19,7 +19,8 @@ type Pixels = [u32; 2];
 pub struct Details {
     /// The field to bring into view.
     pub show: Option<Place>,
-    loading: Option<Job<Picture>>,
+    /// A picture on its way, with the book it was chosen for.
+    loading: Option<(NodeId, Job<Picture>)>,
     /// Size of the current cover, with the picture it was read from.
     size: Option<(Arc<[u8]>, Option<Pixels>)>,
 }
@@ -50,7 +51,8 @@ impl Details {
         }
         widgets::section(ui, &t, tr("Language"));
         language(ui, cx);
-        input(ui, cx, tr("Series"), tr("The Salt Road, book 2"), |b, v| &mut b.volume_mut(v).info.series);
+        let hint = in_series(cx.book, volume).unwrap_or_else(|| tr("The Salt Road, book 2").into());
+        input(ui, cx, tr("Series"), &hint, |b, v| &mut b.volume_mut(v).info.series);
         input(ui, cx, tr("Publisher"), tr("Empty if you publish it yourself"), |b, v| {
             &mut b.volume_mut(v).info.publisher
         });
@@ -80,10 +82,13 @@ impl Details {
 
     fn cover(&mut self, ui: &mut Ui, cx: &mut Cx, system: &mut System) {
         let t = cx.theme;
-        if let Some(result) = self.loading.as_ref().and_then(Job::poll) {
+        if let Some((of, job)) = &self.loading
+            && let Some(result) = job.poll()
+        {
+            let of = *of;
             self.loading = None;
             match result.unwrap_or_else(|_| Err(tr("The picture could not be read.").into())) {
-                Ok((name, bytes, mime)) => set_cover(cx, &name, bytes, mime),
+                Ok((name, bytes, mime)) => set_cover(cx, of, &name, bytes, mime),
                 Err(why) => cx.say(why),
             }
         }
@@ -120,7 +125,7 @@ impl Details {
             let mut choose = r.on_hover_cursor(CursorIcon::PointingHand).clicked();
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
-                if self.loading.is_some() {
+                if self.loading.as_ref().is_some_and(|l| l.0 == volume) {
                     ui.add(Spinner::new().size(20.0).color(t.accent));
                     return;
                 }
@@ -150,10 +155,17 @@ impl Details {
                 }
             });
             if choose && let Some(path) = (system.open_picture)() {
-                self.loading = Some(Job::start(ui.ctx(), move || read_picture(&path)));
+                self.loading = Some((volume, Job::start(ui.ctx(), move || read_picture(&path))));
             }
         });
     }
+}
+
+/// What usually stands on the cover of a book of a series.
+fn in_series(book: &Book, volume: NodeId) -> Option<String> {
+    let at = book.volumes().iter().position(|v| *v == volume)?;
+    let name = book.title.trim();
+    (book.is_series() && !name.is_empty()).then(|| format!("{name}, {} {}", tr("book"), at + 1))
 }
 
 /// A heading and a one-line field below it.
@@ -206,14 +218,14 @@ fn read_picture(path: &Path) -> Picture {
     Ok((name, bytes, mime))
 }
 
-fn set_cover(cx: &mut Cx, name: &str, bytes: Vec<u8>, mime: &str) {
-    let volume = cx.volume();
+fn set_cover(cx: &mut Cx, volume: NodeId, name: &str, bytes: Vec<u8>, mime: &str) {
+    if !cx.book.is_live(volume) {
+        return; // deleted while the picture was read
+    }
     cx.edit("cover", |b| {
         remove_cover(b, volume);
         b.volume_mut(volume).info.cover = Some(b.add_asset(name, mime, bytes.into()));
     });
-    // After an undo the new picture can get the number of an earlier one.
-    cx.images.clear();
 }
 
 /// The picture is used nowhere else, so it leaves the file too.

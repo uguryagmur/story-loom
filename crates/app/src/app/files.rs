@@ -189,7 +189,7 @@ impl App {
         }
         if let Some(path) = manuscript {
             let mut import = Import::default();
-            import.read(ctx, path);
+            import.read(ctx, vec![path]);
             self.dialogs.open = Some(Dialog::Import(import));
         } else if import {
             self.commands.push(Command::Import);
@@ -346,10 +346,10 @@ impl App {
         match (&mut self.prompt, &mut self.dialogs.open) {
             (Some(Prompt::New(form)), _) => form.take_file(path),
             (Some(_), _) | (None, Some(Dialog::Password(_))) => {}
-            (None, Some(Dialog::Import(import))) => import.read(ctx, path),
+            (None, Some(Dialog::Import(import))) => import.read(ctx, vec![path]),
             (None, open) if self.session.is_some() => {
                 let mut import = Import::default();
-                import.read(ctx, path);
+                import.read(ctx, vec![path]);
                 *open = Some(Dialog::Import(import));
             }
             _ => {

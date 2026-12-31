@@ -1,11 +1,12 @@
 //! What a map shows, worked out from the book once after every change.
 
 use super::camera::Share;
-use loom_core::{
-    Book, NodeId, PinTarget, SheetId, SheetKind, StoryMap,
-    moment::{Order, journey},
+use crate::playback::Line;
+use loom_core::{Book, NodeId, PinTarget, SheetId, SheetKind, StoryMap, moment::journey};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
 };
-use std::collections::{HashMap, HashSet};
 
 /// Journeys that are shown before the author chooses.
 const AT_FIRST: usize = 3;
@@ -19,6 +20,8 @@ pub struct Journey {
 
 #[derive(Default)]
 pub struct Stage {
+    pub line: Arc<Line>,
+    /// The scenes that are shown, one after the other.
     pub order: Vec<NodeId>,
     /// Where each scene of `order` stands, by its own pin or that of its place.
     pub at: Vec<Option<Share>>,
@@ -33,8 +36,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(book: &Book, map: &StoryMap, order: Order) -> Self {
-        let order = order.scenes(book);
+    pub fn new(book: &Book, map: &StoryMap, line: &Arc<Line>) -> Self {
+        let order = line.shown.clone();
         let index: HashMap<NodeId, usize> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         let mut at = vec![None; order.len()];
         for (id, pos) in journey(book, map, &order, None) {
@@ -77,7 +80,7 @@ impl Stage {
         let name = |id: &SheetId| &book.sheets[id].name;
         loose_places.sort_by(|a, b| loom_core::lang::compare(book.language, name(a), name(b)));
         let loose_scenes = (0..order.len()).filter(|i| at[*i].is_none()).collect();
-        Self { order, at, host, places, journeys, loose_places, loose_scenes }
+        Self { line: line.clone(), order, at, host, places, journeys, loose_places, loose_scenes }
     }
 
     /// Shows a pin somewhere else while it is dragged.
@@ -115,7 +118,11 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{AssetId, MapId, Pin, PinId};
+    use loom_core::{AssetId, MapId, Pin, PinId, moment::Order};
+
+    fn stage(b: &Book, map: &StoryMap, order: Order) -> Stage {
+        Stage::new(b, map, &Arc::new(Line::new(b, order, None)))
+    }
 
     fn pinned(b: &Book, targets: &[(PinTarget, Share)]) -> StoryMap {
         let pins = targets.iter().enumerate();
@@ -138,7 +145,7 @@ mod tests {
                 (PinTarget::Place(SheetId(999)), c),
             ],
         );
-        let mut s = Stage::new(&b, &map, Order::Reading);
+        let mut s = stage(&b, &map, Order::Reading);
         assert_eq!((s.at[0], s.host[0]), (Some(a), Some(light)));
         assert_eq!((s.at[1], s.host[1]), (Some(c), None));
         assert_eq!(s.at[2], None);
@@ -152,7 +159,7 @@ mod tests {
         assert_eq!((s.at[0], s.host[0], s.at[5]), (Some(a), None, Some(c)));
 
         b.trash_node(scenes[1]);
-        let s = Stage::new(&b, &map, Order::Story);
+        let s = stage(&b, &map, Order::Story);
         assert!(!s.order.contains(&scenes[1]));
         assert_eq!(s.journeys[0].stops, [0, 1], "the confession first, then the key");
     }
@@ -165,14 +172,28 @@ mod tests {
             let places = b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place);
             places.enumerate().map(|(i, (id, _))| (PinTarget::Place(*id), [i as f32 / 5.0, 0.5])).collect()
         };
-        let s = Stage::new(&b, &pinned(&b, &pins(&b)), Order::Story);
+        let s = stage(&b, &pinned(&b, &pins(&b)), Order::Story);
         assert_eq!(s.first_choice().len(), AT_FIRST);
         assert!(s.journeys[1].stops.len() >= s.journeys[2].stops.len());
         for id in scenes {
             let n = b.node_mut(id);
             (n.pov, n.characters) = (None, Default::default());
         }
-        let s = Stage::new(&b, &pinned(&b, &pins(&b)), Order::Story);
+        let s = stage(&b, &pinned(&b, &pins(&b)), Order::Story);
         assert_eq!(s.first_choice(), [None]);
+    }
+
+    #[test]
+    fn one_book_has_only_its_own_scenes_and_journeys() {
+        let mut b = crate::sample::series();
+        b.maps.clear();
+        let [one, two, _] = b.volumes()[..] else { panic!("three books") };
+        let (first, second) = (b.scenes_in(one), b.scenes_in(two));
+        let targets = [(PinTarget::Scene(first[2]), [0.2; 2]), (PinTarget::Scene(second[1]), [0.6; 2])];
+        let map = pinned(&b, &targets);
+        assert_eq!(stage(&b, &map, Order::Reading).journeys[0].stops, [2, first.len() + 1]);
+        let s = Stage::new(&b, &map, &Arc::new(Line::new(&b, Order::Reading, Some(two))));
+        assert_eq!((&s.order, &s.journeys[0].stops[..]), (&second, &[1][..]));
+        assert_eq!(s.loose_scenes.len(), second.len() - 1);
     }
 }

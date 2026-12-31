@@ -95,6 +95,12 @@ impl Picture<'_> {
                 }
             }
         }
+        for stretch in self.plan.line.books.iter().skip(1) {
+            let x = g.x(stretch.steps.start as f32);
+            if g.area.x_range().contains(x) {
+                painter.vline(x, g.area.y_range(), Stroke::new(2.0, t.tint(stretch.book.color)));
+            }
+        }
         if let Some(now) = self.now.filter(|n| *n < g.columns) {
             let x = g.x(now as f32);
             let band = Rect::from_x_y_ranges(x..=x + g.scale, g.area.y_range());

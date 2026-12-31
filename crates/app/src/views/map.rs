@@ -18,9 +18,13 @@ use crate::{cx::Cx, i18n::tr, icons, playback, widgets};
 use ask::Asking;
 use camera::Camera;
 use eframe::egui::*;
-use loom_core::{Book, MapId, NodeId, PinTarget, SheetId, moment};
+use loom_core::{Book, MapId, NodeId, PinTarget, SheetId};
 use stage::Stage;
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    sync::Arc,
+};
 
 /// Below this width the panel on the left starts closed.
 const NARROW: f32 = 880.0;
@@ -47,21 +51,19 @@ enum Hand {
     Drag { target: PinTarget, grab: Vec2, pinned: bool },
 }
 
-/// When the stage was worked out: revision, map, order.
-type Key = (u64, MapId, moment::Order);
-
 pub struct MapView {
     /// Asks for a picture; tests answer themselves.
     pub choose: fn() -> Option<Picked>,
     camera: Camera,
+    /// Where one was on the maps of all projects shown before.
+    kept: HashMap<(String, MapId), Camera>,
     /// Where the camera is softly moving to.
     goal: Option<Camera>,
     /// Longest side of the picture as a texture.
     detail: u32,
     stage: Stage,
-    key: Option<Key>,
-    /// The last frame in which this screen was shown.
-    frame: u64,
+    /// The map for which the stage was worked out.
+    staged: Option<MapId>,
     shown: Option<MapId>,
     hand: Option<Hand>,
     asking: Option<Asking>,
@@ -85,11 +87,11 @@ impl Default for MapView {
         Self {
             choose: choose_file,
             camera: Camera::default(),
+            kept: HashMap::new(),
             goal: None,
             detail: 0,
             stage: Stage::default(),
-            key: None,
-            frame: 0,
+            staged: None,
             shown: None,
             hand: None,
             asking: None,
@@ -122,8 +124,9 @@ fn target_name(book: &Book, target: PinTarget) -> &str {
 impl MapView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.book != cx.book.uid {
-            *self =
-                Self { choose: self.choose, side: self.side, book: cx.book.uid.clone(), ..Self::default() };
+            self.leave_map();
+            let (kept, book) = (std::mem::take(&mut self.kept), cx.book.uid.clone());
+            *self = Self { choose: self.choose, side: self.side, book, kept, ..Self::default() };
         }
         self.dropped(ui, cx);
         let maps = &cx.book.maps;
@@ -132,8 +135,11 @@ impl MapView {
             return self.empty(ui, cx);
         };
         cx.nav.map = Some(map.id);
-        if self.shown.replace(map.id) != Some(map.id) {
-            (self.camera, self.goal, self.detail) = (Camera::default(), None, 0);
+        if self.shown != Some(map.id) {
+            self.leave_map();
+            self.shown = Some(map.id);
+            let camera = self.kept.get(&(self.book.clone(), map.id)).copied().unwrap_or_default();
+            (self.camera, self.goal, self.detail) = (camera, None, 0);
             (self.hand, self.asking, self.looked) = (None, None, None);
         }
 
@@ -156,7 +162,11 @@ impl MapView {
         if cx.nav.map != Some(map.id) || !cx.book.maps.contains(&map) {
             ui.ctx().request_repaint();
         }
-        self.refresh(ui, cx, &map);
+        // The line is made anew after every change.
+        if self.staged != Some(map.id) || !Arc::ptr_eq(&self.stage.line, &moment.line) {
+            self.stage = Stage::new(cx.book, &map, &moment.line);
+            self.staged = Some(map.id);
+        }
         widgets::side(&t, Panel::left("map-side"), 232.0).show_collapsible(ui, &mut side, |ui| {
             self.legend(ui, cx);
             self.side_list(ui, cx);
@@ -167,15 +177,11 @@ impl MapView {
         self.ask(ui, cx, &map);
     }
 
-    fn refresh(&mut self, ui: &Ui, cx: &Cx, map: &loom_core::StoryMap) {
-        let key = Some((*cx.revision, map.id, cx.nav.playhead.order));
-        let frame = ui.ctx().cumulative_frame_nr();
-        // After another screen or book, the same revision may mean something else.
-        if self.key != key || frame > self.frame + 1 {
-            self.stage = Stage::new(cx.book, map, cx.nav.playhead.order);
-            self.key = key;
+    /// Remembers what one saw of the map for the next time.
+    fn leave_map(&mut self) {
+        if let Some(map) = self.shown.take() {
+            self.kept.insert((self.book.clone(), map), self.goal.unwrap_or(self.camera));
         }
-        self.frame = frame;
     }
 
     fn empty(&mut self, ui: &mut Ui, cx: &mut Cx) {

@@ -3,46 +3,173 @@
 use crate::{
     cx::{Cx, Playhead},
     i18n::tr,
-    icons, widgets,
+    icons,
+    theme::mix,
+    views::publish::books::{self, Shelved, shelf, spine},
+    widgets,
 };
 use eframe::egui::*;
-use loom_core::{NodeId, SheetKind, lang, moment::Order};
+use loom_core::{Book, NodeId, SheetKind, Span, lang, moment::Order};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// Seconds a scene stays on while playing.
 pub const PACE: f64 = 1.4;
 
-/// The scenes in the chosen order and which one is now.
+/// Neighbouring steps in the same book of a series.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stretch {
+    pub steps: Range<usize>,
+    pub book: Shelved,
+}
+
+/// The scenes in the chosen order, and which of them are shown: all, or those of one book.
+#[derive(Debug, Default, PartialEq)]
+pub struct Line {
+    /// The book to which the line is limited.
+    pub only: Option<NodeId>,
+    pub order: Vec<NodeId>,
+    /// The shown scenes; the playhead goes from one to the next.
+    pub shown: Vec<NodeId>,
+    /// Where each of them is in `order`, the way the playhead counts.
+    places: Vec<usize>,
+    /// The place in `order` of every scene.
+    index: HashMap<NodeId, usize>,
+    /// The books of a series along the shown scenes; empty for a single book.
+    pub books: Vec<Stretch>,
+}
+
+impl Line {
+    pub fn new(book: &Book, order: Order, only: Option<NodeId>) -> Self {
+        let order = order.scenes(book);
+        let index = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        if !book.is_series() {
+            let (shown, places) = (order.clone(), (0..order.len()).collect());
+            return Self { only: None, order, shown, places, index, books: vec![] };
+        }
+        let shelf = shelf(book);
+        let of: HashMap<NodeId, usize> = (0..shelf.len())
+            .filter(|i| only.is_none_or(|v| v == shelf[*i].id))
+            .flat_map(|i| book.scenes_in(shelf[i].id).into_iter().map(move |s| (s, i)))
+            .collect();
+        let places: Vec<usize> = (0..order.len()).filter(|i| of.contains_key(&order[*i])).collect();
+        let shown: Vec<NodeId> = places.iter().map(|i| order[*i]).collect();
+        let mut books: Vec<Stretch> = vec![];
+        for (step, scene) in shown.iter().enumerate() {
+            let book = &shelf[of[scene]];
+            match books.last_mut() {
+                Some(last) if last.book.id == book.id => last.steps.end = step + 1,
+                _ => books.push(Stretch { steps: step..step + 1, book: book.clone() }),
+            }
+        }
+        Self { only, order, shown, places, index, books }
+    }
+
+    /// The line of the open project; made anew only after a change.
+    pub fn of(ctx: &Context, cx: &mut Cx) -> Arc<Self> {
+        #[derive(Clone)]
+        struct Kept(LineKey, u64, Arc<Line>);
+        let key = (cx.book.uid.clone(), *cx.revision, cx.nav.playhead.order, only(ctx, cx));
+        let (id, now) = (Id::unique("story-line"), ctx.cumulative_frame_nr());
+        // After a pause it may be another version of the same project.
+        let kept = ctx.data(|d| d.get_temp::<Kept>(id)).filter(|k| k.0 == key && now <= k.1 + 1);
+        let line = kept.map_or_else(|| Arc::new(Self::new(cx.book, key.2, key.3)), |k| k.2);
+        ctx.data_mut(|d| d.insert_temp(id, Kept(key, now, line.clone())));
+        line
+    }
+
+    /// The step the playhead is on, or the next one if it stands in a book that is not shown.
+    fn step(&self, at: usize) -> Option<usize> {
+        let last = self.places.len().checked_sub(1)?;
+        Some(self.places.partition_point(|p| *p < at).min(last))
+    }
+    /// The first and the last place of a span; an end without a scene is open.
+    pub fn reach(&self, span: &Span) -> (usize, usize) {
+        let place = |end: Option<NodeId>| end.and_then(|id| self.index.get(&id).copied());
+        (place(span.from).unwrap_or(0), place(span.until).unwrap_or(usize::MAX))
+    }
+    /// Whether a span holds in at least one of the shown scenes; what ends before it starts
+    /// is hidden only once a single book or moment is looked at.
+    pub fn touches(&self, span: &Span) -> bool {
+        if self.only.is_none() {
+            return true;
+        }
+        let (from, until) = self.reach(span);
+        self.places.get(self.places.partition_point(|p| *p < from)).is_some_and(|p| *p <= until)
+    }
+    pub fn book_at(&self, step: usize) -> Option<&Shelved> {
+        let i = self.books.partition_point(|b| b.steps.end <= step);
+        self.books.get(i).map(|b| &b.book)
+    }
+}
+type LineKey = (String, u64, Order, Option<NodeId>);
+
+/// Whether only the current book of the series is shown, for this project.
+fn alone(cx: &Cx) -> Id {
+    Id::unique(("only one book", &cx.book.uid))
+}
+/// The book to which timeline, relations and map are limited.
+fn only(ctx: &Context, cx: &mut Cx) -> Option<NodeId> {
+    let alone = cx.book.is_series() && ctx.data(|d| d.get_temp(alone(cx))).unwrap_or(false);
+    alone.then(|| cx.volume())
+}
+/// Limits timeline, relations and map to one book, or shows all of them.
+pub fn limit(ctx: &Context, cx: &mut Cx, volume: Option<NodeId>) {
+    if let Some(volume) = volume {
+        cx.open_volume(volume);
+    }
+    ctx.data_mut(|d| d.insert_temp(alone(cx), volume.is_some()));
+}
+
+/// The story line and the scene of it that is now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moment {
-    pub order: Vec<NodeId>,
-    /// `None` shows the whole story at once.
+    pub line: Arc<Line>,
+    /// Index into the shown scenes. `None` shows the whole story at once.
     pub now: Option<usize>,
 }
 impl Moment {
-    pub fn of(cx: &Cx) -> Self {
-        let order = cx.nav.playhead.order.scenes(cx.book);
-        let now = cx.nav.playhead.at.filter(|_| !order.is_empty()).map(|i| i.min(order.len() - 1));
-        Self { order, now }
+    pub fn of(ctx: &Context, cx: &mut Cx) -> Self {
+        let line = Line::of(ctx, cx);
+        let now = cx.nav.playhead.at.and_then(|at| line.step(at));
+        Self { line, now }
     }
     pub fn scene(&self) -> Option<NodeId> {
-        self.order.get(self.now?).copied()
+        self.line.shown.get(self.now?).copied()
+    }
+    /// The book of a series that is now.
+    pub fn book(&self) -> Option<&Shelved> {
+        self.line.book_at(self.now?)
+    }
+    /// The place of the current scene in the order of the whole story.
+    pub fn place(&self) -> Option<usize> {
+        self.line.places.get(self.now?).copied()
+    }
+}
+
+/// Puts the playhead on a step of the line.
+pub fn go_to(p: &mut Playhead, line: &Line, step: usize) {
+    if let Some(place) = line.places.get(step.min(line.places.len().saturating_sub(1))) {
+        (p.at, p.playing) = (Some(*place), false);
     }
 }
 
 /// Moves the playhead if it is playing. Returns the seconds until the next step.
-fn advance(p: &mut Playhead, scenes: usize, time: f64) -> Option<f64> {
+fn advance(p: &mut Playhead, line: &Line, time: f64) -> Option<f64> {
     if !p.playing {
         return None;
     }
-    let at = p.at.unwrap_or(0);
+    let Some(step) = line.step(p.at.unwrap_or(0)) else {
+        p.playing = false;
+        return None;
+    };
     if p.since == 0.0 || p.since > time {
-        (p.at, p.since) = (Some(at), time);
+        (p.at, p.since) = (Some(line.places[step]), time);
     } else if time - p.since >= PACE - 1e-6 {
-        if at + 1 >= scenes {
+        let Some(next) = line.places.get(step + 1) else {
             (p.playing, p.since) = (false, 0.0);
             return None;
-        }
-        (p.at, p.since) = (Some(at + 1), time);
+        };
+        (p.at, p.since) = (Some(*next), time);
     }
     Some(PACE - (time - p.since))
 }
@@ -50,14 +177,14 @@ fn advance(p: &mut Playhead, scenes: usize, time: f64) -> Option<f64> {
 /// Shows the bar and returns the moment to show. Clicking a scene's name opens it.
 /// `follow` adds the choice of one character whose journey is shown.
 pub fn bar(ui: &mut Ui, cx: &mut Cx, follow: bool) -> Moment {
-    let count = cx.nav.playhead.order.scenes(cx.book).len();
-    if let Some(wait) = advance(&mut cx.nav.playhead, count, ui.input(|i| i.time)) {
+    let line = Line::of(ui.ctx(), cx);
+    if let Some(wait) = advance(&mut cx.nav.playhead, &line, ui.input(|i| i.time)) {
         ui.ctx().request_repaint_after_secs(wait as f32);
     }
     let (row, wide) = (vec2(ui.available_width(), 34.0), ui.available_width() > 860.0);
     ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
         ui.set_min_height(row.y);
-        let before = Moment::of(cx);
+        let before = Moment::of(ui.ctx(), cx);
         if follow {
             follow_menu(ui, cx, if wide { 150.0 } else { 124.0 });
         }
@@ -66,52 +193,71 @@ pub fn bar(ui: &mut Ui, cx: &mut Cx, follow: bool) -> Moment {
             let at = before.scene().and_then(|s| order.scenes(cx.book).iter().position(|o| *o == s));
             (cx.nav.playhead.order, cx.nav.playhead.at) = (order, at);
         }
+        if cx.book.is_series() {
+            let width = if row.x > 1060.0 { 210.0 } else { books::COMPACT };
+            let shelf = shelf(cx.book);
+            if let Some(new) =
+                books::choose(ui, &cx.theme, tr("Books shown"), &shelf, before.line.only, true, width)
+            {
+                limit(ui.ctx(), cx, new);
+            }
+        }
+        let line = Line::of(ui.ctx(), cx);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.add_enabled_ui(count > 0, |ui| controls(ui, cx, count));
-            name(ui, cx, count);
+            ui.add_enabled_ui(!line.shown.is_empty(), |ui| controls(ui, cx, &line));
+            name(ui, cx);
         });
     });
-    Moment::of(cx)
+    Moment::of(ui.ctx(), cx)
 }
 
-fn controls(ui: &mut Ui, cx: &mut Cx, count: usize) {
-    let (t, last) = (cx.theme, count.saturating_sub(1));
+fn controls(ui: &mut Ui, cx: &mut Cx, line: &Line) {
+    let (t, last) = (cx.theme, line.shown.len().saturating_sub(1));
     ui.spacing_mut().item_spacing.x = 4.0;
     let p = &mut cx.nav.playhead;
+    let step = p.at.and_then(|at| line.step(at));
     if widgets::icon_button(ui, &t, icons::SKIP_BACK, tr("Previous scene"), false).clicked() {
-        (p.at, p.playing) = (Some(p.at.unwrap_or(0).saturating_sub(1)), false);
+        go_to(p, line, step.unwrap_or(0).saturating_sub(1));
     }
     let (icon, label) = if p.playing { (icons::PAUSE, tr("Pause")) } else { (icons::PLAY, tr("Play")) };
     if widgets::icon_button(ui, &t, icon, label, p.playing).clicked() {
-        (p.playing, p.since) = (!p.playing, 0.0);
-        if p.playing && p.at.is_none_or(|at| at >= last) {
-            p.at = Some(0);
+        let start = !p.playing;
+        if start && step.is_none_or(|step| step >= last) {
+            go_to(p, line, 0);
         }
+        (p.playing, p.since) = (start, 0.0);
     }
     if widgets::icon_button(ui, &t, icons::SKIP_FORWARD, tr("Next scene"), false).clicked() {
-        (p.at, p.playing) = (Some(p.at.map_or(0, |at| (at + 1).min(last))), false);
+        go_to(p, line, step.map_or(0, |step| step + 1));
     }
-    slider(ui, cx, count);
+    slider(ui, cx, line);
     let whole = cx.nav.playhead.at.is_none();
     if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Whole story"), whole).clicked() {
         (cx.nav.playhead.at, cx.nav.playhead.playing) = (None, false);
     }
 }
 
-/// The scene of the moment and which one it is, as far as there is room.
-fn name(ui: &mut Ui, cx: &mut Cx, count: usize) {
-    let (t, moment) = (cx.theme, Moment::of(cx));
+/// The scene of the moment, its book and which one it is, as far as there is room.
+fn name(ui: &mut Ui, cx: &mut Cx) {
+    let (t, moment) = (cx.theme, Moment::of(ui.ctx(), cx));
     let scene = moment.scene().and_then(|id| Some((id, cx.book.get(id)?)));
     let label = match scene {
         Some((_, n)) if n.title.trim().is_empty() => tr("Untitled scene"),
         Some((_, n)) => &n.title,
+        None if moment.line.only.is_some() => tr("The whole book"),
         None => tr("The whole story"),
     };
+    if let Some(book) = moment.book() {
+        let (rect, r) = ui.allocate_exact_size(vec2(17.0, 26.0), Sense::hover());
+        spine(ui, ui.painter(), &t, rect.left(), rect.center().y, book);
+        r.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("{} {}", tr("Now in"), book.name)));
+        r.on_hover_text(&book.name);
+    }
     if ui.available_width() < 60.0 {
         return;
     }
     if let Some(now) = moment.now {
-        let place = format!("{} {} {count}", now + 1, tr("of"));
+        let place = format!("{} {} {}", now + 1, tr("of"), moment.line.shown.len());
         ui.label(widgets::text(place, 12.0, 450.0, t.muted));
     }
     if ui.available_width() < 60.0 {
@@ -152,42 +298,55 @@ fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
     picked
 }
 
-fn slider(ui: &mut Ui, cx: &mut Cx, count: usize) {
-    let t = cx.theme;
+fn slider(ui: &mut Ui, cx: &mut Cx, line: &Line) {
+    let (t, count) = (cx.theme, line.shown.len());
     // Leaves room for the button beside it and the name of the scene.
     let width = ((ui.available_width() - 40.0) * 0.55).clamp(80.0, 380.0);
     let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
     let last = count.saturating_sub(1);
     let track = Rect::from_center_size(rect.center(), vec2(width - 16.0, 4.0));
-    let x = |i: usize| track.left() + track.width() * i as f32 / last.max(1) as f32;
+    let x = |step: f32| track.left() + track.width() * (step / last.max(1) as f32).clamp(0.0, 1.0);
     let p = &mut cx.nav.playhead;
     if let Some(pos) = r.interact_pointer_pos().filter(|_| count > 0) {
         let part = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-        (p.at, p.playing) = (Some((part * last as f32).round() as usize), false);
+        go_to(p, line, (part * last as f32).round() as usize);
     }
     if r.has_focus() {
-        let step = ui.input(|i| i.num_presses(Key::ArrowRight) as i64 - i.num_presses(Key::ArrowLeft) as i64);
-        if step != 0 {
-            p.at = Some((p.at.unwrap_or(0) as i64 + step).clamp(0, last as i64) as usize);
+        let by = ui.input(|i| i.num_presses(Key::ArrowRight) as i64 - i.num_presses(Key::ArrowLeft) as i64);
+        if by != 0 {
+            let step = p.at.and_then(|at| line.step(at)).unwrap_or(0) as i64 + by;
+            go_to(p, line, step.clamp(0, last as i64) as usize);
         }
         let keys = EventFilter { horizontal_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(r.id, keys));
     }
     let painter = ui.painter();
+    let now = p.at.and_then(|at| line.step(at));
+    let until = now.map_or(track.left(), |step| x(step as f32));
     painter.rect_filled(track, 2.0, t.line);
+    if line.books.len() > 1 {
+        // Every book in its colour, fuller where the story has been.
+        for b in &line.books {
+            let color = t.tint(b.book.color);
+            let part =
+                track.with_min_x(x(b.steps.start as f32 - 0.5)).with_max_x(x(b.steps.end as f32 - 0.5));
+            painter.rect_filled(part, 0.0, mix(t.line, color, 0.45));
+            painter.rect_filled(part.with_max_x(part.right().min(until).max(part.left())), 0.0, color);
+        }
+    } else {
+        painter.rect_filled(track.with_max_x(until), 2.0, t.accent);
+    }
     if count > 1 && track.width() / last as f32 > 5.0 {
         for i in 0..count {
-            painter.circle_filled(pos2(x(i), track.center().y), 2.0, t.faint);
+            painter.circle_filled(pos2(x(i as f32), track.center().y), 2.0, t.faint);
         }
     }
-    if let Some(at) = p.at {
-        let now = pos2(x(at.min(last)), track.center().y);
-        painter.rect_filled(Rect::from_min_max(track.min, pos2(now.x, track.bottom())), 2.0, t.accent);
+    if now.is_some() {
         let ring = if r.has_focus() || r.hovered() { 8.0 } else { 7.0 };
-        painter.circle(now, ring, t.accent, Stroke::new(2.0, t.raised));
+        painter.circle(pos2(until, track.center().y), ring, t.accent, Stroke::new(2.0, t.raised));
     }
     r.widget_info(|| {
-        WidgetInfo::slider(count > 0, p.at.map_or(0.0, |a| a as f64 + 1.0), tr("Moment of the story"))
+        WidgetInfo::slider(count > 0, now.map_or(0.0, |a| a as f64 + 1.0), tr("Moment of the story"))
     });
 }
 
@@ -226,17 +385,53 @@ fn follow_menu(ui: &mut Ui, cx: &mut Cx, width: f32) {
 mod tests {
     use super::*;
 
+    use crate::sample;
+
     #[test]
     fn playing_goes_scene_by_scene_and_stops_at_the_end() {
+        let line = Line { places: vec![0, 1, 2], ..Line::default() };
         let mut p = Playhead { playing: true, ..Default::default() };
-        assert!(advance(&mut p, 3, 10.0).is_some());
+        assert!(advance(&mut p, &line, 10.0).is_some());
         assert_eq!(p.at, Some(0));
-        advance(&mut p, 3, 10.0 + PACE / 2.0);
+        advance(&mut p, &line, 10.0 + PACE / 2.0);
         assert_eq!(p.at, Some(0));
-        advance(&mut p, 3, 10.0 + PACE);
-        advance(&mut p, 3, 10.0 + PACE * 2.0);
+        advance(&mut p, &line, 10.0 + PACE);
+        advance(&mut p, &line, 10.0 + PACE * 2.0);
         assert_eq!((p.at, p.playing), (Some(2), true));
-        assert_eq!(advance(&mut p, 3, 10.0 + PACE * 3.0), None);
+        assert_eq!(advance(&mut p, &line, 10.0 + PACE * 3.0), None);
         assert_eq!((p.at, p.playing), (Some(2), false));
+        p.playing = true;
+        assert_eq!(advance(&mut p, &Line::default(), 20.0), None, "a book without scenes");
+        assert!(!p.playing);
+    }
+
+    #[test]
+    fn one_book_or_all_of_a_series() {
+        let mut b = sample::series();
+        let scenes: Vec<_> = b.volumes().iter().map(|v| b.scenes_in(*v)).collect();
+        let (two, reading) = (b.volumes()[1], Order::Reading);
+        let all = Line::new(&b, reading, None);
+        assert_eq!(all.shown, all.order);
+        let steps: Vec<_> = all.books.iter().map(|b| b.steps.len()).collect();
+        assert_eq!(steps, scenes.iter().map(Vec::len).collect::<Vec<_>>());
+        assert_eq!(all.book_at(scenes[0].len()).unwrap().number, 2);
+
+        let one = Line::new(&b, reading, Some(two));
+        assert_eq!((&one.shown, one.books.len()), (&scenes[1], 1));
+        // The playhead counts in the whole story, and stays inside of the book.
+        let first = scenes[0].len();
+        let mut p = Playhead { playing: true, order: reading, at: Some(first + 1), ..Default::default() };
+        advance(&mut p, &one, 1.0);
+        advance(&mut p, &one, 1.0 + PACE);
+        assert_eq!(p.at, Some(first + 2));
+        assert_eq!(one.step(0), Some(0), "from a book before it to its start");
+        assert_eq!(one.step(all.order.len()), Some(one.shown.len() - 1));
+
+        // A scene of the third book told before everything else.
+        b.move_in_story(scenes[2][0], 0);
+        let story = Line::new(&b, Order::Story, None);
+        assert_eq!(story.books[0].book.number, 3);
+        assert!(story.books.len() > 3);
+        assert!(Line::new(&sample::book(), reading, None).books.is_empty());
     }
 }

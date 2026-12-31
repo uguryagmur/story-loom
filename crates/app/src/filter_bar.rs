@@ -22,10 +22,20 @@ const GREY: Rgb = Rgb::PALETTE[9];
 /// plotlines, "Clear", and the saved filters of the book, which can be added and removed here.
 /// Which scenes match is `Filter::matches`; [`matching`] remembers the answer.
 pub fn ui(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter) {
+    let all = cx.book.story_order().len();
+    row(ui, cx, filter, all, |found| found.len());
+}
+
+/// Like [`ui`], and counts only these scenes, for a view that shows a part of the story.
+pub fn ui_among(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, scenes: &[NodeId]) {
+    let among = |found: &HashSet<NodeId>| scenes.iter().filter(|s| found.contains(s)).count();
+    row(ui, cx, filter, scenes.len(), among);
+}
+
+fn row(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, all: usize, count: impl Fn(&HashSet<NodeId>) -> usize) {
     let t = cx.theme;
     forget_deleted(cx.book, filter);
-    let all = cx.book.story_order().len();
-    let shown = matching(ui.ctx(), cx, filter).len();
+    let shown = count(&matching(ui.ctx(), cx, filter));
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let width = if ui.available_width() < 900.0 { 164.0 } else { 220.0 };

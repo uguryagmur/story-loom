@@ -5,17 +5,19 @@ use super::{
     canvas::{Drag, Hit},
     edit,
     grid::{Grid, TITLES},
-    plan::{Band, Plan, scene_name},
+    plan::{Plan, scene_name},
 };
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
+    playback,
     theme::mix,
+    views::publish::books::spine,
     widgets,
 };
 use eframe::egui::*;
 use loom_core::Book;
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 const BEAT: f32 = 24.0;
 const TITLE: f32 = 116.0;
@@ -24,6 +26,7 @@ const TITLE: f32 = 116.0;
 pub struct Header {
     labels: Vec<Label>,
     beats: f32,
+    books: f32,
     parts: f32,
     chapters: f32,
     dates: f32,
@@ -54,6 +57,7 @@ impl Header {
         Self {
             labels,
             beats: row(book.structure.is_some(), BEAT * (1.0 + two) + 6.0),
+            books: row(!plan.line.books.is_empty(), 28.0),
             parts: row(!plan.parts.is_empty(), 24.0),
             chapters: row(!plan.chapters.is_empty(), 26.0),
             dates: row(!plan.dates.is_empty(), 22.0),
@@ -61,7 +65,7 @@ impl Header {
         }
     }
     pub fn height(&self) -> f32 {
-        self.beats + self.parts + self.chapters + self.dates + self.titles + 6.0
+        self.beats + self.books + self.parts + self.chapters + self.dates + self.titles + 6.0
     }
 }
 
@@ -143,6 +147,8 @@ impl TimelineView {
         let id = ui.make_persistent_id("header");
         let all = ui.interact(bar, id, Sense::click());
         let mut y = bar.top() + header.beats;
+        let books = bar.with_min_y(y).with_max_y(y + header.books);
+        y += header.books;
         let parts = bar.with_min_y(y).with_max_y(y + header.parts);
         y += header.parts;
         let chapters = bar.with_min_y(y).with_max_y(y + header.chapters);
@@ -154,7 +160,7 @@ impl TimelineView {
         let mouse = all.hover_pos();
         for (bands, row, strong) in [(&plan.parts, parts, true), (&plan.chapters, chapters, false)] {
             for band in bands {
-                let Some(rect) = band_rect(grid, band, row) else { continue };
+                let Some(rect) = band_rect(grid, &band.columns, row) else { continue };
                 let fill = if strong { t.selection } else { t.hover };
                 painter.rect_filled(rect, 5.0, fill);
                 let weight = if strong { 600.0 } else { 500.0 };
@@ -166,7 +172,7 @@ impl TimelineView {
             }
         }
         for band in &plan.dates {
-            let Some(rect) = band_rect(grid, band, dates) else { continue };
+            let Some(rect) = band_rect(grid, &band.columns, dates) else { continue };
             let line = Stroke::new(1.0, mix(t.panel, t.muted, 0.35));
             painter.hline(rect.x_range().shrink(1.0), rect.bottom(), line);
             let seen = rect.intersect(bar);
@@ -208,6 +214,7 @@ impl TimelineView {
         painter.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, t.line));
         self.row_names = [
             (tr("Structure"), bar.top() + 14.0, header.beats),
+            (tr("Books"), books.center().y, header.books),
             (tr("Parts"), parts.center().y, header.parts),
             (tr("Chapters"), chapters.center().y, header.chapters),
             (tr("Dates"), dates.center().y, header.dates),
@@ -217,6 +224,43 @@ impl TimelineView {
         .map(|r| (r.0, r.1))
         .collect();
         self.beats(ui, cx, grid, header, bar.with_max_y(bar.top() + header.beats));
+        self.books(ui, cx, plan, grid, books);
+    }
+
+    /// The books of the series. A click shows only this one, or all of them again.
+    fn books(&self, ui: &Ui, cx: &mut Cx, plan: &Plan, grid: &Grid, row: Rect) {
+        let t = cx.theme;
+        let painter = ui.painter_at(row);
+        for stretch in &plan.line.books {
+            let Some(rect) = band_rect(grid, &stretch.steps, row) else { continue };
+            let (visible, book) = (rect.intersect(row), &stretch.book);
+            let id = ui.make_persistent_id(("book", book.id, stretch.steps.start));
+            let r = ui.interact(visible, id, Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &book.name));
+            let now = self.seen.1.is_some_and(|now| stretch.steps.contains(&now));
+            let strong = if now || r.hovered() { 0.2 } else { 0.0 };
+            painter.rect_filled(rect, 6.0, mix(t.wash(book.color), t.tint(book.color), strong));
+            if now {
+                let line = Stroke::new(2.0, t.tint(book.color));
+                painter.hline(rect.x_range().shrink(4.0), rect.bottom() - 1.0, line);
+            }
+            if visible.width() > 26.0 {
+                let x = spine(ui, &painter, &t, visible.left() + 5.0, rect.center().y, book) + 7.0;
+                let name = widgets::text(&book.name, 12.5, 600.0, t.text);
+                if visible.right() - x > 24.0 {
+                    let line = widgets::line(ui, name, visible.right() - x - 6.0);
+                    painter.galley(pos2(x, rect.center().y - line.size().y / 2.0), line, t.text);
+                }
+            }
+            let hint = match plan.line.only {
+                Some(_) => tr("Click to show all books"),
+                None => tr("Click to show only this book"),
+            };
+            if r.clicked() {
+                playback::limit(ui.ctx(), cx, plan.line.only.is_none().then_some(book.id));
+            }
+            r.on_hover_text(format!("{}\n{hint}", book.name)).on_hover_cursor(CursorIcon::PointingHand);
+        }
     }
 
     /// Titles that run upwards, one above each narrow column.
@@ -308,8 +352,8 @@ impl TimelineView {
     }
 }
 
-fn band_rect(grid: &Grid, band: &Band, row: Rect) -> Option<Rect> {
-    let x = grid.x(band.columns.start as f32)..=grid.x(band.columns.end as f32);
+fn band_rect(grid: &Grid, columns: &Range<usize>, row: Rect) -> Option<Rect> {
+    let x = grid.x(columns.start as f32)..=grid.x(columns.end as f32);
     let gap = (grid.scale * 0.08).min(1.5);
     let rect = Rect::from_x_y_ranges(x, row.y_range()).shrink2(vec2(gap, 2.0));
     rect.intersects(row).then_some(rect)

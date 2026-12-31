@@ -138,6 +138,13 @@ fn pictures() {
         pick(&mut h, Role::Tab, "Book details");
         shot(&mut h, &format!("publish-5-small-details-{suffix}"));
 
+        let mut h = open_with(sample::series(), silent(), WIDE, theme);
+        shot(&mut h, &format!("publish-7-series-{suffix}"));
+        click(&mut h, "Book: The Salt Road");
+        shot(&mut h, &format!("publish-8-picker-{suffix}"));
+        let mut h = open_with(sample::series(), silent(), SMALL, theme);
+        shot(&mut h, &format!("publish-9-series-small-{suffix}"));
+
         let file = dir.path().join("kapak.png");
         std::fs::write(&file, picture(400, 640)).unwrap();
         let system = System {
@@ -192,6 +199,65 @@ fn a_print_book_with_the_chosen_page_and_theme() {
     click(&mut h, "Show in folder");
     assert_eq!(*log.borrow(), ["Kış - Işık-Gölge.pdf", path.to_str().unwrap()]);
     assert_eq!(h.state().session.revision, 0, "exporting changes nothing in the book");
+}
+
+/// Chooses a book with the picker.
+fn choose(h: &mut Ui, now: &str, book: &str) {
+    click(h, &format!("Book: {now}"));
+    pick(h, Role::MenuItem, book);
+}
+
+#[test]
+fn every_book_of_a_series_is_published_by_itself() {
+    assert!(open(sample::book()).query_by_label_contains("Book: ").is_none(), "one book, no picker");
+    for size in [WIDE, SMALL] {
+        let dir = tempfile::tempdir().unwrap();
+        let (system, log) = saving(dir.path().join("Kitap"));
+        let mut h = open_with(sample::series(), system, size, ThemeKind::Light);
+        pick(&mut h, Role::RadioButton, "Plain text");
+        click(&mut h, "Save text…");
+        wait_for(&mut h, "Show in folder");
+        choose(&mut h, "The Salt Road", "The Last Lamp");
+        assert!(h.query_by_label("Show in folder").is_none(), "that was another book");
+        click(&mut h, "Save text…");
+        wait_for(&mut h, "Show in folder");
+        assert_eq!(*log.borrow(), ["The Salt Road.txt", "The Last Lamp.txt"]);
+        if size == SMALL {
+            pick(&mut h, Role::Tab, "Book details");
+        }
+        h.get_by_role_and_label(Role::TextInput, "Subtitle").click();
+        h.run_steps(3);
+        write(&mut h, "Işık");
+        let b = book(&h);
+        let subtitles = |b: &Book| b.volumes().iter().map(|v| b.volume(*v).info.subtitle.clone()).collect();
+        let now: Vec<String> = subtitles(b);
+        assert!(now[2].contains("Işık") && !now[0].contains("Işık") && !now[1].contains("Işık"), "{now:?}");
+        let s = &mut h.state_mut().session;
+        s.history.undo(&mut s.book, None);
+        let before: Vec<String> = subtitles(&s.book);
+        assert!(!before[2].contains("Işık"));
+    }
+}
+
+#[test]
+fn a_cover_goes_to_the_book_it_was_chosen_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kapak.png");
+    std::fs::write(&path, picture(1000, 1600)).unwrap();
+    let system = System { open_picture: Box::new(move || Some(path.clone())), ..silent() };
+    let mut h = open_with(sample::series(), system, WIDE, ThemeKind::Light);
+    h.get_by_label("Add cover…").click();
+    h.run_steps(1);
+    let two = book(&h).volumes()[1];
+    h.state_mut().session.nav.node = Some(two); // before the picture is there
+    let start = Instant::now();
+    while book(&h).assets.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        h.run_steps(1);
+    }
+    let b = book(&h);
+    let covers: Vec<bool> = b.volumes().iter().map(|v| b.volume(*v).info.cover.is_some()).collect();
+    assert_eq!(covers, [true, false, false]);
 }
 
 #[test]

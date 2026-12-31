@@ -50,7 +50,8 @@ pub fn read(path: &Path) -> Result<Found, String> {
     if manuscript.chapters.is_empty() {
         return Err(tr("There is no text in this file.").into());
     }
-    Ok(Found::Manuscript(Box::new(Plan::new(manuscript))))
+    let file = path.file_stem().unwrap_or_default().to_string_lossy().replace('_', " ");
+    Ok(Found::Manuscript(Box::new(Plan::new(manuscript, &file))))
 }
 
 fn other_kind(ending: &str) -> &'static str {

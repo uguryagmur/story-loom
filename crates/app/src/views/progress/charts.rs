@@ -1,14 +1,15 @@
 //! The pictures of the progress screen, drawn in the colours of the theme.
 
-use super::facts::{Share, WEEKS, duration, written};
+use super::facts::{Share, Volume, WEEKS, duration, written};
 use crate::{
     clock,
     i18n::tr,
     theme::{Theme, mix},
+    views::publish::books::spine,
     widgets::{self, line, number, paint_line, text},
 };
 use eframe::egui::*;
-use loom_core::{Day, Status};
+use loom_core::{Day, NodeId, Status};
 use std::f32::consts::TAU;
 
 /// A ring that closes when the goal is reached.
@@ -122,6 +123,53 @@ pub fn columns(
     let r = if click { r.on_hover_cursor(CursorIcon::PointingHand) } else { r };
     tip(&r, t, &items[over].tip);
     clicked.then_some(over)
+}
+
+/// The books of a series below each other, all to the same scale: how long each is, on a
+/// track that ends at its goal. Returns the clicked one.
+pub fn books(ui: &mut Ui, t: &Theme, items: &[Volume]) -> Option<NodeId> {
+    const LEFT: f32 = 30.0;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    let most = items.iter().map(|v| v.words.max(v.goal.unwrap_or(0))).max().unwrap_or(0).max(1);
+    let mut clicked = None;
+    for v in items {
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
+        let unit = if v.words == 1 && v.goal.is_none() { tr("word") } else { tr("words") };
+        let words = match v.goal {
+            Some(goal) => format!("{} {} {} {unit}", number(v.words), tr("of"), number(goal)),
+            None => format!("{} {unit}", number(v.words)),
+        };
+        let percent = v.goal.map(|g| format!("{} %", v.words * 100 / g));
+        let due = v.deadline.as_ref().map(|d| format!("{} {}", tr("until"), clock::spoken(d)));
+        let facts = [due, Some(words), percent].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {facts}", v.book.name)));
+        if r.clicked() {
+            clicked = Some(v.book.id);
+        }
+        let inside = rect.shrink2(vec2(0.0, 3.0));
+        if r.hovered() || r.has_focus() {
+            ui.painter().rect_filled(rect.expand2(vec2(10.0, 0.0)), 9.0, t.hover);
+        }
+        let y = inside.top() + 11.0;
+        let facts = line(ui, text(facts, 12.5, 450.0, t.muted), rect.width() * 0.65);
+        let end = rect.right() - facts.size().x;
+        paint_line(ui, end, y, facts);
+        spine(ui, ui.painter(), t, rect.left(), inside.center().y, &v.book);
+        let left = rect.left() + LEFT;
+        paint_line(ui, left, y, line(ui, text(&v.book.name, 13.5, 600.0, t.text), end - left - 16.0));
+        let bar = |words: usize| {
+            let width = ((rect.right() - left) * words as f32 / most as f32).max(6.0);
+            Rect::from_min_size(pos2(left, inside.bottom() - 11.0), vec2(width, 8.0))
+        };
+        if let Some(goal) = v.goal {
+            ui.painter().rect_filled(bar(goal), 4.0, mix(t.raised, t.line, 0.6));
+        }
+        if v.words > 0 {
+            ui.painter().rect_filled(bar(v.words), 4.0, t.tint(v.book.color));
+        }
+        r.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    clicked
 }
 
 /// A tooltip whose first line stands out.

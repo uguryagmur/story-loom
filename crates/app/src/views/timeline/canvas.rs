@@ -11,7 +11,7 @@ use super::{
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
-    playback::Moment,
+    playback::{self, Moment},
 };
 use eframe::egui::{self, *};
 use loom_core::{LinkId, NodeId, moment::Order};
@@ -106,7 +106,7 @@ pub fn beside(plan: &Plan, grid: &Grid, x: f32) -> Option<Beside> {
 impl TimelineView {
     pub(super) fn canvas(&mut self, ui: &mut Ui, cx: &mut Cx, moment: &Moment) {
         let (t, all) = (cx.theme, ui.available_rect_before_wrap());
-        let plan = self.plan(cx, ui.input(|i| i.time));
+        let plan = self.plan(&moment.line, cx, ui.input(|i| i.time));
         let id = ui.make_persistent_id("canvas");
         let canvas = ui.interact(all, id, Sense::click_and_drag());
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, tr("Timeline")));
@@ -189,10 +189,18 @@ impl TimelineView {
         let (order, width) = (cx.nav.playhead.order, area.width());
         if !self.placed {
             self.placed = true;
-            let fit = grid(self.camera).fit();
-            // A long book starts at the selected scene, with titles.
-            self.camera.scale = if fit >= CELLS { fit } else { 140.0 };
-            self.camera.offset = selected.map_or(Vec2::ZERO, |c| grid(self.camera).reveal(c, lane(c), true));
+            if let Some((_, camera)) = self.kept.remove(&self.book) {
+                self.camera = camera;
+            } else {
+                let fit = grid(self.camera).fit();
+                // A long book starts at the selected scene, with titles.
+                self.camera.scale = if fit >= CELLS { fit } else { 140.0 };
+                self.camera.offset =
+                    selected.map_or(Vec2::ZERO, |c| grid(self.camera).reveal(c, lane(c), true));
+            }
+            if let Some(now) = moment.now.filter(|n| *n < plan.columns.len()) {
+                self.camera.offset = grid(self.camera).reveal(now, lane(now), true);
+            }
             self.seen = (cx.nav.node, moment.now, order, self.by, width);
         }
         let ahead = grid(self.camera.ahead());
@@ -323,11 +331,12 @@ impl TimelineView {
         cx.nav.node = Some(plan.columns[column].id);
         self.panel = true;
         let p = &mut cx.nav.playhead;
-        if p.at.is_some() {
-            (p.at, p.playing) = (Some(column), false);
+        let moment = p.at.is_some().then_some(column);
+        if moment.is_some() {
+            playback::go_to(p, &plan.line, column);
         }
         // It is under the mouse, so nothing has to move.
-        (self.seen.0, self.seen.1) = (cx.nav.node, p.at);
+        (self.seen.0, self.seen.1) = (cx.nav.node, moment);
     }
 
     fn click(&mut self, cx: &mut Cx, plan: &Plan, grid: &Grid, over: Hit, at: Pos2) {
@@ -353,8 +362,8 @@ impl TimelineView {
     }
 
     pub(super) fn add_scene(&mut self, cx: &mut Cx, at: Option<Beside>, lane: Key) {
-        let order = cx.nav.playhead.order;
-        if let Some(id) = cx.edit("add scene", |b| edit::add_scene(b, order, at, lane)) {
+        let (order, volume) = (cx.nav.playhead.order, cx.volume());
+        if let Some(id) = cx.edit("add scene", |b| edit::add_scene(b, volume, order, at, lane)) {
             cx.nav.node = Some(id);
             (self.panel, self.write_title) = (true, true);
         }
@@ -409,11 +418,10 @@ impl TimelineView {
 
     /// Scenes that step back: filtered out, still to come, or without the followed character.
     pub(super) fn dim(&mut self, cx: &Cx, plan: &Plan, moment: &Moment) -> Vec<bool> {
-        let key = (*cx.revision, cx.nav.playhead.order, self.filter.clone());
-        if self.matches.as_ref().is_none_or(|m| m.0 != key) {
+        if self.matches.as_ref().is_none_or(|m| m.0 != self.filter) {
             let all = self.filter.is_empty();
             let found = plan.columns.iter().map(|c| all || self.filter.matches(cx.book, c.id)).collect();
-            self.matches = Some((key, found));
+            self.matches = Some((self.filter.clone(), found));
         }
         let found = self.matches.as_ref().map_or(&[][..], |m| &m.1);
         let follow = cx.nav.playhead.follow.filter(|f| cx.book.sheets.contains_key(f)).map(Key::Sheet);

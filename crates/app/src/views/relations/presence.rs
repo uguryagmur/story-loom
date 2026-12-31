@@ -1,8 +1,11 @@
 //! Who and what is there at the moment of the story that the playhead stands on.
 
-use crate::playback::Moment;
-use loom_core::{Book, SheetId, Span};
-use std::collections::BTreeSet;
+use crate::{
+    playback::Moment,
+    views::publish::books::{Shelved, shelf},
+};
+use loom_core::{Book, NodeId, SheetId, Span};
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Presence {
@@ -14,8 +17,11 @@ pub struct Presence {
 }
 
 pub fn of(span: &Span, moment: &Moment) -> Presence {
-    let Some(now) = moment.now else { return Presence { here: true, new: false, ending: false } };
-    let here = span.covers(&moment.order, now);
+    let Some(now) = moment.place() else {
+        return Presence { here: moment.line.touches(span), new: false, ending: false };
+    };
+    let (from, until) = moment.line.reach(span);
+    let here = (from..=until).contains(&now);
     let scene = moment.scene();
     Presence { here, new: here && span.from == scene, ending: here && span.until == scene }
 }
@@ -29,13 +35,28 @@ pub enum Trouble {
     Backwards,
 }
 pub fn trouble(span: &Span, moment: &Moment) -> Option<Trouble> {
-    let place = |id| moment.order.iter().position(|s| *s == id);
+    let place = |id| moment.line.order.iter().position(|s| *s == id);
     let (from, until) = (span.from.map(place), span.until.map(place));
     match (from, until) {
         (Some(None), _) | (_, Some(None)) => Some(Trouble::SceneGone),
         (Some(from), Some(until)) if from > until => Some(Trouble::Backwards),
         _ => None,
     }
+}
+
+/// The books of a series, and whether a span holds in one of their scenes.
+pub fn books(book: &Book, span: &Span, moment: &Moment) -> Vec<(Shelved, bool)> {
+    let order = &moment.line.order;
+    let (from, until) = moment.line.reach(span);
+    let there: HashSet<NodeId> = (from..order.len().min(until.saturating_add(1))).map(|i| order[i]).collect();
+    let holds = |volume: NodeId| book.scenes_in(volume).iter().any(|s| there.contains(s));
+    shelf(book)
+        .into_iter()
+        .map(|b| {
+            let on = holds(b.id);
+            (b, on)
+        })
+        .collect()
 }
 
 /// The characters who take part in the current scene.
@@ -47,23 +68,28 @@ pub fn cast(book: &Book, moment: &Moment) -> BTreeSet<SheetId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sample;
+    use crate::{playback::Line, sample};
     use loom_core::moment::Order;
+    use std::sync::Arc;
+
+    fn line(b: &Book, order: Order) -> Arc<Line> {
+        Arc::new(Line::new(b, order, None))
+    }
 
     #[test]
     fn a_span_starts_ends_and_is_new_in_the_right_scenes() {
         let mut b = sample::book();
         let s = b.scenes(); // the story starts with s[5]
         let states = |b: &Book, order: Order, span: Span| -> String {
-            let order = order.scenes(b);
-            let state = |now| match of(&span, &Moment { order: order.clone(), now: Some(now) }) {
+            let line = line(b, order);
+            let state = |now| match of(&span, &Moment { line: line.clone(), now: Some(now) }) {
                 Presence { here: false, .. } => '.',
                 Presence { new: true, ending: true, .. } => '1',
                 Presence { new: true, .. } => 'n',
                 Presence { ending: true, .. } => 'e',
                 _ => '=',
             };
-            (0..order.len()).map(state).collect()
+            (0..line.shown.len()).map(state).collect()
         };
         let span = |from: usize, until: usize| Span { from: Some(s[from]), until: Some(s[until]) };
         assert_eq!(states(&b, Order::Reading, span(1, 3)), ".n=e....");
@@ -73,17 +99,40 @@ mod tests {
         assert_eq!(states(&b, Order::Reading, span(2, 2)), "..1.....");
         assert_eq!(states(&b, Order::Reading, Span::default()), "========");
 
-        let reading = Moment { order: Order::Reading.scenes(&b), now: None };
-        let story = Moment { order: Order::Story.scenes(&b), now: None };
+        let reading = Moment { line: line(&b, Order::Reading), now: None };
+        let story = Moment { line: line(&b, Order::Story), now: None };
         assert_eq!((trouble(&span(3, 5), &reading), of(&span(3, 5), &story).here), (None, true));
         assert_eq!(trouble(&span(3, 5), &story), Some(Trouble::Backwards));
 
         b.trash_node(s[1]);
         assert_eq!(states(&b, Order::Reading, span(1, 3)), "==e....", "a deleted end is open");
-        let reading = Moment { order: Order::Reading.scenes(&b), now: Some(0) };
+        let reading = Moment { line: line(&b, Order::Reading), now: Some(0) };
         assert_eq!(trouble(&span(1, 3), &reading), Some(Trouble::SceneGone));
         assert_eq!(trouble(&Span::default(), &reading), None);
         assert_eq!(cast(&b, &reading).len(), 2);
         assert!(cast(&b, &story).is_empty());
+    }
+
+    #[test]
+    fn one_book_shows_what_holds_in_any_of_its_scenes() {
+        let b = sample::series();
+        let scenes: Vec<_> = b.volumes().iter().map(|v| b.scenes_in(*v)).collect();
+        let holds = |i: usize, span: Span| {
+            let line = Arc::new(Line::new(&b, Order::Reading, Some(b.volumes()[i])));
+            of(&span, &Moment { line, now: None }).here
+        };
+        let span = |from, until| Span { from, until };
+        let all = Moment { line: line(&b, Order::Reading), now: None };
+        let within = |span: Span| {
+            let shown = [0, 1, 2].map(|i| holds(i, span));
+            let listed: Vec<bool> = books(&b, &span, &all).iter().map(|b| b.1).collect();
+            assert_eq!(listed, shown);
+            shown
+        };
+        assert_eq!(within(Span::default()), [true; 3]);
+        assert_eq!(within(span(Some(scenes[1][3]), Some(scenes[1][4]))), [false, true, false]);
+        assert_eq!(within(span(None, scenes[0].last().copied())), [true, false, false]);
+        assert_eq!(within(span(Some(scenes[1][20]), None)), [false, true, true]);
+        assert_eq!(within(span(Some(scenes[2][0]), Some(scenes[0][0]))), [false; 3], "backwards");
     }
 }

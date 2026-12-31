@@ -676,7 +676,134 @@ fn rich(bytes: Vec<u8>) -> Book {
     b
 }
 
-fn shoot(theme: ThemeKind, blank: &Book, island: &Book) {
+// --- a series ------------------------------------------------------------------------------
+
+/// Three books with the places of the series spread over a map.
+fn series(bytes: Vec<u8>) -> Book {
+    let mut b = sample::series();
+    b.uid = "series with a map".into();
+    let spots = [[0.28, 0.24], [0.7, 0.36], [0.5, 0.72], [0.25, 0.6], [0.8, 0.7], [0.55, 0.45]];
+    let places = b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place).map(|(id, _)| *id);
+    let pins: Vec<_> = places.zip(spots).map(|(id, pos)| (PinTarget::Place(id), pos)).collect();
+    add_map(&mut b, "The islands", bytes, &pins);
+    b
+}
+fn choose_book(h: &mut Ui, now: &str, new: &str) {
+    click(h, Role::ComboBox, &format!("Books shown: {now}"));
+    click(h, Role::MenuItem, new);
+}
+
+#[test]
+fn one_book_of_a_series_on_the_map() {
+    let mut h = open(series(picture(400)));
+    let (one, two) = (book(&h).scenes_in(book(&h).volumes()[0]), book(&h).scenes_in(book(&h).volumes()[1]));
+    nav(&mut h).playhead.order = Order::Reading;
+    nav(&mut h).playhead.at = Some(one.len());
+    h.run_steps(10);
+    let card = |h: &Ui, words: &str| {
+        let notes = h.get_all_by_role(Role::Note);
+        notes.filter_map(|n| n.accesskit_node().label()).any(|l| l.contains(words))
+    };
+    assert!(card(&h, &book(&h).node(two[0]).title));
+    assert!(h.query_by_label("Now in The Drowned Map").is_some());
+    choose_book(&mut h, "All books", "The Salt Road");
+    let shown = |h: &Ui, id: NodeId| {
+        let title = &book(h).node(id).title;
+        h.query_by_label_contains(title).is_some()
+    };
+    assert!(!card(&h, &book(&h).node(two[0]).title));
+    assert_eq!(session(&h).nav.playhead.at, Some(one.len()), "other screens stay where they are");
+    assert!(!shown(&h, two[0]), "no pin and no card of the second book");
+    choose_book(&mut h, "The Salt Road", "All books");
+    assert!(card(&h, &book(&h).node(two[0]).title));
+}
+
+#[test]
+fn what_is_not_on_the_map_is_listed_by_book() {
+    let mut b = series(picture(400));
+    b.maps[0].pins.clear();
+    let mut h = open_at(b, vec2(1280.0, 2400.0));
+    let y = |h: &Ui, id: NodeId| loose(h, &book(h).node(id).title.clone()).y;
+    let first = book(&h).scenes_in(book(&h).volumes()[0])[0];
+    let second = book(&h).scenes_in(book(&h).volumes()[1])[0];
+    nav(&mut h).playhead.order = Order::Reading;
+    h.run_steps(6);
+    assert!(h.query_by_role_and_label(Role::Heading, "The Salt Road").is_some());
+    assert!(h.get_by_role_and_label(Role::Heading, "The Salt Road").rect().bottom() < y(&h, first));
+    nav(&mut h).playhead.order = Order::Story;
+    h.run_steps(6);
+    let named = h.query_all_by_role(Role::Heading).filter_map(|n| n.accesskit_node().label());
+    let named = named.filter(|l| l == "The Drowned Map").count();
+    assert_eq!(named, 1, "once, although the story starts there and comes back");
+    choose_book(&mut h, "All books", "The Drowned Map");
+    assert!(h.query_by_role_and_label(Role::Heading, "The Salt Road").is_none(), "one book needs no heading");
+    assert!(y(&h, second) > 0.0);
+}
+
+#[test]
+fn every_map_keeps_its_zoom() {
+    let mut b = series(picture(400));
+    add_map(&mut b, "The harbour", picture(400), &[]);
+    let mut h = open(b);
+    let place = book(&h).maps[0].pins[0].target;
+    let PinTarget::Place(place) = place else { panic!("a place") };
+    let name = book(&h).sheets[&place].name.clone();
+    click(&mut h, Role::Button, "Zoom in");
+    h.run_steps(60);
+    let near = pin_at(&h, &name);
+    let maps: Vec<_> = book(&h).maps.iter().map(|m| m.id).collect();
+    nav(&mut h).map = Some(maps[1]);
+    h.run_steps(10);
+    nav(&mut h).map = Some(maps[0]);
+    h.run_steps(10);
+    assert!(pin_at(&h, &name).distance(near) < 1.0);
+    // Another project in between.
+    let app = h.state_mut().as_mut().unwrap();
+    let mut other = Session::new(with_places(), None, None);
+    other.nav.view = View::Map;
+    let old = app.session.replace(other);
+    h.run_steps(10);
+    h.state_mut().as_mut().unwrap().session = old;
+    h.run_steps(10);
+    assert!(pin_at(&h, &name).distance(near) < 1.0);
+}
+
+/// Frames while the story plays through the largest series; none may take longer than 4 ms
+/// in the middle.
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_a_long_series() {
+    let b = {
+        let mut b = sample::huge(5);
+        let places: Vec<_> =
+            b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place).map(|(id, _)| *id).collect();
+        let spot = |i: usize| [0.1 + (i % 8) as f32 * 0.11, 0.1 + (i / 8) as f32 * 0.17];
+        let pins: Vec<_> =
+            places.iter().enumerate().map(|(i, id)| (PinTarget::Place(*id), spot(i))).collect();
+        add_map(&mut b, "Büyük", picture(400), &pins);
+        b
+    };
+    let mut h = open_at(b, vec2(1440.0, 900.0));
+    nav(&mut h).playhead.at = Some(700);
+    h.run_steps(40);
+    let mut run = |name: &str, playing: bool| {
+        nav(&mut h).playhead.playing = playing;
+        let mut times: Vec<f64> = (0..150)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                h.step();
+                start.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        println!("{name}: median {:.2} ms, slowest of 150 {:.2} ms", times[75], times[149]);
+        assert!(times[75] < 4.0, "{:.2} ms", times[75]);
+    };
+    run("map at rest", false);
+    run("map playing", true);
+}
+
+fn shoot(theme: ThemeKind, blank: &Book, island: &Book, series: &Book) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
     std::fs::create_dir_all(&dir).unwrap();
     let ela = Some(sheet(island, "Ela Tuna"));
@@ -687,6 +814,9 @@ fn shoot(theme: ThemeKind, blank: &Book, island: &Book) {
         ("moment", island, big, Some(10), ela, 0.7),
         ("everyone", blank, big, Some(9), None, 0.0),
         ("small", island, vec2(820.0, 560.0), Some(10), None, 0.0),
+        ("series", series, big, None, None, 0.0),
+        ("series-moment", series, big, Some(24), None, 0.7),
+        ("series-small", series, vec2(820.0, 560.0), Some(24), None, 0.0),
     ] {
         let mut session = Session::new(book.clone(), None, None);
         session.nav.view = View::Map;
@@ -709,10 +839,11 @@ fn shoot(theme: ThemeKind, blank: &Book, island: &Book) {
 #[ignore = "writes pictures instead of checking anything"]
 fn pictures() {
     let (blank, island) = (rich(parchment(false)), rich(parchment(true)));
+    let series = series(parchment(true));
     std::thread::scope(|s| {
         for theme in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment] {
-            let (blank, island) = (&blank, &island);
-            s.spawn(move || shoot(theme, blank, island));
+            let (blank, island, series) = (&blank, &island, &series);
+            s.spawn(move || shoot(theme, blank, island, series));
         }
     });
 }

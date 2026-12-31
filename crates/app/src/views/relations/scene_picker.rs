@@ -72,6 +72,7 @@ fn list(
     let chapter = |id: &NodeId| chapters.get(id).map_or("", String::as_str);
     let has = |s: &str| lang::lower(book.language, s).contains(&wanted);
     let found: Vec<NodeId> = moment
+        .line
         .order
         .iter()
         .copied()

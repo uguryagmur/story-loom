@@ -4,8 +4,9 @@ use crate::tree::{Titled, titles};
 use crate::{
     cx::{Command, Cx, View},
     i18n::tr,
-    icons,
+    icons, playback,
     theme::ThemeKind,
+    views::publish::books::{Shelved, shelf, spine},
     widgets::{self, line, paint_line, text},
 };
 use eframe::egui::*;
@@ -45,6 +46,8 @@ struct Entry {
     detail: String,
     shortcut: Option<KeyboardShortcut>,
     target: Target,
+    /// The book of the series it is in, or is.
+    book: Option<Shelved>,
     /// The name as [`plain`] writes it, and other words for it.
     plain: String,
     also: &'static str,
@@ -81,7 +84,7 @@ impl Palette {
             used.truncate(RECENT);
             ctx.data_mut(|d| d.insert_temp(Id::unique("recent actions"), used));
         }
-        run(cx, target);
+        run(ctx, cx, target);
         false
     }
 
@@ -153,7 +156,20 @@ impl Palette {
         }
         let color = if on { t.accent } else { t.muted };
         let at = pos2(rect.left() + 20.0, y);
-        ui.painter().text(at, Align2::CENTER_CENTER, entry.icon, FontId::proportional(15.5), color);
+        match (&entry.book, entry.icon) {
+            (Some(book), icons::BOOK_UP) => {
+                spine(ui, ui.painter(), &t, at.x - 8.5, y, book);
+            }
+            _ => {
+                _ = ui.painter().text(
+                    at,
+                    Align2::CENTER_CENTER,
+                    entry.icon,
+                    FontId::proportional(15.5),
+                    color,
+                )
+            }
+        }
         let faint = if on { t.muted } else { t.faint };
         let mut right = rect.right() - 12.0;
         if let Some(s) = &entry.shortcut {
@@ -161,6 +177,11 @@ impl Palette {
             right -= keys.size().x;
             paint_line(ui, right, y, keys);
             right -= 14.0;
+        }
+        if let Some(book) = entry.book.as_ref().filter(|_| entry.icon != icons::BOOK_UP) {
+            right -= 17.0;
+            spine(ui, ui.painter(), &t, right, y, book);
+            right -= 8.0;
         }
         let detail = if i < self.recent { tr("Used recently") } else { &entry.detail };
         let detail = line(ui, text(detail, 12.0, 450.0, faint), rect.width() * 0.4);
@@ -188,7 +209,15 @@ impl Palette {
         let mut found: Vec<_> = self.entries.iter().enumerate().filter_map(rank).collect();
         found.sort_by(|a, b| {
             let (x, y) = (&self.entries[a.1].name, &self.entries[b.1].name);
-            a.0.cmp(&b.0).then_with(|| lang::compare(language, x, y)).then(a.1.cmp(&b.1))
+            // Equally good ones by book, the books themselves first.
+            let book = |i: usize| {
+                let e = &self.entries[i];
+                (e.book.is_none() || e.icon != icons::BOOK_UP, e.book.as_ref().map(|b| b.number))
+            };
+            a.0.cmp(&b.0)
+                .then_with(|| book(a.1).cmp(&book(b.1)))
+                .then_with(|| lang::compare(language, x, y))
+                .then(a.1.cmp(&b.1))
         });
         self.shown = found.into_iter().map(|f| f.1).collect();
     }
@@ -199,8 +228,9 @@ impl Palette {
 /// The title of a part, chapter or scene, and of the chapter it is in.
 fn entries(cx: &Cx) -> Vec<Entry> {
     let mut out = actions(cx);
-    let mut push = |icon, name: &str, detail: String, target| {
+    let mut push = |icon, name: &str, detail: String, target, book: Option<&Shelved>| {
         out.push(Entry {
+            book: book.cloned(),
             icon,
             name: name.into(),
             detail,
@@ -211,7 +241,10 @@ fn entries(cx: &Cx) -> Vec<Entry> {
         });
     };
     let titles = titles(cx.book);
+    let shelf = if cx.book.is_series() { shelf(cx.book) } else { vec![] };
+    let mut book = None;
     for (_, id) in cx.book.outline() {
+        book = shelf.iter().find(|b| b.id == id).or(book);
         let (icon, kind) = match cx.book.node(id).kind {
             NodeKind::Volume => (icons::BOOK_UP, tr("Book")),
             NodeKind::Part => (icons::BOOKMARK, tr("Part")),
@@ -219,8 +252,10 @@ fn entries(cx: &Cx) -> Vec<Entry> {
             NodeKind::Scene => (icons::FILE_TEXT, tr("Scene")),
         };
         let Titled { name, up } = &titles[&id];
-        let detail = if up.is_empty() { kind.into() } else { format!("{kind} · {up}") };
-        push(icon, name, detail, Target::Node(id));
+        // The book has its own sign.
+        let above = !up.is_empty() && book.is_none_or(|b| b.name != *up);
+        let detail = if above { format!("{kind} · {up}") } else { kind.into() };
+        push(icon, name, detail, Target::Node(id), book);
     }
     for (id, s) in &cx.book.sheets {
         let (icon, kind) = match s.kind {
@@ -229,7 +264,7 @@ fn entries(cx: &Cx) -> Vec<Entry> {
             SheetKind::Note => (icons::STICKY_NOTE, tr("Note")),
         };
         let name = if s.name.trim().is_empty() { tr("Without a name") } else { &s.name };
-        push(icon, name, kind.into(), Target::Sheet(*id));
+        push(icon, name, kind.into(), Target::Sheet(*id), None);
     }
     out
 }
@@ -283,6 +318,7 @@ fn actions(cx: &Cx) -> Vec<Entry> {
         },
         shortcut,
         target: Target::Do(action),
+        book: None,
         plain: plain(name),
         also,
     };
@@ -344,8 +380,9 @@ fn rank(e: &Entry, words: &str) -> Option<usize> {
 
 // --- doing it ------------------------------------------------------------------------------
 
-fn run(cx: &mut Cx, target: Target) {
+fn run(ctx: &Context, cx: &mut Cx, target: Target) {
     let action = match target {
+        Target::Node(id) if cx.book.get_volume(id).is_some() => return open_book(ctx, cx, id),
         Target::Node(id) => return cx.commands.push(Command::Write(id)),
         Target::Sheet(id) => return cx.commands.push(Command::OpenSheet(id)),
         Target::Do(action) => action,
@@ -369,6 +406,15 @@ fn run(cx: &mut Cx, target: Target) {
     }
 }
 
+/// Shows another book on the current screen if that is about one, otherwise opens it for writing.
+fn open_book(ctx: &Context, cx: &mut Cx, volume: NodeId) {
+    match cx.nav.view {
+        View::Publish | View::Progress => cx.open_volume(volume),
+        View::Timeline | View::Relations | View::Map => playback::limit(ctx, cx, Some(volume)),
+        _ => cx.commands.push(Command::Write(volume)),
+    }
+}
+
 /// Adds something after the selection and opens it.
 fn add(cx: &mut Cx, kind: NodeKind) {
     if let Some((id, _)) = cx.add(cx.nav.node, kind) {
@@ -387,6 +433,7 @@ mod tests {
             detail: String::new(),
             shortcut: None,
             target: Target::Sheet(SheetId(i as u64)),
+            book: None,
             plain: plain(n),
             also: "",
         };
