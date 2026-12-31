@@ -161,7 +161,7 @@ pub fn large(ui: &mut Ui, cx: &mut Cx, pictures: &mut Pictures, id: SheetId, siz
         () if dropping => Some((icons::DOWNLOAD, tr("Drop it here"))),
         () if broken => Some((icons::TRIANGLE_ALERT, tr("Damaged picture"))),
         () if !has => Some((icons::IMAGE_PLUS, tr("Add picture…"))),
-        () if r.hovered() || r.has_focus() => Some((icons::IMAGE, tr("Change"))),
+        () if r.hovered() || r.has_focus() => Some((icons::IMAGE, tr("Change##the picture"))),
         () => None,
     };
     if let Some((icon, words)) = words {
@@ -198,7 +198,7 @@ pub fn large(ui: &mut Ui, cx: &mut Cx, pictures: &mut Pictures, id: SheetId, siz
         let name = file.path().file_name().unwrap_or_default().to_string_lossy().into_owned();
         match file.bytes() {
             Ok(bytes) => set(cx, id, &name, bytes),
-            Err(e) => cx.say(format!("{} {e}", tr("The picture could not be read:"))),
+            Err(e) => cx.say(tr!("The picture could not be read: {error}", error = e)),
         }
     }
 }
@@ -209,7 +209,7 @@ fn choose(cx: &mut Cx, id: SheetId) {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match std::fs::read(&path) {
         Ok(bytes) => set(cx, id, &name, bytes),
-        Err(e) => cx.say(format!("{} {e}", tr("The picture could not be read:"))),
+        Err(e) => cx.say(tr!("The picture could not be read: {error}", error = e)),
     }
 }
 

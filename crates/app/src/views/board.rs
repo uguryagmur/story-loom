@@ -111,8 +111,8 @@ impl BoardView {
         let t = cx.theme;
         ui.horizontal(|ui| {
             let modes = [
-                (Mode::Cards, icons::LAYOUT_GRID, tr("Cards")),
-                (Mode::Outline, icons::TABLE_2, tr("Outline")),
+                (Mode::Cards, icons::LAYOUT_GRID, tr("Cards##view of the board")),
+                (Mode::Outline, icons::TABLE_2, tr("Outline##view of the board")),
             ];
             if widgets::segmented(ui, &t, &mut self.mode, &modes) {
                 self.desk.reveal = true;
@@ -121,15 +121,19 @@ impl BoardView {
             match self.mode {
                 Mode::Cards => {
                     let sizes = [
-                        (Size::Small, "", tr("Small")),
-                        (Size::Medium, "", tr("Medium")),
-                        (Size::Large, "", tr("Large")),
+                        (Size::Small, "", tr("Small##size of the cards")),
+                        (Size::Medium, "", tr("Medium##size of the cards")),
+                        (Size::Large, "", tr("Large##size of the cards")),
                     ];
                     if widgets::segmented(ui, &t, &mut self.cards.size, &sizes) {
                         self.desk.reveal = true;
                     }
-                    let label = format!("{}: {}", tr("Colour by"), self.cards.color.name());
-                    let r = widgets::dropdown(ui, &t, icons::PALETTE, tr("Colour by"), &label, 196.0);
+                    let wide = |label: &str| filter_bar::dropdown_width(ui, label, 0.0, 290.0);
+                    let room = ui.available_width() - wide(tr("Add##verb")) - 8.0;
+                    let all = tr!("Colour by: {what}", what = self.cards.color.name());
+                    let label = if wide(&all) > room { self.cards.color.name() } else { &all };
+                    let width = wide(label).min(room);
+                    let r = widgets::dropdown(ui, &t, icons::PALETTE, tr("Colour by"), label, width);
                     widgets::menu(&r, 180.0, |ui| {
                         for c in ColorBy::ALL {
                             let on = c == self.cards.color;
@@ -142,7 +146,7 @@ impl BoardView {
                 Mode::Outline => self.outline.columns.menu(ui, &t),
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let add = widgets::primary(ui, &t, icons::PLUS, tr("Add"));
+                let add = widgets::primary(ui, &t, icons::PLUS, tr("Add##verb"));
                 widgets::menu(&add, 210.0, |ui| {
                     for (kind, icon, name, keys) in [
                         (NodeKind::Scene, icons::FILE_PLUS, tr("New scene"), Some(NEW_SCENE)),

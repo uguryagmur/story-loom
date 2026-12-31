@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     views::publish::books::shelf,
     widgets::{self, Choice, Pick},
@@ -55,26 +55,27 @@ impl TimelineView {
         if r.lost_focus() {
             cx.history.end_run();
         }
-        long(ui, cx, "synopsis", tr("Synopsis"), tr("What happens, in a sentence or two"), 3, |b| {
+        long(ui, cx, msg!("synopsis"), tr("Synopsis"), tr("What happens, in a sentence or two"), 3, |b| {
             &mut b.node_mut(id).synopsis
         });
         ui.columns(2, |ui| {
+            ui.iter_mut().for_each(|ui| ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate));
             widgets::section(&mut ui[0], &t, tr("Status"));
             status(&mut ui[0], cx, id);
             widgets::section(&mut ui[1], &t, tr("Date in the story"));
-            cx.field(&mut ui[1], "date", tr("Day 2, winter…"), |b| Some(&mut b.node_mut(id).when));
+            date(&mut ui[1], cx, id);
         });
         teller(ui, cx, id);
         for (by, name, undo) in [
-            (By::Characters, tr("Characters"), "characters"),
-            (By::Plotlines, tr("Plotlines"), "plotlines"),
-            (By::Places, tr("Place"), "place"),
+            (By::Characters, tr("Characters"), msg!("characters")),
+            (By::Plotlines, tr("Plotlines"), msg!("plotlines")),
+            (By::Places, tr("Place##of a scene"), msg!("place")),
         ] {
             lanes(ui, cx, id, by, name, undo);
         }
         for (name, hint, undo, before) in [
-            (tr("Before the scene"), tr("How things stand when it starts"), "before", true),
-            (tr("After the scene"), tr("What has changed"), "after", false),
+            (tr("Before the scene"), tr("How things stand when it starts"), msg!("before the scene"), true),
+            (tr("After the scene"), tr("What has changed"), msg!("after the scene"), false),
         ] {
             widgets::section(ui, &t, name);
             long(ui, cx, undo, name, hint, 1, |b| {
@@ -89,7 +90,9 @@ impl TimelineView {
         let t = cx.theme;
         let story: HashMap<_, _> = cx.book.story_order().iter().enumerate().map(|(i, s)| (*s, i)).collect();
         let home = cx.book.is_series().then(|| cx.book.volume_of(id));
-        for (heading, out) in [(tr("Caused by"), false), (tr("Leads to"), true)] {
+        for (heading, out) in
+            [(tr("Caused by##heading above scenes"), false), (tr("Leads to##heading above scenes"), true)]
+        {
             // Also those to scenes of books that are not shown.
             let ends = |l: &Link| if out { (l.from, l.to) } else { (l.to, l.from) };
             let links: Vec<_> = cx
@@ -149,6 +152,18 @@ fn long(
     let r = widgets::area(ui, name, hint, &mut value, rows);
     if r.changed() {
         cx.edit_run(undo, None, |b| *get(b) = value);
+    }
+    if r.lost_focus() {
+        cx.history.end_run();
+    }
+}
+
+fn date(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
+    let mut when = cx.book.node(id).when.clone();
+    let hint = tr("Day 2, winter…##example of a date in the story");
+    let r = widgets::field(ui, tr("Date in the story"), hint, &mut when);
+    if r.changed() {
+        cx.edit_run("date", None, |b| b.node_mut(id).when = when);
     }
     if r.lost_focus() {
         cx.history.end_run();

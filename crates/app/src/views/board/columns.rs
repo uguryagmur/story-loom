@@ -1,10 +1,16 @@
 //! The columns of the outline: which ones are shown, and how wide they are.
 
 use super::fields::{Field, Set};
-use crate::{i18n::tr, icons, theme::Theme, widgets};
+use crate::{
+    filter_bar::dropdown_width,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
     Text(Field),
     Status,
@@ -19,10 +25,10 @@ impl Column {
             Column::Text(Field::Title) => tr("Title"),
             Column::Text(Field::Synopsis) => tr("Synopsis"),
             Column::Text(Field::When) => tr("Date in the story"),
-            Column::Text(Field::Goal) => tr("Goal"),
+            Column::Text(Field::Goal) => tr("Goal##words to reach"),
             Column::Status => tr("Status"),
             Column::Set(set) => set.name(),
-            Column::Words => tr("Words"),
+            Column::Words => tr("Words##number of words"),
         }
     }
     /// Parts and chapters have only some of them.
@@ -41,7 +47,7 @@ impl Column {
 const ALL: [(Column, f32); 11] = [
     (TITLE, 236.0),
     (Column::Text(Field::Synopsis), 260.0),
-    (Column::Status, 104.0),
+    (Column::Status, 116.0),
     (Column::Set(Set::Pov), 124.0),
     (Column::Set(Set::Characters), 178.0),
     (Column::Set(Set::Place), 138.0),
@@ -105,9 +111,10 @@ impl Columns {
         let hidden = self.0.iter().filter(|e| !e.shown).count();
         let label = match hidden {
             0 => tr("Columns").into(),
-            n => format!("{} ({n} {})", tr("Columns"), tr("hidden")),
+            n => count!(n, "Columns ({n} hidden)", "Columns ({n} hidden)"),
         };
-        let r = widgets::dropdown(ui, t, icons::COLUMNS_2, tr("Columns"), &label, 186.0);
+        let width = dropdown_width(ui, &label, 120.0, 290.0);
+        let r = widgets::dropdown(ui, t, icons::COLUMNS_2, tr("Columns"), &label, width);
         let menu = Popup::menu(&r).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);
         menu.show(|ui| self.list(ui, t));
     }

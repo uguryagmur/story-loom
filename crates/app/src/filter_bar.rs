@@ -4,7 +4,7 @@ pub(crate) mod pick;
 
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::Theme,
     widgets::{self, Choice, Pick},
@@ -42,7 +42,9 @@ fn row(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, all: usize, count: impl Fn
         ui.allocate_ui(vec2(width, 30.0), |ui| {
             widgets::search(ui, &t, tr("Search scenes"), tr("Search scenes"), &mut filter.text);
         });
-        let add = widgets::dropdown(ui, &t, icons::FILTER, tr("Add a filter"), tr("Filter"), 94.0);
+        let label = tr("Filter##button that opens a menu of them");
+        let width = dropdown_width(ui, label, 94.0, 180.0);
+        let add = widgets::dropdown(ui, &t, icons::FILTER, tr("Add a filter"), label, width);
         Popup::menu(&add).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0).show(|ui| {
             ui.set_min_width(180.0);
             ui.spacing_mut().item_spacing.y = 1.0;
@@ -50,17 +52,17 @@ fn row(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, all: usize, count: impl Fn
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             saved(ui, cx, filter);
-            if !filter.is_empty() && widgets::quiet(ui, &t, icons::X, tr("Clear")).clicked() {
+            if !filter.is_empty() && widgets::quiet(ui, &t, icons::X, tr("Clear##all filters")).clicked() {
                 *filter = Filter::default();
             }
             let count = if filter.is_empty() {
-                format!("{} {}", widgets::number(all), if all == 1 { tr("scene") } else { tr("scenes") })
+                count!(all, "{n} scene", "{n} scenes")
             } else {
-                let (shown, all) = (widgets::number(shown), widgets::number(all));
-                format!("{shown} {} {all} {}", tr("of"), tr("scenes"))
+                let shown = widgets::number(shown);
+                count!(all, "{shown} of {n} scene", "{shown} of {n} scenes", shown = shown)
             };
             let color = if filter.is_empty() { t.muted } else { t.accent };
-            let line = widgets::line(ui, widgets::text(&count, 12.5, 500.0, color), 160.0);
+            let line = widgets::line(ui, widgets::text(&count, 12.5, 500.0, color), 220.0);
             let (rect, r) = ui.allocate_exact_size(vec2(line.size().x + 8.0, 30.0), Sense::hover());
             r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &count));
             widgets::paint_line(ui, rect.left() + 4.0, rect.center().y, line);
@@ -184,13 +186,20 @@ pub(crate) fn submenu(ui: &mut Ui, t: &Theme, icon: &str, name: &str, add: impl 
     });
 }
 
+/// How wide a [`widgets::dropdown`] has to be to show its label, within limits.
+pub(crate) fn dropdown_width(ui: &Ui, label: &str, least: f32, most: f32) -> f32 {
+    let text = widgets::text(label, 13.0, 500.0, Color32::PLACEHOLDER);
+    (widgets::line(ui, text, f32::INFINITY).size().x.ceil() + 60.0).clamp(least, most)
+}
+
 // --- saved filters -------------------------------------------------------------------------
 
 fn saved(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter) {
     let t = cx.theme;
     let current = cx.book.filters.iter().find(|s| s.filter == *filter && !filter.is_empty());
-    let label = current.map_or(tr("Saved").into(), |s| s.name.clone());
-    let button = widgets::dropdown(ui, &t, icons::BOOKMARK, tr("Saved filters"), &label, 104.0);
+    let label = current.map_or(tr("Saved##filters").into(), |s| s.name.clone());
+    let width = dropdown_width(ui, &label, 104.0, 170.0);
+    let button = widgets::dropdown(ui, &t, icons::BOOKMARK, tr("Saved filters"), &label, width);
     let name_id = button.id.with("name");
     let menu = Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);
     let open = menu.show(|ui| {
@@ -208,7 +217,7 @@ fn saved(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter) {
                     *filter = s.filter.clone();
                     ui.close();
                 }
-                let delete = format!("{} {}", tr("Delete filter"), s.name);
+                let delete = tr!("Delete filter {name}", name = s.name);
                 if widgets::icon_button(ui, &t, icons::TRASH_2, &delete, false).clicked() {
                     cx.edit("delete filter", |b| b.filters.retain(|f| f.id != s.id));
                     cx.say(tr("Filter deleted. Undo brings it back."));
@@ -244,7 +253,7 @@ fn save_as(ui: &mut Ui, cx: &mut Cx, filter: &Filter, name_id: Id) {
     let wanted = name.trim().to_owned();
     let same = |b: &Book, n: &str| lang::lower(b.language, n) == lang::lower(b.language, &wanted);
     let known = cx.book.filters.iter().any(|f| same(cx.book, &f.name));
-    let label = if known { tr("Replace") } else { tr("Save filter") };
+    let label = if known { tr("Replace##the saved filter with this name") } else { tr("Save filter") };
     let clicked = ui.add_enabled_ui(!wanted.is_empty(), |ui| widgets::primary(ui, &t, "", label).clicked());
     ui.data_mut(|d| d.insert_temp(name_id, name));
     if !wanted.is_empty() && (enter || clicked.inner) {

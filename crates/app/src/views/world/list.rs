@@ -1,7 +1,13 @@
 //! The list on the left: search, labels, and a card for every sheet.
 
-use super::{Act, Item, NEW, Tab, count, picture::Pictures, threads};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
+use super::{Act, Item, NEW, Tab, picture::Pictures, scene_count, threads};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::{Book, LabelId, Sheet, SheetKind, lang};
 use std::collections::{BTreeSet, HashMap};
@@ -183,7 +189,7 @@ impl List {
             let filter = tab != Tab::Threads;
             let room = ui.available_width() - if filter { 34.0 } else { 0.0 };
             ui.allocate_ui(vec2(room, 30.0), |ui| {
-                let r = widgets::search(ui, &t, tr("Search"), tr("Search"), &mut self.query);
+                let r = widgets::search(ui, &t, tr("Search##verb"), tr("Search##verb"), &mut self.query);
                 self.search = Some(r.id);
             });
             if filter {
@@ -194,7 +200,9 @@ impl List {
 
         let area = ui.available_rect_before_wrap();
         let keys = ui.interact(area, list_id(), Sense::focusable_noninteractive());
-        keys.widget_info(|| WidgetInfo::labeled(Role::List, true, tr("List")));
+        keys.widget_info(|| {
+            WidgetInfo::labeled(Role::List, true, tr("List##of characters, places or notes"))
+        });
         if keys.has_focus() {
             let arrows = EventFilter { vertical_arrows: true, ..Default::default() };
             ui.memory_mut(|m| m.set_focus_lock_filter(keys.id, arrows));
@@ -204,17 +212,26 @@ impl List {
         };
 
         if !self.all.is_empty() {
-            let (one, many, new) = match kind {
-                SheetKind::Character => (tr("character"), tr("characters"), tr("New character")),
-                SheetKind::Place => (tr("place"), tr("places"), tr("New place")),
-                SheetKind::Note => (tr("note"), tr("notes"), tr("New note")),
+            let n = self.shown.len();
+            let (all, new) = match kind {
+                SheetKind::Character => (count!(n, "{n} character", "{n} characters"), tr("New character")),
+                SheetKind::Place => (count!(n, "{n} place", "{n} places"), tr("New place")),
+                SheetKind::Note => (count!(n, "{n} note", "{n} notes"), tr("New note")),
             };
             ui.horizontal(|ui| {
-                let n = widgets::text(count(self.shown.len(), one, many), 12.0, 450.0, t.muted);
                 ui.add_space(4.0);
-                ui.label(n);
+                ui.label(widgets::text(all, 12.0, 450.0, t.muted));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::quiet_named(ui, &t, icons::PLUS, tr("New"), new, Some(NEW)).clicked() {
+                    if widgets::quiet_named(
+                        ui,
+                        &t,
+                        icons::PLUS,
+                        tr("New##button that adds one"),
+                        new,
+                        Some(NEW),
+                    )
+                    .clicked()
+                    {
                         act = Some(Act::NewSheet(kind));
                     }
                 });
@@ -343,7 +360,7 @@ impl List {
             return sheet.tagline.clone();
         }
         match self.scenes.get(&item) {
-            Some(n) => count(*n, tr("scene"), tr("scenes")),
+            Some(n) => scene_count(*n),
             None if sheet.kind == SheetKind::Note => String::new(),
             None => tr("In no scene yet").into(),
         }
@@ -369,12 +386,12 @@ pub(super) fn menu(r: &Response, t: &Theme, item: Item) -> Option<Act> {
 pub(super) fn more(ui: &mut Ui, t: &Theme, item: Item) -> Option<Act> {
     let mut act = None;
     if let Item::Sheet(id) = item
-        && widgets::menu_item(ui, t, icons::COPY, tr("Duplicate"), None).clicked()
+        && widgets::menu_item(ui, t, icons::COPY, tr("Duplicate##verb"), None).clicked()
     {
         act = Some(Act::Duplicate(id));
     }
     widgets::menu_line(ui, t);
-    if widgets::menu_danger(ui, t, icons::TRASH_2, tr("Delete…")).clicked() {
+    if widgets::menu_danger(ui, t, icons::TRASH_2, tr("Delete…##verb")).clicked() {
         act = Some(Act::Remove(item));
     }
     act

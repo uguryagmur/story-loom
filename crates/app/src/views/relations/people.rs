@@ -59,7 +59,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, all: &[SheetId], search: &mut String, acts: 
     area.show_rows(ui, ROW, found.len(), |ui, rows| {
         for id in &found[rows] {
             let about = cx.book.sheets.get(id).map(|s| s.tagline.clone()).unwrap_or_default();
-            let name = format!("{} {}", tr("Add"), paint::name_of(cx.book, *id));
+            let name = tr!("Add {name}", name = paint::name_of(cx.book, *id));
             let r = ui.push_id(id, |ui| row(ui, cx, *id, &about, &name, Sense::click_and_drag())).inner;
             if r.hovered() {
                 let at = r.rect.right_center() - vec2(16.0, 0.0);

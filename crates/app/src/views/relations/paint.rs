@@ -60,9 +60,17 @@ pub fn name_of(book: &Book, id: SheetId) -> &str {
 }
 /// "Ela and Suna: sisters", "Holt leads İlyas: Command".
 pub fn describe(book: &Book, r: &Relation) -> String {
-    let and = if r.kind == RelationKind::Command { tr("leads") } else { tr("and") };
     let what = if r.label.is_empty() { kinds::name(r.kind) } else { &r.label };
-    format!("{} {and} {}: {what}", name_of(book, r.from), name_of(book, r.to))
+    tr!("{label}: {value}", label = pair(book, r.kind, r.from, r.to), value = what)
+}
+/// "Ela and Suna", "Holt leads Ela"
+pub fn pair(book: &Book, kind: RelationKind, from: SheetId, to: SheetId) -> String {
+    let (one, other) = (name_of(book, from), name_of(book, to));
+    if kind == RelationKind::Command {
+        tr!("{one} leads {other}##gives the orders", one = one, other = other)
+    } else {
+        tr!("{one} and {other}##two people", one = one, other = other)
+    }
 }
 
 /// A round picture, or the first letter on the colour of the character.

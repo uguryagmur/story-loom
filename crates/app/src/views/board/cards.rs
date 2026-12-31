@@ -8,7 +8,13 @@ use super::{
     pinned,
 };
 use crate::tree::{self, Row};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::{Book, Node, NodeId, NodeKind};
 use std::collections::HashMap;
@@ -86,7 +92,7 @@ impl Cards {
         let area = ui.available_rect_before_wrap();
         let grid = Grid::new(area.width() - 2.0 * INSET, self.size);
         let (blocks, height) = layout(rows, &grid);
-        if desk.listen(ui, area, tr("Cards")) {
+        if desk.listen(ui, area, tr("Cards##view of the board")) {
             arrows(ui, cx, desk, rows, &blocks, &grid);
         }
         let scroll = ScrollArea::vertical().id_salt("cards").auto_shrink([false, false]);
@@ -341,8 +347,12 @@ impl Cards {
     }
 }
 
-pub fn count(scenes: usize) -> String {
-    format!("{scenes} {}", if scenes == 1 { tr("scene") } else { tr("scenes") })
+pub fn scene_count(scenes: usize) -> String {
+    count!(scenes, "{n} scene", "{n} scenes")
+}
+/// "5 scenes  ·  1,200 words"
+pub fn sums(scenes: usize, words: usize) -> String {
+    format!("{}  ·  {}", scene_count(scenes), count!(words, "{n} word", "{n} words"))
 }
 
 /// The place for a new card after the last one of a chapter.
@@ -361,7 +371,7 @@ fn add_scene(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, rows: &[Row], b: &Block,
         return;
     }
     let chapter = b.head.map(|h| tree::name(cx.book, rows[h].id, rows[h].number));
-    let name = chapter.map_or(tr("Add scene").into(), |c| format!("{} {c}", tr("Add a scene to")));
+    let name = chapter.map_or(tr("Add scene").into(), |c| tr!("Add a scene to {chapter}", chapter = c));
     let r = ui.interact(
         rect,
         Id::unique(("board-add", b.parent, b.cards.first().map(|c| rows[*c].id))),

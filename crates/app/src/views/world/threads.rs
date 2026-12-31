@@ -1,10 +1,10 @@
 //! Plotlines and labels: the list on the left, and the page of one of them.
 
 use super::{
-    Act, Item, count, list,
+    Act, Item, list,
     page::{GAP, WIDE, side},
     picture::Pictures,
-    story, typed,
+    scene_count, story, typed,
 };
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
 use eframe::egui::*;
@@ -44,7 +44,9 @@ pub fn list(
                 ui.add_space(4.0);
                 ui.label(widgets::text(head, 12.0, 600.0, t.muted));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::quiet_named(ui, &t, icons::PLUS, tr("New"), new, None).clicked() {
+                    if widgets::quiet_named(ui, &t, icons::PLUS, tr("New##button that adds one"), new, None)
+                        .clicked()
+                    {
                         act = Some(add);
                     }
                 });
@@ -89,7 +91,7 @@ fn row(ui: &mut Ui, cx: &Cx, t: &Theme, item: Item, scenes: usize, selected: boo
     widgets::paint_line(ui, left, y, line);
     let act = list::menu(&r, t, item);
     let (clicked, twice) = (r.clicked(), r.double_clicked());
-    r.on_hover_text(format!("{name}: {}", count(scenes, tr("scene"), tr("scenes"))));
+    r.on_hover_text(tr!("{label}: {value}", label = name, value = scene_count(scenes)));
     act.or(twice.then_some(Act::Rename(item))).or(clicked.then_some(Act::Select(item)))
 }
 
@@ -110,7 +112,7 @@ pub fn page(
     ui.horizontal(|ui| {
         ui.label(widgets::text(if plot { tr("Plotline") } else { tr("Label") }, 12.5, 500.0, t.muted));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let r = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("More"), false);
+            let r = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("More##menu"), false);
             widgets::menu(&r, 170.0, |ui| act = list::more(ui, &t, item));
         });
     });

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{count, msg, number, tr},
     icons, widgets,
 };
 use eframe::egui::{self, *};
@@ -65,7 +65,7 @@ impl TimelineView {
         let renamed = r.changed();
         let recoloured = widgets::colors(ui, &t, &mut color);
         if renamed || recoloured {
-            cx.edit_run(if renamed { "rename" } else { "colour" }, None, |b| match key {
+            cx.edit_run(if renamed { msg!("rename") } else { msg!("colour") }, None, |b| match key {
                 Key::Sheet(s) => {
                     if let Some(s) = b.sheet_mut(s) {
                         (s.name, s.color) = (name, color);
@@ -120,19 +120,16 @@ impl TimelineView {
             return;
         };
         let used = edit::used(cx.book, Key::Plotline(id));
-        let scenes = if used == 1 { tr("scene belongs") } else { tr("scenes belong") };
-        let body = format!(
-            "{used} {scenes} {} “{name}”. {}",
-            tr("to"),
-            tr("The scenes stay, only the plotline goes. You can undo this.")
-        );
+        let scenes =
+            count!(used, "{n} scene belongs to “{name}”.", "{n} scenes belong to “{name}”.", name = name);
+        let body = format!("{scenes} {}", tr("The scenes stay, only the plotline goes. You can undo this."));
         if let Some(yes) = widgets::confirm(
             ctx,
             &cx.theme,
             "delete-plotline",
             tr("Delete this plotline?"),
             &body,
-            tr("Delete"),
+            tr("Delete##verb"),
         ) {
             self.asking = None;
             if yes {
@@ -146,13 +143,14 @@ impl TimelineView {
         let Some(link) = cx.book.links.iter().find(|l| l.id == id).cloned() else { return false };
         let (Some(from), Some(to)) = (cx.book.get(link.from), cx.book.get(link.to)) else { return false };
         let (from, to) = (scene_name(from).to_owned(), scene_name(to).to_owned());
-        for (label, name) in [(tr("Cause"), &from), (tr("Effect"), &to)] {
+        let ends = [(tr("Cause##of another scene"), &from), (tr("Effect##of another scene"), &to)];
+        let label = |s: &str| widgets::text(s, 11.5, 500.0, t.muted);
+        let width = |s: &str| widgets::line(ui, label(s), 120.0).size().x.ceil();
+        let width = ends.iter().map(|e| width(e.0)).fold(44.0, f32::max);
+        for (what, name) in ends {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.add_sized(
-                    [44.0, 16.0],
-                    Label::new(widgets::text(label, 11.5, 500.0, t.muted)).halign(Align::Min),
-                );
+                ui.add_sized([width, 16.0], Label::new(label(what)).truncate().halign(Align::Min));
                 ui.add(Label::new(widgets::text(name, 13.0, 600.0, t.text)).truncate());
             });
         }
@@ -178,7 +176,7 @@ impl TimelineView {
         let done = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         widgets::menu_line(ui, &t);
         ui.spacing_mut().item_spacing.y = 1.0;
-        if widgets::menu_item(ui, &t, icons::REPEAT, tr("Turn around"), None).clicked() {
+        if widgets::menu_item(ui, &t, icons::REPEAT, tr("Turn around##the link"), None).clicked() {
             cx.edit("turn link", |b| edit::turn_link(b, id));
         }
         if widgets::menu_danger(ui, &t, icons::UNLINK, tr("Delete link")).clicked() {
@@ -236,9 +234,9 @@ impl TimelineView {
         if let Some(l) = lane {
             let name = &plan.lanes[l].name;
             let (icon, label) = if own || plan.holds(c, l) {
-                (icons::X, format!("{} {name}", tr("Take out of")))
+                (icons::X, tr!("Take out of {name}##a scene, out of a lane", name = name))
             } else {
-                (icons::PLUS, format!("{} {name}", tr("Add to")))
+                (icons::PLUS, tr!("Add to {name}##a scene, to a lane", name = name))
             };
             if item(icon, &label) {
                 canvas::toggle(cx, plan, c, l);
@@ -263,7 +261,7 @@ impl TimelineView {
         widgets::menu_line(ui, &t);
         if widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Move to trash")).clicked() {
             cx.edit("move to trash", |b| b.trash_node(id));
-            cx.say(tr("The scene is in the trash. You can undo this."));
+            cx.say(tr("Moved to the trash. Undo brings it back."));
         }
     }
 
@@ -286,9 +284,15 @@ fn beat(ui: &mut Ui, cx: &mut Cx, i: usize) -> bool {
     let t = cx.theme;
     let Some(beat) = cx.book.structure.as_ref().and_then(|s| s.beats.get(i)).cloned() else { return false };
     let (mut name, mut hint) = (beat.name.clone(), beat.hint.clone());
-    let place = format!("{:.0} % {}", beat.at * 100.0, tr("into the book"));
+    let place =
+        tr!("{n} % into the book##where a beat stands", n = number((beat.at * 100.0).round() as usize));
     ui.label(widgets::text(place, 11.5, 500.0, t.muted));
-    let r = widgets::field(ui, tr("Name of the beat"), tr("Name of the beat"), &mut name);
+    let r = widgets::field(
+        ui,
+        tr("Name of the beat##turning point of a plot"),
+        tr("Name of the beat##turning point of a plot"),
+        &mut name,
+    );
     let done = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let hinted = widgets::area(ui, tr("What happens here"), tr("What happens here"), &mut hint, 2).changed();
     if r.changed() || hinted {

@@ -163,7 +163,7 @@ impl Canvas {
         let at = p.at + Vec2::angled(-std::f32::consts::FRAC_PI_4) * handle_distance(p.radius);
         let id = ui.scope_id().with(("handle", p.id));
         let r = ui.interact(Rect::from_center_size(at, vec2(22.0, 22.0)), id, Sense::click_and_drag());
-        let name = format!("{} {}", tr("New relation from"), paint::name_of(cx.book, p.id));
+        let name = tr!("New relation from {name}", name = paint::name_of(cx.book, p.id));
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
         if r.clicked() {
             self.start_tie(p.id);
@@ -255,7 +255,7 @@ impl Canvas {
     pub(super) fn hint(&self, cx: &Cx) -> Option<String> {
         let Some(Drag::Tie { from, held: false }) = self.drag else { return None };
         let name = paint::name_of(cx.book, from);
-        Some(format!("{} {name}. {}", tr("Click who is tied to"), tr("Escape cancels.")))
+        Some(tr!("Click who is tied to {name}. Escape cancels.", name = name))
     }
 }
 
@@ -267,7 +267,7 @@ fn handle_distance(radius: f32) -> f32 {
 fn relation_menu(ui: &mut Ui, cx: &Cx, id: RelationId, acts: &mut Vec<Act>) {
     let t = cx.theme;
     ui.spacing_mut().item_spacing.y = 1.0;
-    if widgets::menu_item(ui, &t, icons::PENCIL, tr("Edit"), None).clicked() {
+    if widgets::menu_item(ui, &t, icons::PENCIL, tr("Edit##verb"), None).clicked() {
         acts.push(Act::Select(Selection::Relation(id)));
     }
     if widgets::menu_item(ui, &t, icons::REPEAT, tr("Swap direction"), None).clicked() {

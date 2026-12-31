@@ -63,7 +63,7 @@ impl Fields {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, id: SheetId) {
         let t = cx.theme;
         let Some(sheet) = cx.book.sheets.get(&id).cloned() else { return };
-        ui.label(widgets::title(tr("Profile"), 17.0, t.text));
+        ui.label(widgets::title(tr("Profile##facts about a character or place"), 17.0, t.text));
         let suggested = names(&templates::fields(cx.book.language, sheet.kind));
         if sheet.fields.is_empty() {
             let what = match sheet.kind {
@@ -97,7 +97,7 @@ impl Fields {
                 });
                 let f = &sheet.fields[i];
                 if !f.value.trim().is_empty() {
-                    cx.say(format!("“{}” {}", f.name, tr("was removed. Undo brings it back.")));
+                    cx.say(tr!("“{name}” was removed. Undo brings it back.", name = f.name));
                 }
             }
             Some(Change::Move(from, to)) => {
@@ -228,7 +228,12 @@ impl Fields {
         let t = cx.theme;
         let mut change = None;
         let all = ui.available_rect_before_wrap();
-        let name_width = (all.width() * 0.27).clamp(88.0, 160.0);
+        // No word is cut in two.
+        let names = cx.book.sheets.get(&id).into_iter().flat_map(|s| &s.fields);
+        let words = names.flat_map(|f| f.name.split_whitespace());
+        let wide = |w: &str| widgets::line(ui, widgets::text(w, 13.0, 400.0, t.muted), 160.0).size().x;
+        let longest = words.map(wide).fold(0.0, f32::max) + 2.0 * INSET + 2.0;
+        let name_width = (all.width() * 0.27).max(longest).clamp(88.0, 160.0);
         let shown_name = if f.name.trim().is_empty() { tr("Field without a name") } else { f.name.trim() };
         let column = |ui: &mut Ui, x: f32, width: f32, add: &mut dyn FnMut(&mut Ui) -> Response| {
             let rect = Rect::from_min_size(pos2(x, all.top() + PAD), vec2(width, f32::INFINITY));
@@ -298,7 +303,13 @@ impl Fields {
             }
         };
         let g = ui.interact(grip, at(i, Part::Name).with("grip"), Sense::click_and_drag());
-        g.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {shown_name}", tr("Move"))));
+        g.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                true,
+                tr!("Move {field}##a line of the profile", field = shown_name),
+            )
+        });
         icon(ui, &g, icons::GRIP_VERTICAL);
         if g.drag_started_by(PointerButton::Primary) {
             self.drag = Some(i);
@@ -319,7 +330,13 @@ impl Fields {
         });
         let x = Rect::from_center_size(pos2(all.right() - 13.0, middle), vec2(26.0, 28.0));
         let x = ui.interact(x, at(i, Part::Name).with("remove"), Sense::click());
-        x.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {shown_name}", tr("Remove"))));
+        x.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                true,
+                tr!("Remove {field}##a line of the profile", field = shown_name),
+            )
+        });
         icon(ui, &x, icons::X);
         if x.on_hover_text(tr("Remove field")).clicked() {
             change = Some(Change::Remove(i));
@@ -377,7 +394,7 @@ fn suggestion(ui: &mut Ui, t: &Theme, name: &str) -> Response {
     let label = widgets::text(format!("{}  {name}", icons::PLUS), 12.0, 500.0, t.muted);
     let b = Button::new(label).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, t.line));
     let r = ui.add(b.corner_radius(12).min_size(vec2(0.0, 24.0)).wrap_mode(TextWrapMode::Extend));
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", tr("Add field"))));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr!("Add field: {name}", name = name)));
     r
 }
 

@@ -144,15 +144,19 @@ impl TimelineView {
             Hit::Cell(c, l) => {
                 let (lane, title) = (&plan.lanes[l].name, scene_name(scene(c)));
                 let text = if plan.holds(c, l) {
-                    format!("{} {lane} {} “{title}”", tr("Take"), tr("out of"))
+                    tr!(
+                        "Take {lane} out of “{scene}”##a character, plotline or place",
+                        lane = lane,
+                        scene = title
+                    )
                 } else {
-                    format!("{} {lane} {} “{title}”", tr("Add"), tr("to"))
+                    tr!("Add {lane} to “{scene}”##a character, plotline or place", lane = lane, scene = title)
                 };
                 quiet(ui, text);
             }
             Hit::Gap(_, l) if plan.lanes[l].key == Key::Without => _ = quiet(ui, tr("New scene here").into()),
             Hit::Gap(_, l) => {
-                quiet(ui, format!("{} {}", tr("New scene here for"), plan.lanes[l].name));
+                quiet(ui, tr!("New scene here for {lane}", lane = plan.lanes[l].name));
             }
             Hit::Link(id) => {
                 let Some(l) = plan.links.iter().find(|l| l.id == id) else { return };

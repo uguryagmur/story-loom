@@ -3,7 +3,7 @@
 use super::{Act, Selection, edits, kinds, paint, people, presence, scene_picker, tidy};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     playback::{Moment, cut},
     views::publish::books::spine,
@@ -45,15 +45,15 @@ fn relation(ui: &mut Ui, cx: &mut Cx, id: RelationId, moment: &Moment, acts: &mu
     heading(ui, cx, tr("Relation"), acts);
     ui.spacing_mut().item_spacing.y = 4.0;
     let mut end = |ui: &mut Ui, cx: &mut Cx, sheet: SheetId, about: &str| {
-        let name = format!("{} {}", tr("Select"), paint::name_of(cx.book, sheet));
+        let name = tr!("Select {name}", name = paint::name_of(cx.book, sheet));
         if ui.push_id(sheet, |ui| people::row(ui, cx, sheet, about, &name, Sense::click())).inner.clicked() {
             acts.push(Act::Select(Selection::one(sheet)));
         }
     };
     let above = tidy::stands_above(cx.book.language, &r);
     let (first, second) = match r.kind {
-        RelationKind::Command => (tr("Leads"), tr("Follows")),
-        RelationKind::Family if above => (tr("Above when you tidy up"), tr("Below")),
+        RelationKind::Command => (tr("Gives the orders"), tr("Takes the orders")),
+        RelationKind::Family if above => (tr("Above when you tidy up"), tr("Below##in a family tree")),
         _ => ("", ""),
     };
     end(ui, cx, r.from, first);
@@ -62,7 +62,7 @@ fn relation(ui: &mut Ui, cx: &mut Cx, id: RelationId, moment: &Moment, acts: &mu
         acts.push(Act::Swap(id));
     }
 
-    widgets::section(ui, &t, tr("Kind"));
+    widgets::section(ui, &t, tr("Kind##of relation"));
     let mut kind = r.kind;
     if ui.scope(|ui| kinds::picker(ui, &t, &mut kind)).inner {
         cx.edit("kind of relation", |b| {
@@ -71,9 +71,14 @@ fn relation(ui: &mut Ui, cx: &mut Cx, id: RelationId, moment: &Moment, acts: &mu
             }
         });
     }
-    widgets::section(ui, &t, tr("Label"));
+    widgets::section(ui, &t, tr("Label##word on the line of a relation"));
     let mut label = r.label.clone();
-    let field = widgets::field(ui, tr("Label"), tr("In a word: sisters, sworn to…"), &mut label);
+    let field = widgets::field(
+        ui,
+        tr("Label##word on the line of a relation"),
+        tr("In a word: sisters, sworn to…"),
+        &mut label,
+    );
     if field.changed() {
         cx.edit_run("label of relation", None, |b| {
             if let Some(r) = edits::relation(b, id) {
@@ -110,7 +115,11 @@ fn person(ui: &mut Ui, cx: &mut Cx, id: SheetId, moment: &Moment, acts: &mut Vec
         }
     });
     ui.spacing_mut().item_spacing.y = 4.0;
-    if widgets::secondary(ui, &t, icons::USER, tr("Open character page")).clicked() {
+    let open = ui.scope(|ui| {
+        ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+        widgets::secondary(ui, &t, icons::USER, tr("Open character page"))
+    });
+    if open.inner.clicked() {
         acts.push(Act::Open(id));
     }
 
@@ -121,11 +130,11 @@ fn person(ui: &mut Ui, cx: &mut Cx, id: SheetId, moment: &Moment, acts: &mut Vec
         let other = if r.from == id { r.to } else { r.from };
         let about = match (r.kind, r.from == id) {
             _ if !r.label.trim().is_empty() => r.label.trim(),
-            (RelationKind::Command, true) => tr("Follows"),
-            (RelationKind::Command, false) => tr("Leads"),
+            (RelationKind::Command, true) => tr("Takes the orders"),
+            (RelationKind::Command, false) => tr("Gives the orders"),
             (kind, _) => kinds::name(kind),
         };
-        let name = format!("{} {}", tr("Relation:"), paint::describe(cx.book, &r));
+        let name = tr!("Relation: {what}", what = paint::describe(cx.book, &r));
         let row = ui.push_id(r.id, |ui| people::row(ui, cx, other, about, &name, Sense::click())).inner;
         let at = row.rect.right_center() - vec2(16.0, 0.0);
         let (icon, color) = (kinds::icon(r.kind), kinds::color(&t, r.kind));
@@ -148,12 +157,12 @@ fn person(ui: &mut Ui, cx: &mut Cx, id: SheetId, moment: &Moment, acts: &mut Vec
 }
 
 fn several(ui: &mut Ui, cx: &mut Cx, who: &BTreeSet<SheetId>, acts: &mut Vec<Act>) {
-    heading(ui, cx, &format!("{} {}", who.len(), tr("characters")), acts);
+    heading(ui, cx, &count!(who.len(), "{n} character", "{n} characters"), acts);
     let hint = tr("Drag one of them to move them all.");
     ui.label(widgets::text(hint, 12.5, 400.0, cx.theme.muted));
     ui.spacing_mut().item_spacing.y = 4.0;
     for id in who {
-        let name = format!("{} {}", tr("Select"), paint::name_of(cx.book, *id));
+        let name = tr!("Select {name}", name = paint::name_of(cx.book, *id));
         if ui.push_id(id, |ui| people::row(ui, cx, *id, "", &name, Sense::click())).inner.clicked() {
             acts.push(Act::Select(Selection::one(*id)));
         }
@@ -212,7 +221,7 @@ fn books(ui: &mut Ui, cx: &Cx, span: &Span, moment: &Moment) {
             let mut painter = ui.painter().clone();
             painter.set_opacity(if on { 1.0 } else { 0.45 });
             spine(ui, &painter, &t, rect.left(), rect.center().y, &book);
-            let holds = if on { book.name } else { format!("{} {}", tr("Not in"), book.name) };
+            let holds = if on { book.name } else { tr!("Not in {book}", book = book.name) };
             r.widget_info(|| WidgetInfo::labeled(Role::Image, true, &holds));
             r.on_hover_text(holds);
         }

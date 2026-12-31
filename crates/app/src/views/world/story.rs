@@ -1,10 +1,10 @@
 //! Where in the story someone or something appears.
 
-use super::{Act, Item, count, outdent, picture::Pictures};
+use super::{Act, Item, outdent, picture::Pictures, scene_count};
 use crate::tree;
 use crate::{
     cx::{Command, Cx, View},
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::Theme,
     widgets,
@@ -169,11 +169,17 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
     let pov = story.seen.iter().filter(|s| s.pov).count();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 26.0;
-        figure(ui, &t, story.seen.len(), if story.seen.len() == 1 { tr("scene") } else { tr("scenes") });
+        let (scenes, words) = (story.seen.len(), story.words);
+        figure(ui, &t, scenes, &count!(scenes, "scene##below its number", "scenes##below their number"));
         if pov > 0 {
-            figure(ui, &t, pov, tr("as point of view"));
+            let what = count!(
+                pov,
+                "as point of view##below the number of scenes",
+                "as point of view##below the number of scenes"
+            );
+            figure(ui, &t, pov, &what);
         }
-        figure(ui, &t, story.words, if story.words == 1 { tr("word") } else { tr("words") });
+        figure(ui, &t, words, &count!(words, "word##below its number", "words##below their number"));
     });
     ui.add_space(4.0);
     strip(ui, cx, story, color);
@@ -181,16 +187,20 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
     if let ([first, .., last], true) = (&story.seen[..], long) {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.spacing_mut().interact_size.y = 24.0;
-        for (what, seen) in [(tr("First"), first), (tr("Last"), last)] {
+        let ends = [(tr("First##scene"), first), (tr("Last##scene"), last)];
+        let label = |ui: &Ui, s: &str| widgets::line(ui, widgets::text(s, 12.0, 450.0, t.muted), 80.0);
+        let width = ends.iter().map(|e| label(ui, e.0).size().x.ceil() + 6.0).fold(34.0, f32::max);
+        for (what, seen) in ends {
             ui.horizontal(|ui| {
-                let label = widgets::line(ui, widgets::text(what, 12.0, 450.0, t.muted), 60.0);
-                let (rect, _) = ui.allocate_exact_size(vec2(34.0, 22.0), Sense::hover());
+                let label = label(ui, what);
+                let (rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
                 widgets::paint_line(ui, rect.left(), rect.center().y, label);
                 let name = widgets::text(scene_name(cx.book, seen.scene), 13.0, 500.0, t.text);
                 let r = ui.add(Label::new(name).truncate().sense(Sense::click()));
                 let r = r.on_hover_cursor(CursorIcon::PointingHand);
                 r.widget_info(|| {
-                    let label = format!("{what}: {}", scene_name(cx.book, seen.scene));
+                    let label =
+                        tr!("{label}: {value}", label = what, value = scene_name(cx.book, seen.scene));
                     WidgetInfo::labeled(Role::Link, true, label)
                 });
                 if r.hovered() {
@@ -232,9 +242,9 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
     });
     if long {
         let label = if few {
-            format!("{} {}", tr("Show all"), count(story.seen.len(), tr("scene"), tr("scenes")))
+            count!(story.seen.len(), "Show {n} scene", "Show all {n} scenes")
         } else {
-            tr("Show fewer").into()
+            tr("Show fewer##scenes").into()
         };
         let icon = if few { icons::CHEVRON_DOWN } else { icons::CHEVRON_UP };
         if widgets::quiet(ui, &t, icon, &label).clicked() {
@@ -280,7 +290,11 @@ fn scene_row(ui: &mut Ui, cx: &mut Cx, s: &Seen) {
         let eye = Rect::from_center_size(at, vec2(24.0, 24.0));
         let eye = ui.interact(eye, r.id.with("pov"), Sense::hover());
         eye.widget_info(|| {
-            WidgetInfo::labeled(Role::Image, true, format!("{}: {name}", tr("Point of view")))
+            WidgetInfo::labeled(
+                Role::Image,
+                true,
+                tr!("{label}: {value}", label = tr("Point of view"), value = name),
+            )
         });
         eye.on_hover_text(tr("Told from this point of view"));
         right -= 26.0;
@@ -359,8 +373,7 @@ pub(super) fn company(
     ui.label(widgets::title(head, 17.0, t.text));
     ui.spacing_mut().item_spacing.y = 0.0;
     for (id, n) in story.company.iter().take(5) {
-        let n = count(*n, tr("scene"), tr("scenes"));
-        act = person(ui, cx, pictures, *id, &n, "").or(act);
+        act = person(ui, cx, pictures, *id, &scene_count(*n), "").or(act);
     }
     act
 }
@@ -389,13 +402,13 @@ fn person(ui: &mut Ui, cx: &Cx, pictures: &mut Pictures, id: SheetId, more: &str
 
 fn bond(b: &Bond) -> (&'static str, &str) {
     let (icon, name) = match b.kind {
-        RelationKind::Family => (icons::HOUSE, tr("Family")),
-        RelationKind::Love => (icons::HEART, tr("Love")),
-        RelationKind::Friend => (icons::HANDSHAKE, tr("Friend")),
-        RelationKind::Rival => (icons::SWORDS, tr("Rival")),
+        RelationKind::Family => (icons::HOUSE, tr("Family##kind of relation")),
+        RelationKind::Love => (icons::HEART, tr("Love##kind of relation")),
+        RelationKind::Friend => (icons::HANDSHAKE, tr("Friend##kind of relation")),
+        RelationKind::Rival => (icons::SWORDS, tr("Rival##kind of relation")),
         RelationKind::Command if b.incoming => (icons::CROWN, tr("Gives the orders")),
         RelationKind::Command => (icons::CROWN, tr("Takes the orders")),
-        RelationKind::Other => (icons::LINK_2, tr("Connected")),
+        RelationKind::Other => (icons::LINK_2, tr("Connected##some relation")),
     };
     (icon, if b.label.is_empty() { name } else { &b.label })
 }

@@ -136,13 +136,13 @@ impl Page {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 ui.horizontal(|ui| {
                     let what = match kind {
-                        SheetKind::Character => tr("Character"),
-                        SheetKind::Place => tr("Place"),
-                        SheetKind::Note => tr("Note"),
+                        SheetKind::Character => tr("Character##of a story"),
+                        SheetKind::Place => tr("Place##of a story"),
+                        SheetKind::Note => tr("Note##page with an idea or research"),
                     };
                     ui.label(widgets::text(what, 12.5, 500.0, t.muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let r = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("More"), false);
+                        let r = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("More##menu"), false);
                         widgets::menu(&r, 170.0, |ui| act = list::more(ui, &t, Item::Sheet(id)));
                     });
                 });

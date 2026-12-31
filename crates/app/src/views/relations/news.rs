@@ -5,7 +5,13 @@ use super::{
     paint::{self, Person},
     presence,
 };
-use crate::{cx::Cx, i18n::tr, icons, views::publish::books::spine, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    views::publish::books::spine,
+    widgets,
+};
 use eframe::egui::*;
 
 /// Lines of news before the rest is only counted.
@@ -28,8 +34,12 @@ fn news(cx: &Cx, look: &Look) -> Vec<News> {
     for n in chart.nodes.iter().filter(|n| on(n.sheet)) {
         let state = presence::of(&n.span, look.moment);
         if state.new || state.ended {
-            let does = if state.new { tr("comes into the story") } else { tr("has left the story") };
-            let text = format!("{} {does}", paint::name_of(cx.book, n.sheet));
+            let name = paint::name_of(cx.book, n.sheet);
+            let text = if state.new {
+                tr!("{name} comes into the story", name = name)
+            } else {
+                tr!("{name} has left the story", name = name)
+            };
             let select = Selection::one(n.sheet);
             out.push(News { icon: icons::USER, color: t.accent, text, over: state.ended, select });
         }
@@ -58,15 +68,29 @@ pub fn plate(ui: &Ui, cx: &Cx, canvas: Rect, look: &Look, people: &[Person], act
     all.truncate(MOST);
     let room = (canvas.width() * 0.42).min(330.0);
     let head = book.map(|b| (b, widgets::line(ui, widgets::title(&b.name, 14.0, t.text), room - 42.0)));
+    let word = |over: bool| {
+        let (word, ink) = if over {
+            (tr("Over##ends in this scene"), t.muted)
+        } else {
+            (tr("New##starts in this scene"), t.accent)
+        };
+        (word, widgets::line(ui, widgets::text(word, 11.0, 650.0, ink), 80.0))
+    };
+    // The words stand in a column of their own, before the sign and the text.
+    let column = word(false).1.size().x.max(word(true).1.size().x).max(34.0) + 28.0;
     let line = |n: &News| {
         let color = if n.over { t.muted } else { t.text };
-        widgets::line(ui, widgets::text(&n.text, 12.5, 500.0, color), room - 90.0)
+        widgets::line(ui, widgets::text(&n.text, 12.5, 500.0, color), room - column - 28.0)
     };
     let lines: Vec<_> = all.iter().map(line).collect();
     let rest = (more > 0).then(|| {
-        widgets::line(ui, widgets::text(format!("+{more} {}", tr("more")), 12.0, 450.0, t.muted), 90.0)
+        widgets::line(
+            ui,
+            widgets::text(count!(more, "+{n} more", "+{n} more"), 12.0, 450.0, t.muted),
+            room - 20.0,
+        )
     });
-    let wide = lines.iter().map(|l| l.size().x + 90.0).fold(0.0, f32::max);
+    let wide = lines.iter().map(|l| l.size().x + column + 28.0).fold(0.0, f32::max);
     let wide = head.as_ref().map_or(wide, |h| wide.max(h.1.size().x + 42.0));
     let rows = lines.len() as f32 * ROW + if rest.is_some() { ROW } else { 0.0 };
     let top = if head.is_some() { 31.0 } else { 6.0 };
@@ -83,7 +107,7 @@ pub fn plate(ui: &Ui, cx: &Cx, canvas: Rect, look: &Look, people: &[Person], act
     let rect = corner(corners.into_iter().min_by_key(covers).unwrap_or(corners[0]), size);
     let id = ui.scope_id().with("news");
     let r = ui.interact(rect, id, Sense::click_and_drag());
-    let spoken = book.map_or(tr("New in this scene").into(), |b| format!("{} {}", tr("Scene in"), b.name));
+    let spoken = book.map_or(tr("New in this scene").into(), |b| tr!("Scene in {book}", book = b.name));
     r.widget_info(|| WidgetInfo::labeled(Role::Note, true, &spoken));
 
     ui.painter().add(t.shadow(8).as_shape(rect, 10));
@@ -106,16 +130,16 @@ pub fn plate(ui: &Ui, cx: &Cx, canvas: Rect, look: &Look, people: &[Person], act
             painter.rect_filled(rect, 6.0, t.hover);
             ui.set_cursor_icon(CursorIcon::PointingHand);
         }
-        let (word, ink) = if n.over { (tr("Over"), t.muted) } else { (tr("New"), t.accent) };
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{word}: {}", n.text)));
-        let word = widgets::line(ui, widgets::text(word, 11.0, 650.0, ink), 34.0);
-        painter.galley(pos2(rect.left() + 6.0, y - word.size().y / 2.0), word, ink);
-        let at = pos2(rect.left() + 48.0, y);
+        let (word, sign) = word(n.over);
+        let name = tr!("{label}: {value}", label = word, value = n.text);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        painter.galley(pos2(rect.left() + 6.0, y - sign.size().y / 2.0), sign, t.text);
+        let at = pos2(rect.left() + column - 14.0, y);
         painter.text(at, Align2::CENTER_CENTER, n.icon, FontId::proportional(12.5), n.color);
         let size = line.size();
-        painter.galley(pos2(rect.left() + 62.0, y - size.y / 2.0), line, t.text);
+        painter.galley(pos2(rect.left() + column, y - size.y / 2.0), line, t.text);
         if n.over {
-            let x = rect.left() + 62.0;
+            let x = rect.left() + column;
             painter.hline(x..=x + size.x, y, Stroke::new(1.0, t.muted));
         }
         if r.clicked() {

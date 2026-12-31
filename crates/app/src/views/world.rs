@@ -8,7 +8,13 @@ mod remove;
 mod story;
 mod threads;
 
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, msg, tr, tr_in},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 use list::List;
 use loom_core::{Book, CommentId, LabelId, Named, PlotlineId, Rgb, SheetId, SheetKind, Text};
@@ -136,7 +142,7 @@ impl WorldView {
                 (Tab::Characters, tr("Characters")),
                 (Tab::Places, tr("Places")),
                 (Tab::Notes, tr("Notes")),
-                (Tab::Threads, tr("Threads")),
+                (Tab::Threads, tr("Threads##plotlines and labels")),
             ];
             ui.scope(|ui| widgets::tabs(ui, &t, &mut tab, &tabs));
             ui.add_space(2.0);
@@ -230,15 +236,15 @@ impl WorldView {
             }
             Act::NewSheet(kind) => {
                 let label = match kind {
-                    SheetKind::Character => "new character",
-                    SheetKind::Place => "new place",
-                    SheetKind::Note => "new note",
+                    SheetKind::Character => msg!("add character"),
+                    SheetKind::Place => msg!("add place"),
+                    SheetKind::Note => msg!("add note"),
                 };
                 let id = cx.edit(label, |b| b.add_sheet(kind, ""));
                 self.added(cx, Item::Sheet(id));
             }
             Act::NewPlotline => {
-                let id = cx.edit("new plotline", |b| {
+                let id = cx.edit("add plotline", |b| {
                     let (id, color) = (b.new_id(), Rgb::nth(b.plotlines.len()));
                     b.plotlines.insert(id, Named { name: String::new(), color });
                     id
@@ -246,7 +252,7 @@ impl WorldView {
                 self.added(cx, Item::Plotline(id));
             }
             Act::NewLabel => {
-                let id = cx.edit("new label", |b| {
+                let id = cx.edit("add label", |b| {
                     let (id, color) = (b.new_id(), Rgb::nth(b.labels.len()));
                     b.labels.insert(id, Named { name: String::new(), color });
                     id
@@ -284,7 +290,7 @@ impl WorldView {
         let shown = self.list.shown();
         let at = shown.iter().position(|i| *i == item);
         let next = at.and_then(|i| shown.get(i + 1).or(shown.get(i.checked_sub(1)?))).copied();
-        let message = format!("“{}” {}", item.name(cx.book), tr("was deleted. Undo brings it back."));
+        let message = tr!("“{name}” was deleted. Undo brings it back.", name = item.name(cx.book));
         match item {
             Item::Sheet(id) => {
                 cx.edit("delete sheet", |b| b.remove_sheet(id));
@@ -303,7 +309,7 @@ impl WorldView {
 fn duplicate(book: &mut Book, id: SheetId) -> Option<SheetId> {
     let mut sheet = (**book.sheets.get(&id)?).clone();
     if !sheet.name.is_empty() {
-        sheet.name = format!("{} {}", sheet.name, tr("(copy)"));
+        sheet.name = tr_in(book.language, msg!("{name} (copy)")).replace("{name}", &sheet.name);
     }
     own_comments(book, &mut sheet.notes);
     let new: SheetId = book.new_id();
@@ -418,9 +424,8 @@ fn one_line(value: &mut String) {
     }
 }
 
-/// "1 scene", "5 scenes"
-fn count(n: usize, one: &'static str, many: &'static str) -> String {
-    format!("{} {}", widgets::number(n), if n == 1 { one } else { many })
+fn scene_count(n: usize) -> String {
+    count!(n, "{n} scene", "{n} scenes")
 }
 
 #[cfg(test)]

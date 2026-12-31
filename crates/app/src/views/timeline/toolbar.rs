@@ -5,7 +5,11 @@ use super::{
     edit::{self, Beside},
     plan::{By, Key, Plan},
 };
-use crate::{cx::Cx, i18n::tr, icons, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, msg, number, tr, tr_in},
+    icons, widgets,
+};
 use eframe::egui::{self, *};
 use loom_core::templates;
 
@@ -27,14 +31,13 @@ impl TimelineView {
             self.structure_menu(ui, cx, if wide { 190.0 } else { 136.0 });
             let wrong: Vec<_> = plan.links.iter().filter(|l| l.wrong).collect();
             if !wrong.is_empty() {
-                let label = match (wide, wrong.len()) {
-                    (false, n) => format!("{}  {n}", icons::TRIANGLE_ALERT),
-                    (_, 1) => format!("{}  1 {}", icons::TRIANGLE_ALERT, tr("link to check")),
-                    (_, n) => format!("{}  {n} {}", icons::TRIANGLE_ALERT, tr("links to check")),
-                };
+                let n = wrong.len();
+                let name = count!(n, "{n} link to check", "{n} links to check");
+                let label = if wide { name.clone() } else { number(n) };
+                let label = format!("{}  {label}", icons::TRIANGLE_ALERT);
                 let button = Button::new(widgets::text(label, 12.5, 600.0, t.danger));
                 let r = ui.add(button.frame_when_inactive(false));
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr("Links to check")));
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
                 let hint = tr("An effect happens before its cause. Click to go there.");
                 if r.on_hover_text(hint).clicked() {
                     // One after the other, starting after the selected scene.
@@ -52,8 +55,12 @@ impl TimelineView {
                     self.panel = !self.panel;
                 }
                 ui.add_space(4.0);
-                let new =
-                    widgets::primary(ui, &t, icons::PLUS, if wide { tr("New scene") } else { tr("Scene") });
+                let new = widgets::primary(
+                    ui,
+                    &t,
+                    icons::PLUS,
+                    if wide { tr("New scene") } else { tr("Scene##button that adds one") },
+                );
                 let new = new.on_hover_text(format!(
                     "{}  {}",
                     tr("New scene after the selected one"),
@@ -92,8 +99,15 @@ impl TimelineView {
     fn structure_menu(&mut self, ui: &mut Ui, cx: &mut Cx, width: f32) {
         let t = cx.theme;
         let now = cx.book.structure.as_ref().map(|s| s.name.clone());
-        let label = now.as_deref().unwrap_or(tr("Structure"));
-        let r = widgets::dropdown(ui, &t, icons::MILESTONE, tr("Structure"), label, width);
+        let label = now.as_deref().unwrap_or(tr("Structure##of the plot, such as three acts"));
+        let r = widgets::dropdown(
+            ui,
+            &t,
+            icons::MILESTONE,
+            tr("Structure##of the plot, such as three acts"),
+            label,
+            width,
+        );
         widgets::menu(&r, 240.0, |ui| {
             for s in templates::structures(cx.book.language) {
                 let on = now.as_ref() == Some(&s.name);
@@ -123,7 +137,12 @@ impl TimelineView {
         let selected = self.plan.as_ref().and_then(|p| p.1.column(cx.nav.node?));
         let column = selected.map_or(grid.column_at(grid.area.center().x), |c| c as f32);
         let at = column / grid.columns.max(1) as f32;
-        let i = cx.edit("add beat", |b| edit::add_beat(b, tr("New beat"), tr("My structure"), at));
+        let i = cx.edit("add beat", |b| {
+            let say = |text| tr_in(b.language, text);
+            let (beat, structure) =
+                (say(msg!("New beat##turning point of a plot")), say(msg!("My structure##of a plot")));
+            edit::add_beat(b, beat, structure, at)
+        });
         let x = grid.x(at.min(1.0) * grid.columns as f32).clamp(grid.area.left(), grid.area.right());
         let anchor = Rect::from_center_size(pos2(x, grid.area.top()), vec2(20.0, 4.0));
         self.popover = Some((super::About::Beat(i), anchor));

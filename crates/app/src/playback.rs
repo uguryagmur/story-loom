@@ -2,6 +2,7 @@
 
 use crate::{
     cx::{Cx, Playhead},
+    filter_bar::dropdown_width,
     i18n::tr,
     icons,
     theme::mix,
@@ -335,7 +336,11 @@ fn controls(ui: &mut Ui, cx: &mut Cx, line: &Line) {
         step_by(cx, line, false);
     }
     let on = cx.nav.playhead.playing;
-    let (icon, label) = if on { (icons::PAUSE, tr("Pause")) } else { (icons::PLAY, tr("Play")) };
+    let (icon, label) = if on {
+        (icons::PAUSE, tr("Pause##button"))
+    } else {
+        (icons::PLAY, tr("Play##the story, scene by scene"))
+    };
     if widgets::tool(ui, &t, icon, label, Some(PLAY), on).clicked() {
         play_or_pause(&mut cx.nav.playhead, line);
     }
@@ -362,14 +367,18 @@ fn name(ui: &mut Ui, cx: &mut Cx) {
     if let Some(book) = moment.book() {
         let (rect, r) = ui.allocate_exact_size(vec2(17.0, 26.0), Sense::hover());
         spine(ui, ui.painter(), &t, rect.left(), rect.center().y, book);
-        r.widget_info(|| WidgetInfo::labeled(Role::Image, true, format!("{} {}", tr("Now in"), book.name)));
+        r.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr!("Now in {book}", book = book.name)));
         r.on_hover_text(&book.name);
     }
     if ui.available_width() < 60.0 {
         return;
     }
     if let Some(now) = moment.now {
-        let place = format!("{} {} {}", now + 1, tr("of"), moment.line.shown.len());
+        let place = tr!(
+            "{n} of {all}##scene 3 of 12",
+            n = widgets::number(now + 1),
+            all = widgets::number(moment.line.shown.len())
+        );
         ui.label(widgets::text(place, 12.0, 450.0, t.muted));
     }
     if ui.available_width() < 60.0 {
@@ -389,16 +398,19 @@ fn name(ui: &mut Ui, cx: &mut Cx) {
 fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
     let (t, mut order) = (cx.theme, cx.nav.playhead.order);
     let orders = [(Order::Story, "", tr("Story order")), (Order::Reading, "", tr("Reading order"))];
-    if wide {
+    let text = |s: &str| widgets::line(ui, widgets::text(s, 12.5, 600.0, t.text), f32::INFINITY).size().x;
+    let both = orders.iter().map(|o| text(o.2) + 2.0 * ui.spacing().button_padding.x).sum::<f32>() + 8.0;
+    if wide && both < 250.0 {
         // The surrounding row runs from right to left.
         let row = Layout::left_to_right(Align::Center);
-        let changed = ui.allocate_ui_with_layout(vec2(212.0, 32.0), row, |ui| {
+        let changed = ui.allocate_ui_with_layout(vec2(both, 32.0), row, |ui| {
             widgets::segmented(ui, &t, &mut order, &orders)
         });
         return changed.inner.then_some(order);
     }
     let label = orders.iter().find(|o| o.0 == order).map_or("", |o| o.2);
-    let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, 128.0);
+    let width = dropdown_width(ui, label, 128.0, 190.0);
+    let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, width);
     let mut picked = None;
     widgets::menu(&button, 160.0, |ui| {
         for (o, _, label) in orders {
