@@ -2,9 +2,10 @@
 
 use super::{
     flow::Ink,
-    fonts::{Face, Fonts, Glyph},
+    fonts::{Face, Family, Fonts},
     layout::{Layout, Sheet},
-    para::{Line, Span},
+    line::{Line, Span},
+    word::Glyph,
 };
 use crate::IoError;
 use krilla::{
@@ -12,16 +13,17 @@ use krilla::{
     color::luma,
     destination::XyzDestination,
     geom::{PathBuilder, Point, Rect, Size, Transform},
-    metadata::{Metadata, PageLayout},
+    metadata::{Metadata, PageLayout, TextDirection},
     outline::{Outline, OutlineNode},
     page::{NumberingStyle, PageLabel, PageSettings},
-    paint::Fill,
+    paint::{Fill, Stroke},
     surface::Surface,
 };
 use loom_core::{Info, Language};
 use std::num::NonZeroU32;
 
-const HAIRLINE: f32 = 0.5;
+/// Thickness of the outline that makes letters bold in a font without bold ones, in em.
+const OUTLINE: f32 = 0.03;
 
 pub fn write(layout: Layout, fonts: &Fonts, info: &Info) -> Result<Vec<u8>, IoError> {
     let settings = SerializeSettings { enable_tagging: false, ..SerializeSettings::default() };
@@ -45,8 +47,9 @@ pub fn write(layout: Layout, fonts: &Fonts, info: &Info) -> Result<Vec<u8>, IoEr
             .with_page_label(PageLabel::new(Some(style), None, NonZeroU32::new(number as u32)));
         let mut out = document.start_page_with(settings);
         if !sheet.marks.is_empty() {
-            let left = if i % 2 == 0 { page.inner } else { page.outer };
-            draw(&mut out.surface(), sheet, left, fonts);
+            let left = if (i % 2 == 0) != layout.mirrored { page.inner } else { page.outer };
+            let mirror = layout.mirrored.then_some(page.measure);
+            draw(&mut out.surface(), sheet, left, mirror, fonts);
         }
     }
 
@@ -78,6 +81,10 @@ fn metadata(info: &Info, language: Language) -> Metadata {
         .creator("StoryLoom".into())
         .producer("StoryLoom".into())
         .page_layout(PageLayout::TwoPageRight);
+    if language.rtl() {
+        // Together with this, "right" is the side of the cover: the first page stands on the left.
+        out = out.text_direction(TextDirection::RightToLeft);
+    }
     if !info.title.trim().is_empty() {
         out = out.title(info.title.trim().into());
     }
@@ -87,17 +94,22 @@ fn metadata(info: &Info, language: Language) -> Metadata {
     out
 }
 
-fn draw(surface: &mut Surface, sheet: &Sheet, left: f32, fonts: &Fonts) {
+/// With `mirror`, the width of the text, all places are counted from the right.
+fn draw(surface: &mut Surface, sheet: &Sheet, left: f32, mirror: Option<f32>, fonts: &Fonts) {
     surface.set_fill(Some(Fill { paint: luma::Color::black().into(), ..Fill::default() }));
     surface.set_stroke(None);
     for mark in &sheet.marks {
-        let (x, y) = (left + mark.x, mark.y);
+        let y = mark.y;
+        let place = |wide: f32| left + mirror.map_or(mark.x, |all| all - mark.x - wide);
         match &mark.ink {
-            Ink::Line(line) => draw_line(surface, line, x, y, fonts),
-            Ink::Rule(width) => bar(surface, x, y, *width, HAIRLINE),
+            Ink::Line(line) if mirror.is_some() => {
+                draw_line(surface, &line.clone().turned(0.0), place(0.0), y, fonts);
+            }
+            Ink::Line(line) => draw_line(surface, line, place(0.0), y, fonts),
+            Ink::Rule(width, thick) => bar(surface, place(*width), y, *width, *thick),
             Ink::Image(image, width, height) => {
                 if let Some(size) = Size::from_wh(*width, *height) {
-                    surface.push_transform(&Transform::from_translate(x, y));
+                    surface.push_transform(&Transform::from_translate(place(*width), y));
                     surface.draw_image(image.clone(), size);
                     surface.pop();
                 }
@@ -120,8 +132,10 @@ fn bar(surface: &mut Surface, x: f32, y: f32, width: f32, height: f32) {
 /// can be copied and searched.
 struct Stretch {
     x: f32,
+    y: f32,
     face: Face,
     size: f32,
+    /// In reading order, while the glyphs always run from left to right.
     text: String,
     glyphs: Vec<Glyph>,
     /// What rounding has left over, in em.
@@ -129,6 +143,19 @@ struct Stretch {
 }
 
 impl Stretch {
+    /// Adds text and tells at which byte it starts.
+    fn write(&mut self, text: &str) -> u32 {
+        if !self.face.left {
+            let start = self.text.len() as u32;
+            self.text.push_str(text);
+            return start;
+        }
+        self.text.insert_str(0, text);
+        for g in &mut self.glyphs {
+            g.text = g.text.start + text.len() as u32..g.text.end + text.len() as u32;
+        }
+        0
+    }
     /// Advances are rounded to the unit of PDF fonts, which makes files much smaller.
     fn push(&mut self, glyph: Glyph) {
         let wanted = glyph.advance + self.rest;
@@ -136,29 +163,77 @@ impl Stretch {
         self.rest = wanted - advance;
         self.glyphs.push(Glyph { advance, ..glyph });
     }
-    fn draw(self, surface: &mut Surface, y: f32, fonts: &Fonts) {
-        let (start, font) = (Point::from_xy(self.x, y), fonts.pdf_font(self.face));
-        surface.draw_glyphs(start, &self.glyphs, font, &self.text, self.size, false);
+    fn draw(self, surface: &mut Surface, fonts: &Fonts) {
+        let (start, font) = (Point::from_xy(self.x, self.y), fonts.pdf_font(self.face));
+        let outlined = fonts.is_outlined(self.face);
+        if outlined {
+            let stroke = Stroke {
+                paint: luma::Color::black().into(),
+                width: OUTLINE * self.size,
+                ..Stroke::default()
+            };
+            surface.set_stroke(Some(stroke));
+        }
+        if self.glyphs.iter().any(|g| g.text.is_empty()) {
+            let (letters, first, added) = apart(self.glyphs);
+            surface.draw_glyphs(start, &letters, font.clone(), &self.text, self.size, false);
+            let start = Point::from_xy(self.x + first * self.size, self.y);
+            surface.draw_glyphs(start, &added, font, &self.text, self.size, false);
+        } else {
+            surface.draw_glyphs(start, &self.glyphs, font, &self.text, self.size, false);
+        }
+        if outlined {
+            surface.set_stroke(None);
+        }
     }
 }
 
+/// Takes out the glyphs without text, which would tear words apart when text is copied. They come
+/// with the place of the first one.
+fn apart(glyphs: Vec<Glyph>) -> (Vec<Glyph>, f32, Vec<Glyph>) {
+    let (mut letters, mut added): (Vec<Glyph>, Vec<Glyph>) = (vec![], vec![]);
+    let (mut first, mut gap) = (0.0, 0.0);
+    for glyph in glyphs {
+        if glyph.text.is_empty() {
+            *added.last_mut().map_or(&mut first, |g| &mut g.advance) = gap;
+            gap = 0.0;
+            added.push(glyph);
+        } else {
+            gap += glyph.advance;
+            letters.push(glyph);
+        }
+    }
+    (letters, first, added)
+}
+
 fn draw_line(surface: &mut Surface, line: &Line, left: f32, y: f32, fonts: &Fonts) {
+    let mut done: Vec<Stretch> = vec![];
     let mut open: Option<Stretch> = None;
     let mut end = 0.0;
     for span in &line.spans {
-        let size = span.kind.size;
         let gap = span.x - end;
+        if gap > 0.01 && !span.spaced {
+            done.extend(open.take());
+        }
         if let Some(s) = open.as_mut().filter(|_| gap > 0.01) {
-            let at = s.text.len() as u32;
+            let at = s.write(" ");
             let id = fonts.metrics(s.face).space_glyph;
-            s.text.push(' ');
             s.push(Glyph { id, text: at..at + 1, advance: gap / s.size, dx: 0.0, dy: 0.0 });
         }
         let mut x = left + span.x;
+        let base = y - span.rise;
         for run in &span.word.runs {
-            let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) else { continue };
-            if open.as_ref().is_some_and(|s| Some(s.face) != run.face || s.size != size) {
-                open.take().into_iter().for_each(|s| s.draw(surface, y, fonts));
+            let bytes = run
+                .glyphs
+                .iter()
+                .map(|g| g.text.start)
+                .min()
+                .zip(run.glyphs.iter().map(|g| g.text.end).max());
+            let Some((from, to)) = bytes else { continue };
+            let size = span.kind.size * run.scale;
+            let fits = |s: &Stretch| Some(s.face) == run.face && s.size == size && s.y == base;
+            if open.as_ref().is_some_and(|s| !fits(s)) {
+                done.extend(open.take());
             }
             let Some(face) = run.face else {
                 for g in &run.glyphs {
@@ -169,24 +244,35 @@ fn draw_line(surface: &mut Surface, line: &Line, left: f32, y: f32, fonts: &Font
             };
             let s = open.get_or_insert_with(|| Stretch {
                 x,
+                y: base,
                 face,
                 size,
                 text: String::new(),
                 glyphs: vec![],
                 rest: 0.0,
             });
-            let (from, base) = (first.text.start, s.text.len() as u32);
-            s.text.push_str(&span.word.text[from as usize..last.text.end as usize]);
-            for g in &run.glyphs {
-                let text = g.text.start - from + base..g.text.end - from + base;
-                let advance = g.advance + span.track / size;
-                s.push(Glyph { text, advance, ..*g });
+            let at = s.write(&span.word.text[from as usize..to as usize]);
+            for (n, g) in run.glyphs.iter().enumerate() {
+                let bytes = match face.family {
+                    // Programs that copy text take the parts of a syllable for words of their own.
+                    Family::Devanagari => from..to,
+                    Family::Naskh if is_added(&run.glyphs, n) => g.text.start..g.text.start,
+                    _ => g.text.clone(),
+                };
+                let text = bytes.start - from + at..bytes.end - from + at;
+                let advance = g.advance / run.scale + span.track / size;
+                s.push(Glyph { text, advance, dx: g.dx / run.scale, dy: g.dy / run.scale, ..*g });
                 x += advance * size;
             }
         }
         end = span.x + span.width;
     }
-    open.into_iter().for_each(|s| s.draw(surface, y, fonts));
+    done.extend(open);
+    if line.left {
+        // Programs that copy text often take it in the order of the file.
+        done.reverse();
+    }
+    done.into_iter().for_each(|s| s.draw(surface, fonts));
 
     for (wanted, height) in [(Span::underlined as fn(&Span) -> bool, -0.14), (Span::struck, 0.22)] {
         for group in line.spans.chunk_by(|a, b| wanted(a) && wanted(b)).filter(|g| wanted(&g[0])) {
@@ -196,6 +282,14 @@ fn draw_line(surface: &mut Surface, line: &Line, left: f32, y: f32, fonts: &Font
             bar(surface, left + first.x, y - height * size, width, size * 0.05);
         }
     }
+}
+
+/// The dots and vowels of an Arabic letter are glyphs without a width of their own. The body of
+/// the letter stands for all of it when text is copied.
+fn is_added(glyphs: &[Glyph], n: usize) -> bool {
+    let same = |g: &&Glyph| g.text == glyphs[n].text;
+    let (before, after) = (glyphs[..n].iter().rev(), glyphs[n + 1..].iter());
+    glyphs[n].advance == 0.0 && before.take_while(same).chain(after.take_while(same)).any(|g| g.advance > 0.0)
 }
 
 /// Stands for a character that no font has.

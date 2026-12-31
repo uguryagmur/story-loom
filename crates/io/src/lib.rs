@@ -7,6 +7,16 @@ pub mod import;
 
 pub use edition::{Edition, Section, SectionKind};
 
+/// A font of the computer for Chinese, Japanese or Korean, which the program does not bring along.
+#[derive(Clone, Copy)]
+pub struct FontFile {
+    pub script: loom_core::Script,
+    pub serif: bool,
+    pub bytes: &'static [u8],
+    /// The number of the font in a collection.
+    pub index: u32,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum IoError {
     #[error("this file cannot be read: {0}")]

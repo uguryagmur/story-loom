@@ -1,5 +1,6 @@
 //! Where a word may be divided at the end of a line.
 
+use super::script::{self, Kind};
 use hypher::Lang;
 use loom_core::Language;
 use unicode_segmentation::UnicodeSegmentation;
@@ -21,7 +22,47 @@ fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '’')
 }
 fn is_letter(c: char) -> bool {
-    c.is_alphabetic() || ('\u{300}'..='\u{36f}').contains(&c)
+    let sign = |c| matches!(c, '\u{300}'..='\u{36f}' | '\u{93c}' | '\u{94d}' | '\u{200c}' | '\u{200d}');
+    c.is_alphabetic() || sign(c)
+}
+
+/// The patterns of a language, the shortest word they are used for, and how many letters stay on
+/// either line. There are none for Romanian and Indonesian, and the other languages do not divide
+/// words.
+fn patterns(language: Language) -> Option<(Lang, usize, usize, usize)> {
+    use Language::*;
+    Some(match language {
+        Turkish => (Lang::Turkish, 4, 2, 2),
+        EnglishUs | EnglishUk => (Lang::English, 5, 2, 3),
+        Czech => (Lang::Czech, 5, 2, 3),
+        Dutch => (Lang::Dutch, 5, 2, 2),
+        Finnish => (Lang::Finnish, 5, 2, 2),
+        French => (Lang::French, 5, 2, 3),
+        German => (Lang::German, 5, 2, 3),
+        Greek => (Lang::Greek, 5, 2, 2),
+        Hindi => (Lang::Hindi, 5, 2, 2),
+        Italian => (Lang::Italian, 5, 2, 2),
+        Norwegian => (Lang::Norwegian, 5, 2, 2),
+        Polish => (Lang::Polish, 5, 2, 2),
+        Portuguese => (Lang::Portuguese, 5, 2, 3),
+        Russian => (Lang::Russian, 5, 2, 2),
+        Spanish => (Lang::Spanish, 5, 2, 2),
+        Swedish => (Lang::Swedish, 5, 2, 2),
+        Ukrainian => (Lang::Ukrainian, 5, 2, 2),
+        Arabic | Chinese | Indonesian | Japanese | Korean | Romanian | Vietnamese => return None,
+    })
+}
+
+/// Whether a text ends with a word that must not be the last on its line: a preposition of one
+/// letter in Polish, Czech, Russian and Ukrainian.
+pub fn clings(before: &str, language: Language) -> bool {
+    use Language::*;
+    if !matches!(language, Polish | Czech | Russian | Ukrainian) {
+        return false;
+    }
+    let mut last = before.trim_end().chars().rev();
+    last.next().is_some_and(char::is_alphabetic)
+        && !last.next().is_some_and(|c| is_letter(c) || is_apostrophe(c))
 }
 
 /// The word without soft hyphens, and its cuts in order. Soft hyphens set by the author replace
@@ -86,14 +127,15 @@ fn syllables(word: &str, offset: usize, language: Language, out: &mut Vec<Cut>) 
         if turkish && at > 2 && opens_syllable(letters) {
             out.push(Cut { byte: offset + at, hyphen: false });
         }
-        let lang = if turkish { Lang::Turkish } else { Lang::English };
-        if letters.chars().count() >= if turkish { 4 } else { 5 } {
+        if let Some((lang, least, before, after)) = patterns(language)
+            && letters.chars().count() >= least
+        {
             // The patterns know small letters only, and the small form of İ is longer than İ.
             // Any vowel of the same length gives the same syllables.
             let plain = if turkish { letters.replace('İ', "ı") } else { letters.into() };
             let mut byte = 0;
-            for syllable in hypher::hyphenate(&plain, lang) {
-                if byte > 0 {
+            for syllable in hypher::hyphenate_bounded(&plain, lang, before, after) {
+                if byte > 0 && (language != Language::Hindi || is_between_syllables(letters, byte)) {
                     out.push(Cut { byte: offset + at + byte, hyphen: true });
                 }
                 byte += syllable.len();
@@ -101,6 +143,13 @@ fn syllables(word: &str, offset: usize, language: Language, out: &mut Vec<Cut>) 
         }
         at += part.len();
     }
+}
+
+/// Whether at least two whole syllables of a Hindi word stand on either side.
+fn is_between_syllables(letters: &str, byte: usize) -> bool {
+    let mut starts = letters.grapheme_indices(true).map(|(at, _)| at).skip(2);
+    let place = starts.position(|at| at == byte);
+    place.is_some() && starts.next().is_some()
 }
 
 /// Whether Turkish letters start with a consonant and a vowel, like "dan" but unlike "in".
@@ -112,12 +161,10 @@ fn opens_syllable(letters: &str) -> bool {
 
 /// Every place between two characters, for words that are wider than a line.
 pub fn anywhere(word: &str) -> Vec<Cut> {
+    let single = |c| is_letter(c) && script::script_of(c).is_none_or(|s| script::kind_of(s) == Kind::Letters);
     word.grapheme_indices(true)
         .skip(1)
-        .map(|(byte, next)| Cut {
-            byte,
-            hyphen: word[..byte].ends_with(is_letter) && next.starts_with(is_letter),
-        })
+        .map(|(byte, next)| Cut { byte, hyphen: word[..byte].ends_with(single) && next.starts_with(single) })
         .collect()
 }
 
@@ -159,6 +206,61 @@ mod tests {
         assert_eq!(en("don't"), "don't");
         assert_eq!(en("https://a.org/b"), "https://a.|org/|b");
         assert_eq!(en("1943"), "1943");
+    }
+
+    #[test]
+    fn every_language_divides_by_its_own_rules() {
+        for (language, word, parts) in [
+            (Language::German, "Straßenbahnhaltestelle", "Stra·ßen·bahn·hal·te·stelle"),
+            (Language::French, "l’extraordinaire", "l’ex·tra·or·di·naire"),
+            (Language::Spanish, "murciélagos", "mur·cié·la·gos"),
+            (Language::Italian, "dell’acquedotto", "dell’ac·que·dot·to"),
+            (Language::Portuguese, "coração", "co·ra·ção"),
+            (Language::Dutch, "vluchtelingen", "vluch·te·lin·gen"),
+            (Language::Russian, "чувствовать", "чув·ство·вать"),
+            (Language::Ukrainian, "незалежність", "не·за·ле·жність"),
+            (Language::Polish, "wieczorami", "wie·czo·ra·mi"),
+            (Language::Czech, "nejkrásnější", "nej·krá·s·nější"),
+            (Language::Greek, "θάλασσα", "θά·λασ·σα"),
+            (Language::Finnish, "huomenta", "huo·men·ta"),
+            (Language::Swedish, "människor", "män·ni·skor"),
+            (Language::Norwegian, "mennesker", "men·nes·ker"),
+            (Language::Romanian, "frumoasă", "frumoasă"),
+            (Language::Vietnamese, "nghiêng", "nghiêng"),
+            (Language::Arabic, "والمستشفيات", "والمستشفيات"),
+        ] {
+            assert_eq!(shown(word, language), parts, "{language:?}");
+        }
+    }
+
+    #[test]
+    fn hindi_words_part_between_whole_syllables() {
+        for word in ["विश्वविद्यालय", "अन्तर्राष्ट्रीय", "मुस्कुराहट", "क्षत्रियों"]
+        {
+            let (_, cuts) = divide(word, Language::Hindi);
+            let starts: Vec<usize> = word.grapheme_indices(true).map(|g| g.0).collect();
+            assert!(cuts.iter().all(|c| starts[2..starts.len() - 1].contains(&c.byte)), "{word}: {cuts:?}");
+        }
+        assert!(!divide("विश्वविद्यालय", Language::Hindi).1.is_empty());
+        assert!(anywhere("क्षत्रिय").iter().all(|c| !c.hyphen));
+        assert!(anywhere("كتاب").iter().all(|c| !c.hyphen));
+    }
+
+    #[test]
+    fn words_of_one_letter_cling_in_some_languages() {
+        for (text, language, clings_there) in [
+            ("był w", Language::Polish, true),
+            ("(a", Language::Czech, true),
+            ("I ", Language::Polish, true),
+            ("Он и", Language::Russian, true),
+            ("no", Language::Czech, false),
+            ("5", Language::Polish, false),
+            ("o", Language::Turkish, false),
+            ("I", Language::EnglishUs, false),
+            ("", Language::Polish, false),
+        ] {
+            assert_eq!(clings(text, language), clings_there, "{text}");
+        }
     }
 
     #[test]
