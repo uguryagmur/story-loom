@@ -276,6 +276,19 @@ fn pictures_of_notes() {
         let r = rect(h, id);
         hold(h, r.right_center() - vec2(2.0, 0.0), r.right_center() + vec2(130.0, 4.0));
     });
+    // Winter goes from scene to scene; one end is deleted, then all it covers.
+    let covered = |b: &Book| {
+        let span = b.notes.values().find(|n| n.title == "Winter").unwrap().span;
+        let at = |id| b.scenes().iter().position(|s| *s == id).unwrap();
+        b.scenes()[at(span.from.unwrap())..=at(span.until.unwrap())].to_vec()
+    };
+    let mut one_end = sample::series();
+    let scenes = covered(&one_end);
+    one_end.trash_node(scenes[0]);
+    pictures("notes-cut", &one_end, wide, edit);
+    let mut nothing = sample::series();
+    scenes.into_iter().for_each(|s| nothing.trash_node(s));
+    pictures("notes-gone", &nothing, wide, edit);
     let mut b = sample::series();
     for i in 0..12 {
         add(&mut b, 14 + i / 3, 20 + i, &format!("Bir düşünce {i}"));

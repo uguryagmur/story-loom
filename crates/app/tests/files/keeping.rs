@@ -14,7 +14,7 @@ pub fn block(path: &Path, on: bool) {
 }
 /// What the app says while a book is blocked: Windows forbids it, other systems see a folder.
 pub const BLOCKED: [&str; 2] = if cfg!(windows) {
-    ["Not saved: the system does not allow it", "StoryLoom may not use this folder"]
+    ["Not saved: the system does not allow it", "The system does not allow it to read or write there."]
 } else {
     ["Not saved: the file cannot be written", "The system says:"]
 };

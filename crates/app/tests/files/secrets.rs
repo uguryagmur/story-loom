@@ -53,7 +53,8 @@ fn saving_elsewhere_with_a_new_password_protects_the_versions() {
     d.until("the version is protected", |_| is_locked(&backup));
     // The file in the old place could not be changed; she has to know.
     d.until_sees("Some copies can still be read");
-    assert!(d.sees("books/Kış.loom") || d.sees("books › Kış.loom"));
+    let old = Path::new("books").join("Kış.loom");
+    assert!(d.sees(&old.display().to_string()));
 }
 
 #[test]
