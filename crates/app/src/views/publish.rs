@@ -318,7 +318,7 @@ impl PublishView {
     }
 
     fn start(&mut self, ctx: &Context, cx: &Cx) {
-        let book_folder = || Some(cx.prefs.recent.first()?.parent()?.to_owned());
+        let book_folder = || Some(cx.prefs.recent.first()?.path.parent()?.to_owned());
         let folder = self.folder.clone().or_else(book_folder).filter(|f| f.is_dir());
         let format = self.format;
         let Some(path) = (self.system.save)(format, &format.file_name(cx.book), folder.as_deref()) else {

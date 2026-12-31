@@ -112,7 +112,9 @@ impl App {
             }
         }
         let question = |e: &Event| matches!(e, Event::Text(s) if s == "?");
-        if !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.events.iter().any(question)) {
+        // Whatever takes text asks the system for its input method; a focused list does not.
+        let writing = ctx.output(|o| o.ime.is_some());
+        if !writing && ctx.input(|i| i.events.iter().any(question)) {
             self.commands.push(Command::Shortcuts);
         }
     }

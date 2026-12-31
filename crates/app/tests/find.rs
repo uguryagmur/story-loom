@@ -69,7 +69,7 @@ fn desk(book: Book, size: Vec2, theme: ThemeKind) -> Ui {
                 CentralPanel::no_frame()
                     .frame(Frame::new().fill(theme.bg))
                     .show(ui, |ui| d.views.ui(ui, &mut cx));
-                d.dialogs.ui(ui.ctx(), &mut cx);
+                d.dialogs.ui(ui.ctx(), &mut cx, &Default::default());
                 for c in commands {
                     match c {
                         _ if d.dialogs.run(&c) => {}

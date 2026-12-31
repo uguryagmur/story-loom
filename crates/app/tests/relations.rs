@@ -36,6 +36,16 @@ fn session(h: &Ui) -> &Session {
 fn session_mut(h: &mut Ui) -> &mut Session {
     h.state_mut().as_mut().unwrap().session.as_mut().unwrap()
 }
+/// The book without the record of writing time, which an undo leaves alone.
+fn plan(h: &Ui) -> Book {
+    without_days(book(h))
+}
+
+fn without_days(b: &Book) -> Book {
+    let mut b = b.clone();
+    b.days.clear();
+    b
+}
 fn book(h: &Ui) -> &Book {
     &session(h).book
 }
@@ -268,7 +278,7 @@ fn a_new_relation_is_drawn_from_one_portrait_to_another() {
     assert_eq!((r.from, r.to, r.kind, r.label.as_str()), (suna, ilyas, RelationKind::Love, "gizli aşk"));
     assert!(tie(&h, "Suna Tuna and İlyas: gizli aşk"));
     undo(&mut h);
-    assert_eq!(*book(&h), sample::book(), "one step");
+    assert_eq!(plan(&h), sample::book(), "one step");
 
     // Escape forgets a new tie, a click beside the question keeps it.
     drag(&mut h, from, to);
@@ -311,7 +321,7 @@ fn moving_people_is_one_step_and_lines_them_up() {
     let new = place(&h, "Dr Holt").unwrap();
     assert!((new[0] - old[0] - 80.0).abs() < 2.0 && (new[1] - old[1] - 48.0).abs() < 2.0, "{new:?}");
     undo(&mut h);
-    assert_eq!(*book(&h), sample::book());
+    assert_eq!(plan(&h), sample::book());
     assert!(portrait(&h, "Dr Holt").distance(holt) < 1.0, "glides back");
 
     // Nearly below Ela is exactly below her.
@@ -336,7 +346,7 @@ fn several_people_are_framed_and_moved_together() {
     assert_eq!((book(&h).chart.nodes.len(), book(&h).sheets.len()), (2, sample::book().sheets.len()));
     undo(&mut h);
     undo(&mut h);
-    assert_eq!(*book(&h), sample::book());
+    assert_eq!(plan(&h), sample::book());
 }
 
 #[test]
@@ -528,7 +538,7 @@ fn tidy_up_is_one_step_and_always_the_same() {
     click(&mut h, "Tidy up");
     assert_eq!(book(&h).chart, first);
     undo(&mut h);
-    assert_eq!(*book(&h), house_of_salt(), "the second time changed nothing");
+    assert_eq!(plan(&h), house_of_salt(), "the second time changed nothing");
 }
 
 #[test]
@@ -556,7 +566,7 @@ fn the_chart_moves_and_zooms_under_the_pointer() {
     click(&mut h, "Show everybody");
     h.run_steps(40);
     assert!(portrait(&h, "Ela Tuna").distance(ela) < 1.0);
-    assert_eq!(*book(&h), sample::book(), "looking around changes nothing");
+    assert_eq!(plan(&h), sample::book(), "looking around changes nothing");
 }
 
 #[test]

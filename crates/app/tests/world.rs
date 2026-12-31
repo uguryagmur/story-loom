@@ -39,6 +39,16 @@ fn session(h: &Ui) -> &Session {
 fn session_mut(h: &mut Ui) -> &mut Session {
     h.state_mut().as_mut().unwrap().session.as_mut().unwrap()
 }
+/// The book without the record of writing time, which an undo leaves alone.
+fn plan(h: &Ui) -> Book {
+    without_days(book(h))
+}
+
+fn without_days(b: &Book) -> Book {
+    let mut b = b.clone();
+    b.days.clear();
+    b
+}
 fn book(h: &Ui) -> &Book {
     &session(h).book
 }
@@ -315,7 +325,7 @@ fn deleting_says_where_it_is_used_and_can_be_undone() {
     row_menu(&mut h, "Ela Tuna", "Delete…");
     assert!(h.query_by_label_contains("in 6 scenes and on the chart with 3 relations").is_some());
     click(&mut h, "Cancel");
-    assert_eq!(*book(&h), before);
+    assert_eq!(plan(&h), without_days(&before));
     press(&mut h, Modifiers::NONE, Key::Delete);
     assert!(h.query_by_label("Cancel").is_none(), "only while the list has the keyboard");
     row(&mut h, "Ela Tuna");
@@ -326,7 +336,7 @@ fn deleting_says_where_it_is_used_and_can_be_undone() {
     assert!(!b.sheets.values().any(|s| s.name == "Ela Tuna"));
     assert_eq!(sheet(&h).name, "İlyas", "the next one is open");
     click(&mut h, "Undo");
-    assert_eq!(*book(&h), before);
+    assert_eq!(plan(&h), without_days(&before));
     assert_eq!(sheet(&h).name, "Ela Tuna", "and she is back on screen");
 }
 
