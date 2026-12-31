@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{cx::Cx, filter_bar::submenu, i18n::tr, icons, theme::mix, widgets};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers, Response, Ui, ViewportCommand};
-use loom_core::{Highlight, Inner, ParaKind, Part, Pos, Style, TextRef, lang};
+use loom_core::{Book, Highlight, Inner, ParaKind, Part, Pos, Style, TextRef, lang};
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
 /// The misspelled word the menu was opened on.
@@ -17,6 +17,13 @@ pub struct Word {
     range: Range<Pos>,
     word: String,
     suggestions: Vec<String>,
+}
+impl Word {
+    fn is_there(&self, book: &Book) -> bool {
+        let para = book.text(self.text).and_then(|t| t.paras().get(self.range.start.para));
+        let here = para.and_then(|p| p.text.get(self.range.start.byte..self.range.end.byte));
+        here == Some(self.word.as_str())
+    }
 }
 
 fn item(ui: &mut Ui, cx: &Cx, icon: &str, label: &str, key: Option<KeyboardShortcut>) -> bool {
@@ -79,7 +86,8 @@ impl Editor {
         r.context_menu(|ui| {
             ui.set_min_width(210.0);
             ui.spacing_mut().item_spacing.y = 1.0;
-            let menu = self.menu.take();
+            // The text may have changed since the menu was opened, by an undo for example.
+            let menu = self.menu.take().filter(|m| m.is_there(cx.book));
             if let Some(m) = &menu {
                 for s in &m.suggestions {
                     if item(ui, cx, icons::SPELL_CHECK, s, None) {

@@ -8,6 +8,7 @@
 mod breaks;
 mod carry;
 mod compose;
+mod copied;
 mod edit;
 mod field;
 mod flow;

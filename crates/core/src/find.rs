@@ -75,8 +75,8 @@ pub fn contains(text: &str, words: &str, lang: Language) -> bool {
 }
 
 /// Replaces every match in the given scenes, their footnotes and tables, and returns how many
-/// there were. The new text takes the format of the first replaced character. It stays inside the
-/// paragraph: line breaks in it become spaces.
+/// there were. The new text takes the format of the first replaced character, and its comment if all
+/// of them have it. It stays inside the paragraph: line breaks in it become spaces.
 pub fn replace_all(book: &mut Book, scenes: &[NodeId], query: &Query, with: &str) -> usize {
     let search = Search::new(query, book.language);
     let with = in_line(with);
@@ -137,7 +137,12 @@ fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
             out.push_from(p, m.clone());
         } else {
             let mark = p.marks.iter().find(|k| k.start <= m.start && m.start < k.end);
-            let format = mark.map_or(Format::default(), |k| k.format);
+            let mut format = mark.map_or(Format::default(), |k| k.format);
+            // Otherwise words beside an editor's change would become part of it and go with it.
+            let segments = p.segments().into_iter().filter(|(r, _)| r.start < m.end && m.start < r.end);
+            if !segments.map(|s| s.1.comment).all(|c| c == format.comment) {
+                format.comment = None;
+            }
             out.push(with, format);
             p.notes_in(m.clone()).iter().for_each(|n| out.push_note(n.clone(), format));
         }
@@ -151,7 +156,7 @@ fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
 mod tests {
     use super::*;
 
-    use crate::{AssetId, NodeKind, ParaKind, Style, Table, lang::lower_char};
+    use crate::{AssetId, CommentId, NodeKind, ParaKind, Style, Table, lang::lower_char};
     use Language::{EnglishUs, Turkish};
     use proptest::prelude::*;
     use std::{sync::Arc, time::Instant};
@@ -296,6 +301,32 @@ mod tests {
         let styles: Vec<_> = p.marks.iter().map(|m| (m.start..m.end, m.format.style)).collect();
         assert_eq!(styles, [(4..6, Style::ITALIC), (12..16, Style::BOLD)]);
         b.check();
+    }
+
+    #[test]
+    fn words_beside_a_comment_do_not_become_part_of_it() {
+        // “yeni ” came from an editor, “ev” is hers.
+        let start = || {
+            let mut t = Text::from("yeni ev, yeni at");
+            t.format(Pos::new(0, 0)..Pos::new(0, 5), |f| {
+                (f.comment, f.style) = (Some(CommentId(9)), Style::BOLD);
+            });
+            t
+        };
+        let marks =
+            |t: &Text| t.para(0).marks.iter().map(|m| (m.start..m.end, m.format.comment)).collect::<Vec<_>>();
+        let (mut b, id) = book_with(start(), Turkish);
+        replace_all(&mut b, &[id], &query("yeni ev"), "eski oda");
+        assert_eq!(b.node(id).text.plain(), "eski oda, yeni at");
+        assert_eq!(marks(&b.node(id).text), [(0..8, None)], "the style stays");
+        let mut one = start();
+        replace_one(&mut one, &(Pos::new(0, 2)..Pos::new(0, 7)), "x");
+        assert_eq!(marks(&one), [(0..2, Some(CommentId(9))), (2..3, None)]);
+        // Inside of a comment the new words belong to it, whatever their style is.
+        let mut all = start();
+        all.format(Pos::new(0, 2)..Pos::new(0, 4), |f| f.style = Style::ITALIC);
+        replace_one(&mut all, &(Pos::new(0, 0)..Pos::new(0, 4)), "eski");
+        assert_eq!(marks(&all), [(0..5, Some(CommentId(9)))]);
     }
 
     #[test]

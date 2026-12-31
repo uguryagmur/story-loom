@@ -56,7 +56,7 @@ impl Editor {
         let mut words = join(cx.book, &parts);
         if copy {
             // A comment belongs to one place.
-            words.format(words.start()..words.end(), |f| f.comment = None);
+            words.change_comments(&|_| None);
         }
         let Some(mut target) = cx.book.text(to.text).cloned() else { return };
         let mut texts: Vec<(TextRef, Text)> = vec![];
@@ -136,8 +136,10 @@ fn gap(t: &Text, range: Range<Pos>) -> Range<Pos> {
 fn put(t: &mut Text, at: Pos, words: &Text, whole: bool) -> Range<Pos> {
     let mut words = words.clone();
     let (first, last) = (around(&words, words.start()).1, around(&words, words.end()).0);
-    let (before, after) = around(t, at);
-    let mut start = at;
+    // Beside a picture, table or break only words find room in the caption.
+    let below = t.para(at.para).is_block() && !edit::fits_caption(t.para(at.para), &words);
+    let (before, after) = if below { (None, None) } else { around(t, at) };
+    let mut start = if below { Pos::new(at.para + 1, 0) } else { at };
     let closing = |c: char| {
         matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '…' | '”' | '’' | ')' | '»' | '،' | '؛' | '؟' | '।')
     };
@@ -160,6 +162,7 @@ fn put(t: &mut Text, at: Pos, words: &Text, whole: bool) -> Range<Pos> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loom_core::{AssetId, Para, ParaKind};
 
     /// Moves the first `words` in `text` to `|`.
     fn moved(text: &str, words: &str) -> (String, String) {
@@ -188,5 +191,17 @@ mod tests {
         is("|Işık söndü.\nGece çöktü.", "Gece", "Gece Işık söndü.\nçöktü.");
         is("Kar|anlık", "lık", "Karlıkan");
         is("bir\niki\nüç|", "bir\niki\n", "üç bir\niki\n");
+    }
+
+    #[test]
+    fn what_goes_below_a_picture_is_selected_without_it() {
+        let picture = Para::of(ParaKind::Image(AssetId(7)), "Old house");
+        let mut t: Text = vec![picture.clone(), Para::plain("end")].into();
+        let at = put(&mut t, Pos::new(0, 3), &"one\ntwo".into(), true);
+        assert_eq!((t.plain().as_str(), t.para(0)), ("Old house\none\ntwo\nend", &picture));
+        assert_eq!(t.slice(at).plain(), "one\ntwo");
+        // A single line goes into the caption.
+        let at = put(&mut t, Pos::new(0, 3), &"red".into(), true);
+        assert_eq!((t.para(0).text.as_str(), t.slice(at).plain().as_str()), ("Old red house", "red"));
     }
 }

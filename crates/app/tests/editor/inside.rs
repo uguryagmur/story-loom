@@ -4,7 +4,7 @@ use super::*;
 use std::sync::Arc;
 
 /// A paragraph with a footnote behind every “^”.
-fn noted(s: &str, notes: &[&str]) -> Para {
+pub fn noted(s: &str, notes: &[&str]) -> Para {
     let mut p = Para::default();
     for (i, part) in s.split('^').enumerate() {
         if i > 0 {
@@ -14,15 +14,15 @@ fn noted(s: &str, notes: &[&str]) -> Para {
     }
     p
 }
-fn table(rows: &[&str], caption: &str) -> Para {
+pub fn table(rows: &[&str], caption: &str) -> Para {
     let rows = rows.iter().map(|r| r.split('|').map(Text::from).collect()).collect();
     Para::table(Table { rows, ..Table::default() }, caption)
 }
-fn desk(paras: Vec<Para>) -> H {
+pub fn desk(paras: Vec<Para>) -> H {
     open_on(OperatingSystem::Nix, Language::Turkish, vec![paras.into()])
 }
 /// The lines of the first scene, with footnotes in brackets and tables row by row.
-fn lines(h: &H) -> Vec<String> {
+pub fn lines(h: &H) -> Vec<String> {
     let book = &h.state().session.book;
     book.check();
     h.state().text(0).readable()
@@ -34,17 +34,17 @@ fn inside(h: &H) -> Option<Part> {
         _ => None,
     }
 }
-fn go(h: &mut H, at: Pos) {
+pub fn go(h: &mut H, at: Pos) {
     let text = h.state().texts[0];
     h.state_mut().editor.select(text, at..at);
     h.run();
 }
-fn go_in(h: &mut H, para: usize, part: Part) {
+pub fn go_in(h: &mut H, para: usize, part: Part) {
     let TextRef::Scene(id) = h.state().texts[0] else { panic!() };
     h.state_mut().editor.select(TextRef::Inner(id, Inner { para, part }), p(0, 0)..p(0, 0));
     h.run();
 }
-fn redo(h: &mut H) {
+pub fn redo(h: &mut H) {
     press(h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
 }
 const TAB: Modifiers = Modifiers::NONE;
@@ -316,7 +316,7 @@ fn a_click_puts_the_cursor_into_a_cell() {
     assert_eq!(lines(&h)[2], "c | dş");
 }
 
-fn right_click(h: &mut H, pos: Pos2) {
+pub fn right_click(h: &mut H, pos: Pos2) {
     h.hover_at(pos);
     for pressed in [true, false] {
         let (button, modifiers) = (PointerButton::Secondary, Modifiers::NONE);
