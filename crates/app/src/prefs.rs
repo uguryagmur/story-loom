@@ -4,6 +4,7 @@ use crate::{cx::View, theme::ThemeKind};
 use loom_core::{Language, NodeId};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -21,6 +22,7 @@ pub struct Prefs {
     pub language: Language,
     pub recent: Vec<Recent>,
     pub editor: EditorPrefs,
+    pub loom: LoomPrefs,
     /// Size of the window in points, without the interface size.
     pub window: Option<[f32; 2]>,
     pub maximized: bool,
@@ -70,6 +72,15 @@ pub struct EditorPrefs {
     pub typewriter: bool,
     pub spelling: bool,
 }
+/// How the author likes the loom, for all projects.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoomPrefs {
+    /// Layers that are switched off, by their id.
+    pub hidden: BTreeSet<String>,
+    /// Long scenes are drawn wider.
+    pub by_length: bool,
+}
 impl Default for Prefs {
     fn default() -> Self {
         Self {
@@ -79,6 +90,7 @@ impl Default for Prefs {
             language: Language::default(),
             recent: vec![],
             editor: EditorPrefs::default(),
+            loom: LoomPrefs::default(),
             window: None,
             maximized: false,
         }

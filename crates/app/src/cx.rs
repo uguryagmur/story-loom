@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub enum View {
     #[default]
     Write,
+    /// The whole series on one line.
+    Loom,
     Board,
     Timeline,
     World,

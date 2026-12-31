@@ -17,7 +17,7 @@ const fn key(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
 }
 
-pub const VIEW_KEYS: [KeyboardShortcut; 8] = [
+pub const VIEW_KEYS: [KeyboardShortcut; 9] = [
     key(CMD, Key::Num1),
     key(CMD, Key::Num2),
     key(CMD, Key::Num3),
@@ -26,6 +26,7 @@ pub const VIEW_KEYS: [KeyboardShortcut; 8] = [
     key(CMD, Key::Num6),
     key(CMD, Key::Num7),
     key(CMD, Key::Num8),
+    key(CMD, Key::Num9),
 ];
 pub const FIND: KeyboardShortcut = key(CMD, Key::F);
 pub const FOCUS: KeyboardShortcut = key(CMD_SHIFT, Key::F);
@@ -150,6 +151,7 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
                 (VIEWS[5].2, VIEW_KEYS[5]),
                 (VIEWS[6].2, VIEW_KEYS[6]),
                 (VIEWS[7].2, VIEW_KEYS[7]),
+                (VIEWS[8].2, VIEW_KEYS[8]),
             ],
         ),
         (

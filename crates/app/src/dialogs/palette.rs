@@ -252,6 +252,7 @@ fn actions(cx: &Cx) -> Vec<Entry> {
         (Import, icons::IMPORT, tr("Import…"), None, "word excel open"),
         (Go(View::Publish), icons::BOOK_UP, tr("Publish and export"), None, "word pdf epub print"),
         (Go(View::Write), icons::PEN_LINE, tr("Write"), None, "editor text"),
+        (Go(View::Loom), icons::SPOOL, tr("Loom"), None, "series books overview threads"),
         (Go(View::Board), icons::LAYOUT_GRID, tr("Board"), None, "cards outline"),
         (Go(View::Timeline), icons::CHART_GANTT, tr("Timeline"), None, "plot"),
         (Go(View::World), icons::USERS, tr("World"), None, "characters places notes"),

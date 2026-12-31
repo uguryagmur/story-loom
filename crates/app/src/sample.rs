@@ -1,5 +1,9 @@
 //! A small finished-looking book, to explore the app and for tests and screenshots.
 
+mod series;
+
+pub use series::{huge, series};
+
 use loom_core::*;
 use std::sync::Arc;
 

@@ -13,4 +13,4 @@ circle circle-dot circle-check circle-alert triangle-alert info copy clipboard s
 whole-word replace replace-all regex case-sensitive layers library feather sparkles command 
 keyboard log-out external-link printer tablet-smartphone file-spreadsheet file-type square 
 square-check pencil sliders-horizontal align-justify pilcrow sticky-note milestone waypoints 
-network drama wand-sparkles archive archive-restore hard-drive timer trending-up award 
+network drama wand-sparkles archive archive-restore hard-drive timer trending-up award waves ruler spool spline activity git-branch lightbulb circle-plus book-copy book-plus library-big pin map-pinned rows-3 zap footprints

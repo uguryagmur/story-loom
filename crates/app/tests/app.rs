@@ -57,13 +57,14 @@ const CMD_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 fn shortcuts_switch_the_view() {
     let mut h = open(sample::book());
     for (key, view) in [
-        (Key::Num2, View::Board),
-        (Key::Num3, View::Timeline),
-        (Key::Num4, View::World),
-        (Key::Num5, View::Relations),
-        (Key::Num6, View::Map),
-        (Key::Num7, View::Progress),
-        (Key::Num8, View::Publish),
+        (Key::Num2, View::Loom),
+        (Key::Num3, View::Board),
+        (Key::Num4, View::Timeline),
+        (Key::Num5, View::World),
+        (Key::Num6, View::Relations),
+        (Key::Num7, View::Map),
+        (Key::Num8, View::Progress),
+        (Key::Num9, View::Publish),
         (Key::Num1, View::Write),
     ] {
         press(&mut h, Modifiers::COMMAND, key);

@@ -35,7 +35,7 @@ use std::{collections::BTreeSet, path::PathBuf};
 pub struct App {
     pub prefs: Prefs,
     pub session: Option<Session>,
-    views: Views,
+    pub views: Views,
     dialogs: Dialogs,
     commands: Vec<Command>,
     toast: Option<(String, f64)>,

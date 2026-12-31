@@ -12,8 +12,9 @@ use crate::{
 use eframe::egui::*;
 use loom_core::store::StoreError;
 
-pub const VIEWS: [(View, &str, &str); 8] = [
+pub const VIEWS: [(View, &str, &str); 9] = [
     (View::Write, icons::PEN_LINE, "Write"),
+    (View::Loom, icons::SPOOL, "Loom"),
     (View::Board, icons::LAYOUT_GRID, "Board"),
     (View::Timeline, icons::CHART_GANTT, "Timeline"),
     (View::World, icons::USERS, "World"),
@@ -62,8 +63,8 @@ pub fn rail(ui: &mut Ui, cx: &mut Cx) {
     let frame = Frame::new().fill(BRAND_GREEN).inner_margin(Margin::symmetric(8, 12));
     let panel = Panel::left("rail").exact_size(76.0).resizable(false).show_separator_line(false);
     panel.frame(frame).show(ui, |ui| {
-        // Eight views and two actions fit into the smallest window, too.
-        let height = ((ui.available_height() - 24.0) / 10.0 - 4.0).clamp(40.0, 52.0);
+        // Nine views and two actions fit into the smallest window, too.
+        let height = ((ui.available_height() - 24.0) / 11.0 - 4.0).clamp(36.0, 52.0);
         ui.spacing_mut().item_spacing.y = 4.0;
         for (i, (view, icon, label)) in VIEWS.into_iter().enumerate() {
             let r = rail_button(ui, height, icon, tr(label), cx.nav.view == view);

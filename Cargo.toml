@@ -38,6 +38,9 @@ opt-level = 2
 # Its tests look up many thousands of words.
 [profile.dev.package.loom-spell]
 opt-level = 2
+# Every test works on books, some on very large ones. Checks for mistakes stay on.
+[profile.dev.package.loom-core]
+opt-level = 2
 [profile.dev]
 debug = "line-tables-only"
 [profile.release]

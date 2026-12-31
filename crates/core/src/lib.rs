@@ -16,6 +16,7 @@ pub mod moment;
 pub mod progress;
 pub mod snapshots;
 pub mod store;
+pub mod story;
 pub mod templates;
 mod text;
 

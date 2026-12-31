@@ -27,6 +27,7 @@ fn all_screens() {
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|o| name.starts_with(o));
     let views = [
         ("write", View::Write),
+        ("loom", View::Loom),
         ("board", View::Board),
         ("timeline", View::Timeline),
         ("world", View::World),
@@ -40,7 +41,8 @@ fn all_screens() {
     {
         for (name, view) in views {
             if wanted(name) {
-                let mut s = Session::new(sample::book(), None, None);
+                let book = if name == "loom" { sample::series() } else { sample::book() };
+                let mut s = Session::new(book, None, None);
                 s.nav.view = view;
                 shoot(&format!("{name}-{suffix}"), vec2(1280.0, 800.0), theme, Some(s));
             }

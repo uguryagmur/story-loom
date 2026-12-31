@@ -3,6 +3,7 @@
 
 pub mod board;
 pub mod home;
+pub mod loom;
 pub mod map;
 pub mod progress;
 pub mod publish;
@@ -17,6 +18,7 @@ use eframe::egui::Ui;
 #[derive(Default)]
 pub struct Views {
     pub write: write::WriteView,
+    pub loom: loom::LoomView,
     board: board::BoardView,
     timeline: timeline::TimelineView,
     world: world::WorldView,
@@ -30,6 +32,7 @@ impl Views {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         match cx.nav.view {
             View::Write => self.write.ui(ui, cx),
+            View::Loom => self.loom.ui(ui, cx),
             View::Board => self.board.ui(ui, cx),
             View::Timeline => self.timeline.ui(ui, cx),
             View::World => self.world.ui(ui, cx),
