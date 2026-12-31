@@ -11,7 +11,10 @@ use super::{
 use crate::{
     clock,
     cx::Command,
-    dialogs::{Dialog, Dialogs, import::Import},
+    dialogs::{
+        Dialog, Dialogs,
+        import::{ENDINGS, Import},
+    },
     editor::place,
     i18n::tr,
     prefs::{Prefs, books_dir, data_dir, file_name},
@@ -43,9 +46,6 @@ impl Places {
         self.data.as_ref().map(|d| Backups { dir: d.join("backups") })
     }
 }
-
-/// Dropped files that are offered for import.
-const MANUSCRIPTS: [&str; 5] = ["docx", "xlsx", "md", "markdown", "txt"];
 
 /// What the author is asked to choose with the dialog of the system.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,7 +249,7 @@ impl App {
         if let Some(path) = dropped.iter().find(|p| has(p, "loom")) {
             self.open(ctx, path.clone());
         } else if let Some(first) = dropped.first() {
-            let known = |p: &PathBuf| MANUSCRIPTS.iter().any(|end| has(p, end));
+            let known = |p: &PathBuf| ENDINGS.iter().any(|end| has(p, end));
             if known(first) {
                 self.offer_import(ctx, dropped.iter().filter(|p| known(p)).cloned().collect());
             } else if self.session.is_none() {

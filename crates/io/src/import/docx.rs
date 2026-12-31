@@ -5,16 +5,16 @@ mod dropped;
 mod paragraph;
 mod screenplay;
 mod tables;
-pub use super::archive::{Archive, Budget, too_big};
+use super::archive::{Archive, Budget};
+use super::notice::{Office, Problem};
 use super::parts::{self, Relation, Xml, characters, properties, relations};
 use super::remarks::{On, Remarks};
 use super::split::{self, Line};
 use super::styles::{Lists, Props, Purpose, Styles, attr};
 use super::{Image, Manuscript, pieces};
-use crate::IoError;
 use changes::{Change, Changes, Who};
 use dropped::Dropped;
-use loom_core::{Align, AssetId, CommentId, Para, ParaKind, Text};
+use loom_core::{Align, AssetId, CommentId, Edit, Para, ParaKind, Text};
 use paragraph::Open;
 use quick_xml::events::{BytesStart, Event};
 use std::{collections::HashMap, sync::Arc};
@@ -24,18 +24,18 @@ const MAX_PARAS: usize = 1_000_000;
 
 /// Reads a Word document. Chapters come from headings, page breaks and lines such as
 /// "Chapter 3" or "Bölüm 3"; scenes from "***", "#" and empty-line breaks.
-pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, IoError> {
-    let mut zip = Archive::open(bytes, "Word (.docx)")?;
+pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, Problem> {
+    let mut zip = Archive::open(bytes, Office::Word)?;
     let start = relations(&mut zip, "")?;
     let main = start.iter().find(|r| r.kind == "officeDocument");
     let main = main.map_or("word/document.xml", |r| &r.target).to_owned();
     let Some(document) = parts::text(&mut zip, &main)? else {
-        return Err(IoError::Unreadable("it is not a Word (.docx) file".into()));
+        return Err(Problem::OtherKind(Office::Word));
     };
     let links = relations(&mut zip, &main)?;
     let part = |zip: &mut Archive, kind: &str| match links.iter().find(|r| r.kind == kind) {
         Some(r) => Ok(parts::text(zip, &r.target)?.map(|x| (r.target.clone(), x))),
-        None => Ok::<_, IoError>(None),
+        None => Ok::<_, Problem>(None),
     };
 
     let mut doc = Document::default();
@@ -57,15 +57,16 @@ pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, IoError> {
         }
     }
     for link in links.iter().filter(|r| r.kind == "header" || r.kind == "footer") {
-        if !doc.dropped.headers
-            && let Some(x) = parts::text(&mut zip, &link.target)?
+        if let Some(x) = parts::text(&mut zip, &link.target)?
+            && let Some(words) = parts::words(&x)?
+            && !doc.dropped.headers.contains(&words)
         {
-            doc.dropped.headers = parts::has_words(&x)?;
+            doc.dropped.headers.push(words);
         }
     }
     let lines = doc.read(&document, &links, &mut zip)?;
     if !doc.has_body {
-        return Err(IoError::Unreadable("it is not a Word (.docx) file".into()));
+        return Err(Problem::OtherKind(Office::Word));
     }
     let mut out = doc.finish(lines)?;
 
@@ -152,7 +153,7 @@ struct Document {
 }
 
 impl Document {
-    fn read(&mut self, xml: &str, links: &[Relation], zip: &mut Archive) -> Result<Vec<Line>, IoError> {
+    fn read(&mut self, xml: &str, links: &[Relation], zip: &mut Archive) -> Result<Vec<Line>, Problem> {
         self.image_ids.clear();
         self.sinks = vec![vec![]];
         let mut xml = Xml::new(xml);
@@ -204,6 +205,7 @@ impl Document {
                         }
                         name @ ("footnote" | "endnote") => {
                             let lines = self.close_sink()?;
+                            self.waiting_elsewhere();
                             let changes = std::mem::take(&mut self.waiting);
                             if !id.is_empty() {
                                 self.notes.insert(
@@ -226,7 +228,7 @@ impl Document {
     }
 
     /// Puts the answers to a comment below it, and marks those that are resolved.
-    fn join_answers(&mut self, xml: &str) -> Result<(), IoError> {
+    fn join_answers(&mut self, xml: &str) -> Result<(), Problem> {
         let mut xml = Xml::new(xml);
         let mut question: HashMap<usize, usize> = HashMap::new();
         while let Some(event) = xml.event()? {
@@ -265,14 +267,14 @@ impl Document {
             "sdtPr" | "tblPr" | "tblPrEx" => true,
             // The formatting before a tracked change.
             _ if name.ends_with("Change") => {
-                self.dropped.formats = true;
+                self.dropped.formats += 1;
                 true
             }
             _ => false,
         }
     }
 
-    fn start(&mut self, name: &str, e: &BytesStart) -> Result<(), IoError> {
+    fn start(&mut self, name: &str, e: &BytesStart) -> Result<(), Problem> {
         match (self.within, name) {
             // Word uses it for the font of an emoji, too.
             (_, "AlternateContent") => self.choices.push(false),
@@ -340,7 +342,7 @@ impl Document {
         Ok(())
     }
 
-    fn content(&mut self, name: &str, e: &BytesStart) -> Result<(), IoError> {
+    fn content(&mut self, name: &str, e: &BytesStart) -> Result<(), Problem> {
         match name {
             "p" => {
                 self.end_para()?;
@@ -425,6 +427,7 @@ impl Document {
             }
             "txbxContent" => {
                 self.found();
+                self.waiting_elsewhere();
                 self.outer.push(self.para.take());
                 self.sinks.push(vec![]);
             }
@@ -432,6 +435,7 @@ impl Document {
                 if self.para.is_none() {
                     self.end_joined()?;
                 }
+                self.waiting_elsewhere();
                 self.outer.push(self.para.take());
                 self.grids.push(Grid::default());
             }
@@ -446,6 +450,7 @@ impl Document {
                 }
             }
             "tc" => {
+                self.waiting_elsewhere();
                 if let Some(row) = self.grids.last_mut().and_then(|g| g.rows.last_mut()) {
                     row.cells.push(Cell::default());
                 }
@@ -463,7 +468,7 @@ impl Document {
         Ok(())
     }
 
-    fn end(&mut self, name: &str) -> Result<(), IoError> {
+    fn end(&mut self, name: &str) -> Result<(), Problem> {
         match name {
             "ins" | "del" | "moveFrom" | "moveTo" if self.within == Within::Content => self.changes.end(),
             "r" => self.own_sign = false,
@@ -488,6 +493,7 @@ impl Document {
                 }
             }
             "tc" => {
+                self.waiting_elsewhere();
                 let lines = self.close_sink()?;
                 match self.cell() {
                     Some(cell) => cell.lines = lines,
@@ -505,17 +511,17 @@ impl Document {
         Ok(())
     }
 
-    fn emit(&mut self, lines: impl IntoIterator<Item = Line>) -> Result<(), IoError> {
+    fn emit(&mut self, lines: impl IntoIterator<Item = Line>) -> Result<(), Problem> {
         if let Some(sink) = self.sinks.last_mut() {
             let before = sink.len();
             sink.extend(lines);
             self.paras += sink.len() - before;
         }
-        if self.paras > MAX_PARAS { Err(too_big()) } else { Ok(()) }
+        if self.paras > MAX_PARAS { Err(Problem::TooBig) } else { Ok(()) }
     }
 
     /// Ends the text, cell, text box or note around the current place.
-    fn close_sink(&mut self) -> Result<Vec<Line>, IoError> {
+    fn close_sink(&mut self) -> Result<Vec<Line>, Problem> {
         self.end_para()?;
         self.end_joined()?;
         Ok(self.sinks.pop().unwrap_or_default())
@@ -525,7 +531,7 @@ impl Document {
         self.grids.last_mut()?.rows.last_mut()?.cells.last_mut()
     }
 
-    fn table(&mut self, grid: Grid) -> Result<(), IoError> {
+    fn table(&mut self, grid: Grid) -> Result<(), Problem> {
         // The text of a table in a table is copied once for every table around it.
         let cells = grid.rows.iter().flat_map(|r| &r.cells);
         self.budget.take(cells.map(|c| size(&c.lines)).sum())?;
@@ -563,7 +569,7 @@ impl Document {
         self.around = None;
     }
 
-    fn image(&mut self, id: Option<String>, links: &[Relation], zip: &mut Archive) -> Result<(), IoError> {
+    fn image(&mut self, id: Option<String>, links: &[Relation], zip: &mut Archive) -> Result<(), Problem> {
         self.found();
         let id = id.unwrap_or_default();
         let known = match self.image_ids.get(&id) {
@@ -598,7 +604,14 @@ impl Document {
         Ok(())
     }
 
-    fn finish(mut self, mut lines: Vec<Line>) -> Result<Manuscript, IoError> {
+    /// What waits for the next words finds them in another cell, footnote or box, where words that
+    /// were deleted here cannot be put back.
+    fn waiting_elsewhere(&mut self) {
+        // Those before one that is known have been here before.
+        _ = self.waiting.iter().rev().all(|r| self.remarks.lose_place(*r));
+    }
+
+    fn finish(mut self, mut lines: Vec<Line>) -> Result<Manuscript, Problem> {
         // Left is only worth keeping where the rest is justified.
         if self.left >= self.justified {
             for l in lines.iter_mut().filter(|l| l.para.align == Align::Left) {
@@ -610,17 +623,20 @@ impl Document {
         // Remarks at the end, with no words behind them.
         if let Some(last) = lines.iter_mut().rfind(|l| !l.para.text.trim().is_empty()) {
             let word = pieces::last_word(&last.para.text);
+            for remark in &self.waiting {
+                if let Some(Edit::Deleted(words)) = self.remarks.change(*remark) {
+                    let kept = words.strip_suffix('\n').unwrap_or(words);
+                    *words = format!("\n{kept}");
+                }
+            }
             let waiting = self.waiting.iter().map(|r| (word.clone(), On { remark: *r, beside: true }));
             self.remarks.put(&mut last.para, waiting.collect())?;
         }
         let mut out = split::split(lines, &mut self.remarks);
         out.images = self.images;
-        self.dropped.changes = self.changes.count();
+        self.dropped.changes = self.changes.count() > 0;
         self.dropped.describe(&mut out.notes);
-        let mut scenes: Vec<&mut Text> = out.chapters.iter_mut().flat_map(|c| &mut c.scenes).collect();
-        let (comments, lost) = self.remarks.settle(&mut scenes);
-        out.comments = comments;
-        out.notes.extend(lost.iter().map(|c| format!("A comment has no place in the text: “{c}”")));
+        self.remarks.settle_in(&mut out);
         Ok(out)
     }
 }

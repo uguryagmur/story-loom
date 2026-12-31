@@ -3,11 +3,11 @@
 
 use super::super::archive::{Archive, Budget};
 use super::super::{
+    notice::{Office, Problem},
     parts::{Xml, characters, relations, text},
     styles::attr,
 };
 use super::CELL;
-use crate::IoError;
 use quick_xml::events::Event;
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 pub type Comments = BTreeMap<(u32, u32), String>;
 
 /// The comments of every worksheet that has some, by its name.
-pub fn read(bytes: &[u8], budget: &mut Budget) -> Result<HashMap<String, Comments>, IoError> {
-    let mut zip = Archive::open(bytes, "Excel (.xlsx)")?;
+pub fn read(bytes: &[u8], budget: &mut Budget) -> Result<HashMap<String, Comments>, Problem> {
+    let mut zip = Archive::open(bytes, Office::Excel)?;
     let mut out = HashMap::new();
     let start = relations(&mut zip, "")?;
     let Some(book) = start.iter().find(|r| r.kind == "officeDocument") else { return Ok(out) };
@@ -50,7 +50,7 @@ pub fn read(bytes: &[u8], budget: &mut Budget) -> Result<HashMap<String, Comment
 }
 
 /// Reads both kinds of parts. Several comments on one cell are the lines of a conversation.
-fn parse(xml: &str, out: &mut Comments, budget: &mut Budget) -> Result<(), IoError> {
+fn parse(xml: &str, out: &mut Comments, budget: &mut Budget) -> Result<(), Problem> {
     let mut authors: Vec<String> = vec![];
     let mut open: Option<((u32, u32), Option<usize>, String)> = None;
     let mut inside = String::new();

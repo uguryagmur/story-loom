@@ -170,12 +170,12 @@ fn comments_and_footnotes_on_a_heading_move_to_the_text() {
     }
     h.para.push_note(Arc::new("Dipnot.".into()), Format::default());
     let mut m = split(vec![h, text("  First words."), star, text("Last")], &mut remarks);
-    let (comments, lost) = remarks.settle(&mut m.chapters[0].scenes.iter_mut().collect::<Vec<_>>());
+    remarks.settle_in(&mut m);
     let p = m.chapters[0].scenes[0].para(0);
     assert_eq!((p.text.as_str(), p.marks[0].end), ("First words.\u{fffc}", 5));
     assert_eq!((p.marks[0].format.comment, p.notes[0].plain().as_str()), (Some(CommentId(0)), "Dipnot."));
-    let said: Vec<_> = comments.iter().map(|c| c.text.as_str()).collect();
-    assert_eq!((said, lost.len(), m.chapters[0].title.as_str()), (vec!["0\n8", "0"], 0, ""));
+    let said: Vec<_> = m.comments.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!((said, m.notes.len(), m.chapters[0].title.as_str()), (vec!["0\n8", "0"], 0, ""));
 }
 
 /// Lines that begin like a heading but whose first words belong to the sentence or the name.

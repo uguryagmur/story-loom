@@ -1,46 +1,65 @@
 //! Screenplays as plain text, in the form of Fountain (fountain.io): what a line is follows from
 //! capitals and empty lines. Final Draft, Celtx, Highland and others write such files.
 
+mod emphasis;
 mod signs;
 
 use super::plain::source_lines;
 use super::remarks::{On, Remarks};
 use super::split::{self, Line, Role};
-use super::{Manuscript, encoding, pieces};
-use loom_core::{Align, Comment, Para, ParaKind, Screen};
+use super::{Manuscript, Notice, encoding, pieces, words};
+use emphasis::emphasised;
+use loom_core::{Align, Comment, ParaKind, Screen};
 use signs::{is_scene_heading, is_speaker, is_transition};
+use std::ops::Range;
 
 /// A `.fountain` file.
 pub fn read_fountain(bytes: &[u8]) -> Manuscript {
     read(&encoding::decode(bytes))
 }
 
-/// Whether a text is a screenplay and nothing else: scenes and speakers make up a good part of its
-/// lines. A novel that quotes one, or shouts, has too few of them.
+/// Whether a text is a screenplay and nothing else: scenes and speeches make up a good part of its
+/// paragraphs. A novel that quotes one, or shouts, has too few of them.
 pub fn is_screenplay(source: &str) -> bool {
     if !source.lines().any(|l| is_scene_heading(l.trim(), false)) {
         return false;
     }
     let source = source_lines(source);
     let lines: Vec<&str> = source.iter().map(|l| l.1.trim()).collect();
-    let filled = lines.iter().filter(|l| !l.is_empty()).count();
-    let (mut scenes, mut speeches, mut spoken) = (0, 0, 0);
-    let mut speaks = false;
-    for (i, line) in lines.iter().enumerate() {
-        let next = lines.get(i + 1).copied().unwrap_or("");
-        let opens = i == 0 || lines[i - 1].is_empty();
-        if line.is_empty() {
-            speaks = false;
-        } else if opens && is_scene_heading(line, false) {
+    let (mut all, mut scenes, mut speeches) = (0, 0, 0);
+    for block in lines.split(|l| l.is_empty()).filter(|b| !b.is_empty()) {
+        all += 1;
+        if is_scene_heading(block[0], false) {
             scenes += 1;
-        } else if opens && !next.is_empty() && is_speaker(line) && !line.ends_with(['.', ',']) {
+        } else if block.len() > 1 && is_speaker(block[0]) && !block[0].ends_with(['.', ',']) {
             speeches += 1;
-            speaks = true;
-        } else if speaks {
-            spoken += 1;
         }
     }
-    scenes > 1 && speeches > 1 && (scenes + speeches + spoken) * 3 >= filled
+    let page = title_line(lines[0]).is_some_and(|l| l.0 == "title");
+    scenes > 0 && speeches > 0 && page || scenes > 1 && speeches > 1 && (scenes + speeches) * 4 >= all
+}
+
+/// `Title: …` and the like at the start of a file, folded, with the value.
+fn title_line(line: &str) -> Option<(String, String)> {
+    const NAMES: [&str; 14] = [
+        "title",
+        "credit",
+        "author",
+        "authors",
+        "source",
+        "draft date",
+        "date",
+        "contact",
+        "copyright",
+        "notes",
+        "revision",
+        "written by",
+        "format",
+        "episode",
+    ];
+    let (name, value) = line.split_once(':').filter(|_| !line.starts_with([' ', '\t']))?;
+    let name = words::fold(name.trim());
+    NAMES.contains(&name.as_str()).then(|| (name, value.trim().to_owned()))
 }
 
 pub fn read(source: &str) -> Manuscript {
@@ -71,6 +90,8 @@ struct Reader {
     blank: bool,
     speaks: bool,
     printed: bool,
+    /// Another line stands right above.
+    below: bool,
     title: String,
     author: String,
     details: Vec<String>,
@@ -109,23 +130,15 @@ impl Reader {
 
     /// Reads `Title: …` and the like at the start and returns how many lines it has.
     fn title_page(&mut self, lines: &[&str]) -> usize {
-        const NAMES: [&str; 14] = [
-            "title", "credit", "author", "authors", "source", "draft date", "date", "contact", "copyright",
-            "notes", "revision", "written by", "format", "episode",
-        ];
-        let name = |l: &str| {
-            let (name, value) = l.split_once(':')?;
-            let known = NAMES.contains(&name.trim().to_lowercase().as_str());
-            known.then(|| (name.trim().to_lowercase(), value.trim().to_owned()))
-        };
-        if lines.first().and_then(|l| name(l)).is_none() {
+        if lines.first().and_then(|l| title_line(l)).is_none() {
             return 0;
         }
         let end = lines.iter().position(|l| l.trim().is_empty()).unwrap_or(lines.len());
         let mut all: Vec<(String, String)> = vec![];
         for line in &lines[..end] {
-            match (name(line), all.last_mut()) {
-                (Some(new), _) if !line.starts_with([' ', '\t']) => all.push(new),
+            self.wait(line);
+            match (title_line(line), all.last_mut()) {
+                (Some(new), _) => all.push(new),
                 (_, Some((_, value))) => {
                     *value += if value.is_empty() { "" } else { " " };
                     *value += line.trim();
@@ -134,7 +147,8 @@ impl Reader {
             }
         }
         for (name, value) in all {
-            let value: String = value.replace(['*', '_'], "");
+            let value: String = value.replace(['*', '_', PLACE], "");
+            let value = value.trim().to_owned();
             match name.as_str() {
                 _ if value.is_empty() => {}
                 "title" => self.title = value,
@@ -158,6 +172,7 @@ impl Reader {
             return;
         }
         let opens = std::mem::take(&mut self.blank) || self.lines.is_empty();
+        self.below = !opens;
         let ends = next.trim().is_empty();
         let sections = bare.bytes().take_while(|b| *b == b'#').count();
         if (1..=6).contains(&sections) {
@@ -167,7 +182,7 @@ impl Reader {
             self.speaks = false;
         } else if let Some(summary) = words.strip_prefix('=') {
             // What happens here, for the author only.
-            self.waiting.push(on(self.remarks.add(comment(summary.replace(PLACE, "").trim()))));
+            self.remark(summary.replace(PLACE, "").trim());
             self.wait(words);
             self.blank = opens;
         } else if let Some(centred) = words.strip_prefix('>').and_then(|w| w.strip_suffix('<')) {
@@ -216,13 +231,76 @@ impl Reader {
     }
 
     fn push(&mut self, kind: ParaKind, role: Role, words: &str) {
+        let marked = emphasised(kind, words);
         let goes_on = self.printed && matches!(kind, ParaKind::Screen(Screen::Action | Screen::Dialogue));
-        let above = self.lines.last_mut().filter(|l| goes_on && l.para.kind == kind);
         // In a printed file the lines of one speech or one paragraph stand right below each other.
-        let mut para = match above {
-            Some(l) if self.met_line => std::mem::take(&mut l.para),
-            _ => Para::of(kind, ""),
+        let above = self.lines.last_mut().filter(|l| self.below && goes_on && l.para.kind == kind);
+        let (mut para, new) = match above {
+            Some(l) => (std::mem::take(&mut l.para), false),
+            None => (marked.like(), true),
         };
-        let _ = (&mut para, role, words);
+        if !new {
+            para.push(" ", Default::default());
+        }
+        let mut remarks: Vec<(Range<usize>, On)> = vec![];
+        let mut at = 0;
+        for part in marked.text.split_inclusive(PLACE) {
+            let here = part.trim_end_matches(PLACE);
+            para.push_from(&marked, at..at + here.len());
+            at += part.len();
+            if !para.text.trim().is_empty() {
+                let first = pieces::first_word(&para.text);
+                remarks.extend(self.waiting.drain(..).map(|on| (first.clone(), on)));
+            }
+            if part.len() > here.len() {
+                self.wait(part);
+                if !para.text.trim().is_empty() {
+                    let last = pieces::last_word(&para.text);
+                    remarks.extend(self.waiting.drain(..).map(|on| (last.clone(), on)));
+                }
+            }
+        }
+        // Only a file with more notes than any author writes has no room for them.
+        if self.remarks.put(&mut para, remarks.clone()).is_err() {
+            self.waiting.extend(remarks.into_iter().map(|r| r.1));
+        }
+        match self.lines.last_mut().filter(|_| !new) {
+            Some(l) => l.para = para,
+            None => self.lines.push(Line { para, role, ..Line::default() }),
+        }
+    }
+
+    /// Keeps the notes that stand in these words for the next ones.
+    fn wait(&mut self, words: &str) {
+        for _ in words.matches(PLACE) {
+            let note = self.notes.get_mut(self.met).map(std::mem::take).unwrap_or_default();
+            self.met += 1;
+            self.remark(&note);
+        }
+    }
+    fn remark(&mut self, words: &str) {
+        if !words.is_empty() {
+            let remark = self.remarks.add(Comment { text: words.into(), ..Comment::default() });
+            self.waiting.push(On { remark, beside: true });
+        }
+    }
+
+    fn finish(mut self) -> Manuscript {
+        if let Some(last) = self.lines.iter_mut().rfind(|l| !l.para.text.trim().is_empty()) {
+            let word = pieces::last_word(&last.para.text);
+            let waiting = self.waiting.iter().map(|on| (word.clone(), *on)).collect();
+            // What finds no room is told as lost by `settle`.
+            let _ = self.remarks.put(&mut last.para, waiting);
+        }
+        let mut out = split::split(self.lines, &mut self.remarks);
+        self.remarks.settle_in(&mut out);
+        if !self.title.is_empty() {
+            out.title = self.title;
+        }
+        out.author = self.author;
+        if !self.details.is_empty() {
+            out.notes.push(Notice::DetailsLeftOut(self.details));
+        }
+        out
     }
 }

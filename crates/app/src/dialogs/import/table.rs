@@ -58,7 +58,15 @@ struct Trial {
 }
 
 impl Tables {
-    pub fn new(book: Workbook) -> Self {
+    pub fn new(mut book: Workbook) -> Self {
+        for sheet in &mut book.sheets {
+            for i in &sheet.nameless {
+                sheet.header[*i] = tr!("Column {letter}##of a table", letter = sheet.header[*i]);
+            }
+            if let Some(i) = sheet.comments {
+                sheet.header[i] = tr("Comments").into();
+            }
+        }
         let width = |s: &Sheet, c: usize| {
             let cells = s.rows.iter().take(50).filter_map(|r| r.get(c)).chain(s.header.get(c));
             let longest = cells.map(|v| v.lines().next().map_or(0, |l| l.chars().count())).max();
@@ -130,7 +138,8 @@ impl Tables {
         // The guess goes by the name of the sheet, so it gets one that says what she chose.
         if let Some((_, name)) = TARGETS.iter().find(|t| t.0 == target) {
             let rows = sheet.rows.iter().take(200).cloned().collect();
-            let named = Sheet { name: (*name).into(), header: sheet.header.clone(), rows };
+            let (header, nameless) = (sheet.header.clone(), sheet.nameless.clone());
+            let named = Sheet { name: (*name).into(), header, rows, nameless, comments: sheet.comments };
             mapping.columns = guess_mapping(&named).columns;
         }
         mapping.target = target;

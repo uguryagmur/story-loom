@@ -1,6 +1,6 @@
 //! Zip files with limits, so that a tiny file cannot fill the memory.
 
-use crate::IoError;
+use super::notice::{Office, Problem, damaged};
 use std::io::{Cursor, Read};
 use zip::{ZipArchive, result::ZipError};
 
@@ -16,13 +16,6 @@ pub struct Archive<'a> {
     left: u64,
 }
 
-pub fn too_big() -> IoError {
-    IoError::Unreadable("it is far too big".into())
-}
-pub fn damaged(e: impl std::fmt::Display) -> IoError {
-    IoError::Unreadable(format!("it is damaged ({e})"))
-}
-
 /// The bytes that are left for text in the memory.
 pub struct Budget(usize);
 
@@ -33,28 +26,25 @@ impl Default for Budget {
 }
 impl Budget {
     /// Call it before a text is copied.
-    pub fn take(&mut self, bytes: usize) -> Result<(), IoError> {
-        self.0 = self.0.checked_sub(bytes).ok_or_else(too_big)?;
+    pub fn take(&mut self, bytes: usize) -> Result<(), Problem> {
+        self.0 = self.0.checked_sub(bytes).ok_or(Problem::TooBig)?;
         Ok(())
     }
 }
 
 impl<'a> Archive<'a> {
-    /// `kind` is the wanted format, for example "Word (.docx)".
-    pub fn open(bytes: &'a [u8], kind: &str) -> Result<Self, IoError> {
+    pub fn open(bytes: &'a [u8], office: Office) -> Result<Self, Problem> {
         if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-            return Err(IoError::Unreadable(format!(
-                "it has a password or was saved by a very old version of Office; save it again as {kind} without a password"
-            )));
+            return Err(Problem::Password(office));
         }
         if !bytes.starts_with(b"PK") {
-            return Err(IoError::Unreadable(format!("it is not a {kind} file")));
+            return Err(Problem::OtherKind(office));
         }
         Ok(Self { zip: ZipArchive::new(Cursor::new(bytes)).map_err(damaged)?, left: MAX_TOTAL })
     }
 
     /// The content of one file, or nothing if there is no such file.
-    pub fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, IoError> {
+    pub fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, Problem> {
         let file = match self.zip.by_name(name) {
             Ok(f) => f,
             Err(ZipError::FileNotFound) => return Ok(None),
@@ -65,18 +55,18 @@ impl<'a> Archive<'a> {
         // Sizes written in the file can lie, so the real bytes are counted.
         file.take(limit + 1).read_to_end(&mut out).map_err(damaged)?;
         if out.len() as u64 > limit {
-            return Err(too_big());
+            return Err(Problem::TooBig);
         }
         self.left -= out.len() as u64;
         Ok(Some(out))
     }
 
     /// Unpacks everything once without keeping it, to check size and health.
-    pub fn check(&mut self) -> Result<(), IoError> {
+    pub fn check(&mut self) -> Result<(), Problem> {
         for i in 0..self.zip.len() {
             let file = self.zip.by_index(i).map_err(damaged)?;
             let size = std::io::copy(&mut file.take(MAX_TEXT + 1), &mut std::io::sink()).map_err(damaged)?;
-            self.left = self.left.checked_sub(size).filter(|_| size <= MAX_TEXT).ok_or_else(too_big)?;
+            self.left = self.left.checked_sub(size).filter(|_| size <= MAX_TEXT).ok_or(Problem::TooBig)?;
         }
         Ok(())
     }

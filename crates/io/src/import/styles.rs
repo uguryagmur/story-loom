@@ -2,9 +2,7 @@
 
 mod names;
 
-use super::parts::Xml;
-use super::words;
-use crate::IoError;
+use super::{notice::Problem, parts::Xml, words};
 use loom_core::{Format, Highlight, ParaKind, Screen, Style as Look};
 use quick_xml::{
     XmlVersion,
@@ -214,7 +212,7 @@ pub struct Styles {
 }
 
 impl Styles {
-    pub fn parse(xml: &str) -> Result<Self, IoError> {
+    pub fn parse(xml: &str) -> Result<Self, Problem> {
         let mut raw: HashMap<String, RawStyle> = HashMap::new();
         let mut defaults = Props::default();
         let mut default_para = String::new();
@@ -300,7 +298,7 @@ pub struct ListLevel {
 pub struct Lists(HashMap<i64, Vec<ListLevel>>);
 
 impl Lists {
-    pub fn parse(xml: &str) -> Result<Self, IoError> {
+    pub fn parse(xml: &str) -> Result<Self, Problem> {
         let mut shapes: HashMap<String, Vec<ListLevel>> = HashMap::new();
         let mut lists = HashMap::new();
         let (mut shape, mut list) = (String::new(), None);
@@ -351,7 +349,7 @@ impl Lists {
 }
 
 /// Calls `f(local name, element, true)` at the start and `f(.., false)` at the end of every element.
-fn each_element(xml: &str, mut f: impl FnMut(&str, &BytesStart, bool)) -> Result<(), IoError> {
+fn each_element(xml: &str, mut f: impl FnMut(&str, &BytesStart, bool)) -> Result<(), Problem> {
     let mut xml = Xml::new(xml);
     let nothing = BytesStart::new("end");
     while let Some(event) = xml.event()? {

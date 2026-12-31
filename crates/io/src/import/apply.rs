@@ -396,7 +396,7 @@ mod tests {
 
     fn run(book: &mut Book, target: Target, columns: &[Column], rows: &[&[&str]]) -> usize {
         let rows = rows.iter().map(|r| r.iter().map(|c| (*c).to_owned()).collect()).collect();
-        let sheet = Sheet { name: String::new(), header: vec![String::new(); columns.len()], rows };
+        let sheet = Sheet { header: vec![String::new(); columns.len()], rows, ..Sheet::default() };
         let volume = book.first();
         let n = apply(book, volume, &sheet, &Mapping { target, columns: columns.to_vec() });
         book.check();

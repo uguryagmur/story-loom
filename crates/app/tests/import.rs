@@ -2,7 +2,7 @@
 
 use eframe::egui::{Context, DroppedFile, Event, Key, Modifiers, PointerButton, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, Language, NodeKind, SheetKind};
+use loom_core::{Book, Language, NodeKind, ParaKind, SheetKind};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -129,6 +129,8 @@ fn shot(h: &mut Ui, name: &str) {
     h.render().unwrap().save(dir.join(format!("{name}.png"))).unwrap();
 }
 
+const FILM: &str = "Title: Kış\n\nİÇ. MUTFAK - GECE\n\nKar yağıyor. [[Daha kısa?]]\n\nAYŞE\n(fısıldar)\nEmin misin?\n\nDIŞ. SOKAK - GECE\n\nBoş.\n";
+
 /// `cargo test -p storyloom --test import -- --ignored` writes target/shots/import-*.png.
 #[test]
 #[ignore = "writes pictures instead of checking anything"]
@@ -153,6 +155,14 @@ fn pictures() {
         shot(&mut h, &format!("import-2-manuscript-{suffix}"));
         import(&mut h);
         shot(&mut h, &format!("import-3-done-{suffix}"));
+        let film = dir.path().join("Film.fountain");
+        std::fs::write(&film, FILM).unwrap();
+        for (name, size) in [("full", full), ("small", vec2(820.0, 560.0))] {
+            let mut h = start(empty(), &fixture("edited.docx"), size, "This is what was found");
+            shot(&mut h, &format!("import-14-edited-{name}-{suffix}"));
+            let mut h = start(empty(), &film, size, "This is what was found");
+            shot(&mut h, &format!("import-15-screenplay-{name}-{suffix}"));
+        }
         let mut h = start(sample::book(), &fixture("notes.xlsx"), full, "for the plot");
         shot(&mut h, &format!("import-4-characters-{suffix}"));
         let tab = h.get_all_by_role(Role::Tab).nth(1).unwrap();
@@ -200,7 +210,7 @@ fn an_empty_book_becomes_the_manuscript_and_one_undo_takes_it_back() {
     let mut h = open(empty(), fixture("roman.docx"));
     wait_for(&mut h, "This is what was found");
     h.get_by_label_contains("4 chapters");
-    h.get_by_label("1 table was turned into text");
+    h.get_by_label("1 table");
     h.get_by_role_and_label(Role::TextInput, "Author").click();
     h.run_steps(3);
     h.event(Event::Text("Işıl Şen".into()));
@@ -223,6 +233,39 @@ fn an_empty_book_becomes_the_manuscript_and_one_undo_takes_it_back() {
     assert_eq!(
         (book(&h).volume(book(&h).first()).info.title.as_str(), h.state().session.history.undo_label()),
         ("", None)
+    );
+}
+
+#[test]
+fn what_an_editor_left_in_a_word_file_is_shown_and_comes_along() {
+    let mut h = open(empty(), fixture("edited.docx"));
+    wait_for(&mut h, "This is what was found");
+    for label in
+        ["1 footnote", "1 table", "1 comment", "tracked changes", "The text is as if every tracked change"]
+    {
+        assert!(h.query_all_by_label_contains(label).next().is_some(), "{label}");
+    }
+    import(&mut h);
+    let texts = || book(&h).scenes().into_iter().map(|id| &book(&h).node(id).text);
+    let notes: usize = texts().flat_map(|t| t.paras()).map(|p| p.notes.len()).sum();
+    let tables = texts().flat_map(|t| t.paras()).filter(|p| p.table.is_some()).count();
+    assert_eq!((notes, tables), (1, 1));
+    assert!(book(&h).comments.values().any(|c| c.from.as_ref().is_some_and(|f| f.change.is_some())));
+}
+
+#[test]
+fn a_screenplay_is_recognised() {
+    let dir = tempfile::tempdir().unwrap();
+    let film = dir.path().join("Film.fountain");
+    std::fs::write(&film, FILM).unwrap();
+    let mut h = open(empty(), film);
+    wait_for(&mut h, "This is what was found");
+    h.get_by_label("A screenplay");
+    import(&mut h);
+    let b = book(&h);
+    let kinds = |id| b.node(id).text.paras().iter().map(|p| p.kind).collect::<Vec<_>>();
+    assert!(
+        b.scenes().into_iter().flat_map(kinds).any(|k| k == ParaKind::Screen(loom_core::Screen::Dialogue))
     );
 }
 
@@ -297,7 +340,8 @@ fn a_started_book_keeps_its_name_and_gets_the_chapters_at_the_end() {
     let b = book(&h);
     assert_eq!(b.name(), sample::book().name());
     assert_eq!(titles(b, NodeKind::Chapter)[3..], ["The Island", "The Sea", "THE ISLAND"]);
-    assert_eq!(b.comments.len(), 1);
+    let changes = b.comments.values().filter(|c| c.from.as_ref().is_some_and(|f| f.change.is_some()));
+    assert_eq!((b.comments.len(), changes.count()), (3, 2), "one comment and two tracked changes");
     click(&mut h, "Take it back");
     assert_eq!(h.state().commands, [Command::Undo]);
     undo(&mut h);
@@ -364,6 +408,23 @@ fn a_manuscript_goes_into_any_book_of_a_series() {
     assert!(new[..2] == old[..2] && new[2] > old[2], "{old:?} {new:?}");
     undo(&mut h);
     assert!(*book(&h) == before);
+}
+
+#[test]
+fn several_files_show_what_came_and_what_did_not() {
+    let files = vec![fixture("edited.docx"), fixture("roman.docx")];
+    let mut h = open_files(empty(), files, vec2(1280.0, 800.0), ThemeKind::Light);
+    click(&mut h, "Choose a file…");
+    wait_for(&mut h, "This is what was found");
+    h.get_by_label("2 tables");
+    h.get_by_label("1 footnote");
+    h.get_by_label_contains("“edited.docx”: The text is as if every tracked change was accepted.");
+    h.get_all_by_label("Leave this book out").next().unwrap().click();
+    h.run_steps(4);
+    h.get_by_label("1 table");
+    assert!(
+        h.query_by_label("1 footnote").is_none() && h.query_by_label_contains("“edited.docx”:").is_none()
+    );
 }
 
 #[test]

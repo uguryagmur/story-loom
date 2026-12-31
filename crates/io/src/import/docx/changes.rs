@@ -1,8 +1,13 @@
 //! Tracked changes. The text is as if all were accepted, and each change becomes a remark on it.
 
-use super::super::{remarks::Remarks, styles::attr};
+use super::super::{
+    pieces::{first_word, last_word},
+    remarks::Remarks,
+    styles::attr,
+};
 use loom_core::{Comment, Edit, Remark};
 use quick_xml::events::BytesStart;
+use std::ops::Range;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Who {
@@ -90,7 +95,13 @@ impl Changes {
         };
         let id = self.remark(&who, remarks);
         if let Some(from) = &mut remarks.all[id].from {
-            from.change.get_or_insert(Edit::Inserted);
+            from.change = Some(match from.change.take() {
+                None | Some(Edit::Inserted) => Edit::Inserted,
+                // Old and new words that touch each other: these stand in place of those.
+                Some(Edit::Deleted(old) | Edit::DeletedBefore(old) | Edit::Replaced(old)) => {
+                    Edit::Replaced(old)
+                }
+            });
         }
         Some(id)
     }
@@ -104,8 +115,11 @@ impl Changes {
         let id = self.remark(who, remarks);
         if let Some(from) = &mut remarks.all[id].from {
             match &mut from.change {
-                Some(Edit::Deleted(all)) => all.push_str(words),
-                other => *other = Some(Edit::Deleted(words.into())),
+                None => from.change = Some(Edit::Deleted(words.into())),
+                Some(Edit::Inserted) => from.change = Some(Edit::Replaced(words.into())),
+                Some(Edit::Deleted(all) | Edit::DeletedBefore(all) | Edit::Replaced(all)) => {
+                    all.push_str(words);
+                }
             }
         }
         id
@@ -120,18 +134,52 @@ impl Changes {
         }
     }
 
-    /// Names the changes that have no words but the end of a paragraph.
+    /// Names the new ends of paragraphs, which are no words.
     pub fn finish(&self, remarks: &mut Remarks) {
         for id in &self.remarks {
             let c = &mut remarks.all[*id];
-            match c.from.as_mut().map(|f| &mut f.change) {
-                Some(Some(Edit::Deleted(words))) => {
-                    let kept = words.trim();
-                    *words = if kept.is_empty() { "¶".into() } else { kept.into() };
-                }
-                Some(None) => c.text = "+ ¶".into(),
-                _ => {}
+            if c.from.as_ref().is_some_and(|f| f.change.is_none()) {
+                c.text = "+ ¶".into();
             }
         }
     }
+}
+
+/// The words that a change at this place of a paragraph belongs to. Deleted words get the spaces
+/// that make them fit there again: right behind the word before, or at the start of a line right
+/// before the first one.
+pub fn place(change: Option<&mut Edit>, text: &str, at: usize) -> Range<usize> {
+    const BREAK: char = '\u{2028}';
+    let start = text[..at].rfind(BREAK).map_or(0, |i| i + BREAK.len_utf8());
+    let end = text[at..].find(BREAK).map_or(text.len(), |i| at + i);
+    let (before, after) = (&text[start..at], &text[at..end]);
+    if before.trim().is_empty() && after.trim().is_empty() {
+        let word = last_word(&text[..at]);
+        return if word.is_empty() { first_word(text) } else { word };
+    }
+    let word = last_word(before);
+    let word = start + word.start..start + word.end;
+    if word.is_empty() {
+        if let Some(change) = change
+            && let Edit::Deleted(words) = change
+        {
+            let spaces = &after[..after.len() - after.trim_start().len()];
+            *change = Edit::DeletedBefore(std::mem::take(words) + spaces);
+        }
+        let word = first_word(after);
+        return at + word.start..at + word.end;
+    }
+    let gap = &text[word.end..at];
+    if let Some(Edit::Deleted(words)) = change {
+        if after.trim().is_empty() {
+            // Spaces at the end of a paragraph go away.
+            words.insert_str(0, gap);
+        } else if let Some(rest) = words.strip_suffix(gap) {
+            // "was |very |cold" is the same as "was| very| cold".
+            *words = format!("{gap}{rest}");
+        } else {
+            return word.start..at;
+        }
+    }
+    word
 }

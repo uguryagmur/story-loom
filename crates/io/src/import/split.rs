@@ -10,7 +10,7 @@ mod scenes;
 use super::pieces::{first_word, last_word, trimmed};
 use super::remarks::{On, Remarks};
 use super::words::{self, Apart, Kind};
-use super::{Chapter, Manuscript};
+use super::{Chapter, Manuscript, Notice};
 use loom_core::{Align, Format, NOTE, Para, ParaKind, Screen, Style, Text};
 use std::{borrow::Cow, collections::HashSet, ops::Range, sync::Arc};
 
@@ -519,10 +519,6 @@ fn mark_titles_below(lines: &[Line], marks: &mut [Mark]) {
     }
 }
 
-pub fn count(n: usize, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
-}
-
 #[derive(Default)]
 struct Open {
     part: Option<String>,
@@ -555,8 +551,8 @@ struct Beside {
 }
 
 impl Beside {
-    fn take(&mut self, p: &Para, remarks: &Remarks) {
-        self.on.extend(remarks.on(p));
+    fn take(&mut self, p: &Para, remarks: &mut Remarks) {
+        self.on.extend(remarks.taken_from(p));
         self.notes.extend_from_slice(&p.notes);
     }
     fn give(&mut self, p: &mut Para, word: fn(&str) -> Range<usize>, remarks: &mut Remarks) {
@@ -646,18 +642,13 @@ fn build(
     {
         beside.give(last, last_word, remarks);
     }
-    out.notes.extend(
-        beside
-            .notes
-            .iter()
-            .map(|n| format!("A footnote has no place in the text: “{}”", n.readable().join(" "))),
-    );
+    out.notes.extend(beside.notes.iter().map(|n| Notice::LostFootnote(n.readable().join(" "))));
     out.chapters.extend(open.map(Open::close));
     if let Some(part) = part {
         out.chapters.push(Open { part: Some(part), ..Open::default() }.close());
     }
     if moved_front {
-        out.notes.push("The text before the first chapter is now its first scene".into());
+        out.notes.push(Notice::FrontInChapter);
     }
 }
 

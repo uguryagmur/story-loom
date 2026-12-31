@@ -3,6 +3,8 @@
 
 #[path = "import/excel.rs"]
 mod excel;
+#[path = "import/fountain.rs"]
+mod fountain;
 #[path = "import/languages.rs"]
 mod languages;
 #[path = "import/notes.rs"]
@@ -118,7 +120,9 @@ fn changes(m: &Manuscript) -> Vec<(String, String)> {
             let c = &m.comments[id as usize];
             let change = match c.from.as_ref().and_then(|f| f.change.as_ref()) {
                 Some(Edit::Inserted) => "+".into(),
-                Some(Edit::Deleted(words)) => format!("− {words}"),
+                Some(Edit::Deleted(words)) => format!("−{words}"),
+                Some(Edit::DeletedBefore(words)) => format!("{words}−"),
+                Some(Edit::Replaced(words)) => format!("−{words} +"),
                 None => String::new(),
             };
             let author = c.from.as_ref().map_or("", |f| f.author.as_str());
@@ -197,7 +201,7 @@ fn a_turkish_novel_with_heading_styles() {
     use ParaKind::*;
     let kinds: Vec<_> = all[2..8].iter().map(|p| p.kind).collect();
     assert_eq!(kinds, [Body, Quote, Bullet, Bullet, Numbered, Numbered]);
-    assert_eq!(m.notes, [""; 0]);
+    assert_eq!(m.notes, []);
     assert_eq!(
         left_out(ROMAN),
         ["Birinci", "Kısım:", "Bölüm", "1:", "*", "*", "*", "Bölüm", "2", "İkinci", "Kısım", "Bölüm", "3:"]
@@ -261,7 +265,7 @@ fn turkish_style_ids_and_inherited_formats() {
     assert_eq!(with_style(all[0], Style::ITALIC), ["düşün"]);
     assert_eq!(with_style(all[0], Style::BOLD), [" roman"]);
     assert_eq!((all[1].align, all[2].align), (Align::Left, Align::Auto));
-    assert_eq!(m.notes, ["The table of contents was left out; the app makes its own"]);
+    assert_eq!(m.notes, [Notice::ContentsLeftOut]);
 }
 
 #[test]
@@ -294,16 +298,10 @@ fn tracked_changes_and_fields() {
     assert_eq!(shape(&m), ["[One line in moved / result 2024 / never hidden]"]);
     assert_eq!(with_style(paras(&m)[0], Style::BOLD), ["line"]);
     let words = |a: usize| changes(&m).into_iter().nth(a).unwrap();
-    assert_eq!(words(0), ("One".into(), "− no".into()));
-    assert_eq!(words(1), (" in moved".into(), "− moved".into()));
+    assert_eq!(words(0), ("One ".into(), "−no\n".into()));
+    assert_eq!(words(1), (" in moved".into(), "−moved +".into()));
     assert_eq!(changes(&m).len(), 2);
-    assert_eq!(
-        m.notes[1..],
-        [
-            "2 tracked changes were accepted and are comments now",
-            "Tracked changes of the formatting were accepted without a comment"
-        ]
-    );
+    assert_eq!(m.notes[1..], [Notice::ChangesAccepted, Notice::FormatsChanged(1)]);
 }
 
 #[test]
@@ -318,14 +316,7 @@ fn unusual_parts_of_a_document_keep_their_words() {
     assert_eq!(shape(&m), ["[hidden green none / a &lt; b \"c\" 'd' / same page / two lines\u{f061}]"]);
     let colours: Vec<_> = paras(&m)[0].marks.iter().map(|k| k.format.highlight).collect();
     assert_eq!(colours, [Some(Highlight::Blue), Some(Highlight::Green)]);
-    assert_eq!(
-        m.notes,
-        [
-            "1 symbol from a special font may look different",
-            "1 document inside the file could not be read",
-            "Hidden text is now visible"
-        ]
-    );
+    assert_eq!(m.notes, [Notice::Symbols(1), Notice::DocumentsLeftOut(1), Notice::HiddenTextShown]);
 }
 
 #[test]
@@ -391,7 +382,7 @@ fn pictures_and_captions() {
         (m.images.len(), m.images[0].name.as_str(), m.images[0].mime.as_str()),
         (1, "a.png", "image/png")
     );
-    assert_eq!(m.notes, ["1 picture could not be taken over; only PNG and JPEG work"]);
+    assert_eq!(m.notes, [Notice::PicturesLeftOut(1)]);
 }
 
 #[test]
@@ -410,7 +401,7 @@ fn comments_on_the_same_words_or_on_none() {
         .map(|k| (&p.text[k.start..k.end], m.comments[k.format.comment.unwrap().0 as usize].text.as_str()))
         .collect();
     assert_eq!(marked, [("Hot tea", "First\nmore\nReply"), ("last", "Point")]);
-    assert_eq!(m.notes, ["A comment has no place in the text: “Lost”"]);
+    assert_eq!(m.notes, [Notice::LostComment("Lost".into())]);
 }
 
 #[test]
@@ -419,22 +410,23 @@ fn tables_that_only_draw_a_frame_keep_their_paragraphs() {
     let inner = format!("<w:tbl><w:tr>{}{}</w:tr></w:tbl>", cell(&p("x")), cell(&(p("y") + &p("z"))));
     let m = read(&format!("<w:tbl><w:tr>{}</w:tr></w:tbl>{}", cell(&(p("a") + &p("b") + &inner)), p("c")));
     assert_eq!(shape(&m), ["[a / b / x | y z / c]"]);
-    assert_eq!(m.notes, ["1 table was turned into text"]);
+    assert_eq!(m.notes, [Notice::TablesAsText(1)]);
 }
 
 // --- broken and hostile files ----------------------------------------------------------------
 
 #[test]
 fn other_files_give_an_error_that_helps() {
-    let message = |b: &[u8]| read_docx(b).unwrap_err().to_string();
-    assert!(message(b"").contains("not a Word"));
-    assert!(message(b"{\\rtf1 hello}").contains("not a Word"));
-    assert!(message(NOTES).contains("not a Word"));
-    assert!(message(&zip(&[("a", b"b")])).contains("not a Word"));
-    assert!(message(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1]).contains("password"));
-    assert!(read_xlsx(b"PK\x03\x04").is_err());
+    for bytes in [b"".as_slice(), b"{\\rtf1 hello}", NOTES, &zip(&[("a", b"b")])] {
+        assert_eq!(read_docx(bytes).unwrap_err(), Problem::OtherKind(Office::Word));
+    }
+    let locked = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1];
+    assert_eq!(read_docx(&locked).unwrap_err(), Problem::Password(Office::Word));
+    assert_eq!(read_xlsx(&locked).unwrap_err(), Problem::Password(Office::Excel));
+    assert_eq!(read_xlsx(b"").unwrap_err(), Problem::OtherKind(Office::Excel));
+    assert_eq!(read_xlsx(b"PK\x03\x04").unwrap_err(), Problem::Damaged);
     assert!(read_xlsx(ROMAN).is_err());
-    assert!(read_docx(&docx("<w:p><w:r></w:p>")).is_err());
+    assert_eq!(read_docx(&docx("<w:p><w:r></w:p>")).unwrap_err(), Problem::Damaged);
     assert!(read_docx(&docx("")).unwrap().chapters.is_empty());
 }
 
@@ -483,8 +475,8 @@ fn a_zip_bomb_is_refused() {
     let zeros = vec![b' '; 201 << 20];
     let bomb = zip(&[("word/document.xml", &zeros)]);
     assert!(bomb.len() < 1 << 20);
-    assert!(read_docx(&bomb).unwrap_err().to_string().contains("too big"));
-    assert!(read_xlsx(&bomb).unwrap_err().to_string().contains("too big"));
+    assert_eq!(read_docx(&bomb).unwrap_err(), Problem::TooBig);
+    assert_eq!(read_xlsx(&bomb).unwrap_err(), Problem::TooBig);
 }
 
 /// `cargo test -p loom-io --release --test import -- --ignored speed --nocapture`

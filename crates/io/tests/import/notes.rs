@@ -64,7 +64,7 @@ fn footnotes_and_endnotes_stay_where_they_are() {
     assert_eq!(all[0].notes[0].plain(), "Ada küçüktü.\nÇok.");
     assert_eq!(with_style(all[0].notes[0].para(0), Style::ITALIC), ["küçüktü."]);
     assert_eq!((all[0].notes[1].plain(), all[1].notes[0].plain()), ("Son not.".into(), "Son not.".into()));
-    assert_eq!(m.notes, [""; 0]);
+    assert_eq!(m.notes, []);
     assert_eq!(m.word_count(), 5 + 3 + 2 + 2);
 }
 
@@ -98,12 +98,12 @@ fn footnotes_in_titles_cells_and_captions_keep_their_words() {
     let body = heading + &p("Bir.") + &typed + &p("İki.") + &table(&[], &rows) + &caption;
     let m = with_notes(&body, &foot, "");
     assert_eq!(shape(&m), ["Deniz[Bir. [note 1]|İki. [note 2] / Drinks [note 4] / tea [note 3], hot | x]"]);
-    assert_eq!(m.notes, ["2 footnotes were turned into text in brackets"]);
+    assert_eq!(m.notes, [Notice::FootnotesInBrackets(2)]);
     // Without any text below there is only the list of what was left out.
     let title =
         "<w:p><w:pPr><w:pStyle w:val='Heading1'/></w:pPr>".to_owned() + &refers("footnote", 1) + "</w:p>";
     let m = with_notes(&title, &foot, "");
-    assert_eq!(m.notes, ["A footnote has no place in the text: “note 1”"]);
+    assert_eq!(m.notes, [Notice::LostFootnote("note 1".into())]);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn a_table_with_names_widths_and_merged_cells() {
     assert_eq!(rows(t), ["Ad|Yaş|Not", "Işıl||a / b", "Can|1|", "|1|"]);
     assert!(t.header);
     assert_eq!(t.shares(), [0.2, 0.6, 0.2]);
-    assert_eq!(m.notes, [""; 0]);
+    assert_eq!(m.notes, []);
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn a_frame_around_text_is_no_table() {
         one(&(styled("Heading1", "Bölüm 1") + &p(&long) + &styled("Heading1", "Bölüm 2: Kara") + &p("Son.")));
     let m = read(&novel);
     assert_eq!(shape(&m), [format!("[{}]", long.trim()), "Kara[Son.]".into()]);
-    assert_eq!(m.notes, ["1 table was turned into text"]);
+    assert_eq!(m.notes, [Notice::TablesAsText(1)]);
     assert!(tables(&read(&one(&p("KAPALI")))).is_empty());
     assert_eq!(shape(&read(&(one("<w:p/>") + &p("a")))), ["[a]"]);
     // Two pages beside each other.
@@ -234,7 +234,7 @@ fn a_large_table_is_quick_and_an_endless_one_is_refused() {
     assert_eq!(tables(&m)[0].rows.len(), 3000);
     let wide = format!("<w:tr>{}</w:tr>", "<w:tc/>".repeat(20_000));
     let long = table(&[], &(wide + &row(&["a", "b"]).repeat(20_000)));
-    assert!(read_docx(&docx(&long)).unwrap_err().to_string().contains("too big"));
+    assert_eq!(read_docx(&docx(&long)).unwrap_err(), Problem::TooBig);
 }
 
 // --- a file from LibreOffice -----------------------------------------------------------------
@@ -252,12 +252,12 @@ fn a_file_with_everything_an_editor_leaves() {
         changes(&m),
         [
             ("Deniz yoktu.".into(), "Ayşe Emin misin?".into()),
-            ("yavaşça".into(), "Ayşe − hızla".into()),
+            ("yavaşça".into(), "Ayşe −hızla +".into()),
             ("Işıl".into(), "Can − da".into()),
             ("çok uzun".into(), "Can +".into()),
         ]
     );
     assert_eq!(m.comments[0].created, "2027-01-31T18:20");
-    assert_eq!(m.notes, ["3 tracked changes were accepted and are comments now"]);
+    assert_eq!(m.notes, [Notice::ChangesAccepted]);
     let _: &Text = &m.chapters[1].scenes[0];
 }

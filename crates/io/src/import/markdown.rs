@@ -5,8 +5,8 @@ mod notes;
 mod table;
 
 use super::plain::source_lines;
-use super::split::{self, Line, Role, count};
-use super::{Manuscript, remarks::Remarks, words};
+use super::split::{self, Line, Role};
+use super::{Manuscript, Notice, remarks::Remarks, words};
 use inline::inline;
 use loom_core::{Para, ParaKind};
 use notes::Notes;
@@ -39,11 +39,10 @@ pub fn read_markdown(source: &str) -> Manuscript {
     }
     out.author = reader.author;
     if !reader.properties.is_empty() {
-        out.notes.push(format!("Details at the top were left out: {}", reader.properties.join("; ")));
+        out.notes.push(Notice::DetailsLeftOut(reader.properties));
     }
     if reader.pictures > 0 {
-        let was = if reader.pictures == 1 { "was" } else { "were" };
-        out.notes.push(format!("{} {was} replaced by the description", count(reader.pictures, "picture")));
+        out.notes.push(Notice::PicturesDescribed(reader.pictures));
     }
     out
 }
@@ -331,10 +330,7 @@ mod tests {
         let kinds: Vec<_> = m.chapters[0].scenes[1].paras().iter().map(|p| p.kind).collect();
         use ParaKind::*;
         assert_eq!(kinds, [Quote, Bullet, Bullet, Numbered, Heading(2), Body]);
-        assert_eq!(
-            m.notes,
-            ["Details at the top were left out: tags: x", "1 picture was replaced by the description"]
-        );
+        assert_eq!(m.notes, [Notice::DetailsLeftOut(vec!["tags: x".into()]), Notice::PicturesDescribed(1)]);
     }
 
     #[test]

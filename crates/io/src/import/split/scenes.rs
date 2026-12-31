@@ -1,12 +1,12 @@
 //! Scenes that have no mark such as "***": after a page break, after more empty lines than
 //! usual, or after a single one where an empty line is something special.
 
-use super::{Line, Mark, count};
-use crate::import::words;
+use super::{Line, Mark};
+use crate::import::{Notice, words};
 use loom_core::{Align, ParaKind, Style};
 
 /// Whether a new scene starts at each line.
-pub fn find(lines: &[Line], marks: &[Mark], notes: &mut Vec<String>) -> Vec<bool> {
+pub fn find(lines: &[Line], marks: &[Mark], notes: &mut Vec<Notice>) -> Vec<bool> {
     let gaps = gaps(marks);
     let close = gaps.iter().filter(|g| g.empty == 0).count();
     let dense = close * 2 >= gaps.len();
@@ -25,21 +25,12 @@ pub fn find(lines: &[Line], marks: &[Mark], notes: &mut Vec<String>) -> Vec<bool
         single += usize::from(dense && g.empty == 1 && !new_page && !named);
     }
     single = single.saturating_sub(lone.len());
-    if page > 0 {
-        notes.push(format!("{} inside a chapter became new scenes", count(page, "page break")));
-    }
-    if !lone.is_empty() {
-        notes.push(match lone.len() {
-            1 => "A new scene starts after a single empty line".into(),
-            n => format!("New scenes start after {n} single empty lines"),
-        });
-    }
-    if single > 0 {
-        notes.push(format!(
-            "{} left out; if they separated scenes, split the scenes there",
-            if single == 1 { "1 empty line was".into() } else { format!("{single} single empty lines were") }
-        ));
-    }
+    let found = [
+        (page, Notice::PagesAsScenes as fn(usize) -> Notice),
+        (lone.len(), Notice::LinesAsScenes),
+        (single, Notice::LinesLeftOut),
+    ];
+    notes.extend(found.into_iter().filter(|f| f.0 > 0).map(|(n, notice)| notice(n)));
     lone.into_iter().for_each(|i| starts[i] = true);
     starts
 }

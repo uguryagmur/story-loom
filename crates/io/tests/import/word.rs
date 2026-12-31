@@ -38,7 +38,7 @@ fn refers(id: usize) -> String {
     run(&format!("<w:footnoteReference w:id='{id}'/>"))
 }
 fn too_big(bytes: &[u8]) -> bool {
-    read_docx(bytes).is_err_and(|e| e.to_string().contains("too big"))
+    read_docx(bytes).is_err_and(|e| e == Problem::TooBig)
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn a_document_that_ends_in_the_middle_is_an_error() {
     }
     let notes = "<w:footnotes><w:footnote w:id='1'><w:p><w:r><w:t>Lo";
     let bytes = docx_with(&p("a"), &[("footnotes.xml", "footnotes", notes.as_bytes())]);
-    assert!(read_docx(&bytes).unwrap_err().to_string().contains("damaged"));
+    assert_eq!(read_docx(&bytes).unwrap_err(), Problem::Damaged);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_novel_with_hundreds_of_footnotes_is_read() {
     let body: String =
         (1..=800).map(|i| format!("<w:p><w:r><w:t>Metin</w:t></w:r>{}</w:p>", refers(i))).collect();
     let m = checked(&with_notes(&body, &notes));
-    assert_eq!(m.notes, [""; 0]);
+    assert_eq!(m.notes, []);
     let note = format!("{}\nSon.", words.trim());
     assert!(paras(&m).len() == 800 && paras(&m).iter().all(|p| p.notes[0].plain() == note));
 }
@@ -187,7 +187,7 @@ fn headers_with_words_are_left_out_and_said() {
     let said = |content: &str| {
         let part = format!("<w:hdr><w:p>{content}</w:p></w:hdr>");
         let m = checked(&docx_with(&p("Kar yağdı."), &[("header1.xml", "header", part.as_bytes())]));
-        m.notes.iter().any(|n| n.contains("Headers and footers"))
+        m.notes == [Notice::HeadersLeftOut(vec!["Tuz Yolu".into()])]
     };
     assert!(said(&run("<w:t>Tuz Yolu</w:t>")));
     // A page number alone is nothing to talk about.

@@ -10,6 +10,7 @@ mod docx;
 mod encoding;
 mod fountain;
 mod markdown;
+mod notice;
 mod parts;
 mod pieces;
 mod plain;
@@ -23,6 +24,7 @@ pub use apply::apply;
 pub use docx::read_docx;
 pub use fountain::read_fountain;
 pub use markdown::read_markdown;
+pub use notice::{Notice, Office, Problem};
 pub use plain::read_text;
 pub use xlsx::{Column, Mapping, Sheet, Target, Workbook, guess_mapping, read_xlsx};
 
@@ -40,8 +42,8 @@ pub struct Manuscript {
     /// Comments, and tracked changes of a Word file. [`loom_core::CommentId`]`(n)` in the text
     /// means `comments[n]`.
     pub comments: Vec<Comment>,
-    /// What could not be taken over, in plain words: "2 pictures could not be taken over".
-    pub notes: Vec<String>,
+    /// What came differently or not at all.
+    pub notes: Vec<Notice>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Chapter {

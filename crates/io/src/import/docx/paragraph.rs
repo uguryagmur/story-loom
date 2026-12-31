@@ -5,7 +5,8 @@ use crate::import::{
     split::Role,
     styles::{Side, Style},
 };
-use loom_core::Format;
+use changes::place;
+use loom_core::{Edit, Format};
 
 /// A paragraph while it is read.
 #[derive(Default)]
@@ -32,7 +33,7 @@ impl Document {
     }
 
     /// The pile for words at the current place.
-    fn around(&mut self) -> Result<Option<CommentId>, IoError> {
+    fn around(&mut self) -> Result<Option<CommentId>, Problem> {
         let change = self.changes.insert(&mut self.remarks);
         if self.open_comments.is_empty() && change.is_none() {
             return Ok(None);
@@ -48,7 +49,7 @@ impl Document {
         Ok(Some(pile))
     }
 
-    pub fn push(&mut self, text: &str) -> Result<(), IoError> {
+    pub fn push(&mut self, text: &str) -> Result<(), Problem> {
         // The sign of a footnote, such as "*".
         let sign = self.own_sign && text.trim().chars().count() < 4;
         if self.fields.contains(&true) || text.is_empty() || sign {
@@ -81,15 +82,16 @@ impl Document {
     }
 
     /// A reference to a footnote or endnote, by kind and number.
-    pub fn push_note(&mut self, id: &(bool, String)) -> Result<(), IoError> {
+    pub fn push_note(&mut self, id: &(bool, String)) -> Result<(), Problem> {
         if self.fields.contains(&true) {
             return Ok(());
         }
         // A note can be referred to more than once.
         let Some(note) = self.notes.get(id) else { return Ok(()) };
         let (text, changes) = (note.text.clone(), note.changes.clone());
-        self.budget
-            .take(size(&note.pictures) + pieces::bytes(&Para { notes: vec![text.clone()], ..Para::default() }))?;
+        self.budget.take(
+            size(&note.pictures) + pieces::bytes(&Para { notes: vec![text.clone()], ..Para::default() }),
+        )?;
         let pictures = note.pictures.clone();
         changes.into_iter().for_each(|c| self.beside(c));
         if self.changes.deleting() {
@@ -120,11 +122,11 @@ impl Document {
         }
     }
 
-    pub fn page_break(&mut self) -> Result<(), IoError> {
+    pub fn page_break(&mut self) -> Result<(), Problem> {
         let Some(p) = &mut self.para else { return Ok(()) };
         if p.para.text.trim().is_empty() && p.before.is_empty() && p.after.is_empty() {
             // Spaces and empty lines before a new page say nothing.
-            self.waiting.extend(self.remarks.on(&p.para).iter().map(|on| on.remark));
+            self.waiting.extend(self.remarks.taken_from(&p.para).iter().map(|on| on.remark));
             p.para = Para::default();
             self.new_page = true;
             return Ok(());
@@ -149,36 +151,36 @@ impl Document {
         if p.para.text.trim().is_empty() {
             let spaces = std::mem::take(&mut p.para);
             p.before.push(line);
-            self.waiting.extend(self.remarks.on(&spaces).iter().map(|on| on.remark));
+            self.waiting.extend(self.remarks.taken_from(&spaces).iter().map(|on| on.remark));
         } else {
             p.after.push(line);
         }
     }
 
     /// Gives remarks on places the word before them, or the first one of the paragraph.
-    fn place_remarks(&mut self, p: &mut Open) -> Result<(), IoError> {
+    fn place_remarks(&mut self, p: &mut Open) -> Result<(), Problem> {
         if p.para.text.trim().is_empty() {
-            self.waiting.extend(p.places.drain(..).map(|(_, remark)| remark));
+            for (_, remark) in p.places.drain(..) {
+                if let Some(Edit::Deleted(words)) = self.remarks.change(remark) {
+                    words.push('\n');
+                }
+                self.waiting.push(remark);
+            }
             return Ok(());
         }
-        let first = pieces::first_word(&p.para.text);
-        let mut on: Vec<_> = self.waiting.drain(..).map(|remark| (first.clone(), remark)).collect();
-        let mut last = (usize::MAX, first.clone());
-        for (at, remark) in p.places.drain(..) {
-            let at = at.min(p.para.text.len());
-            if last.0 != at {
-                let word = pieces::last_word(&p.para.text[..at]);
-                self.budget.take(word.len())?;
-                last = (at, if word.is_empty() { first.clone() } else { word });
-            }
-            on.push((last.1.clone(), remark));
+        let mut on = vec![];
+        let waiting = self.waiting.drain(..).map(|remark| (0, remark));
+        for (at, remark) in waiting.chain(p.places.drain(..)) {
+            let word = place(self.remarks.change(remark), &p.para.text, at.min(p.para.text.len()));
+            self.budget.take(word.len())?;
+            on.push((word, remark));
         }
         let on = on.into_iter().map(|(word, remark)| (word, On { remark, beside: true })).collect();
         self.remarks.put(&mut p.para, on)
     }
 
     /// Ends a paragraph that was to go on in the next one.
-    pub fn end_joined(&mut self) -> Result<(), IoError> {
+    pub fn end_joined(&mut self) -> Result<(), Problem> {
         if let Some(p) = self.joined.take() {
             self.para = Some(p);
             self.end_para()?;
@@ -186,14 +188,17 @@ impl Document {
         Ok(())
     }
 
-    pub fn end_para(&mut self) -> Result<(), IoError> {
+    pub fn end_para(&mut self) -> Result<(), Problem> {
         // Field codes stay within a paragraph; a missing end must not hide the rest.
         self.fields.iter_mut().for_each(|f| *f = false);
         let Some(mut p) = self.para.take() else { return Ok(()) };
         match p.end.take() {
             Some(change) => {
                 let remark = self.changes.end_of_para(&change, &mut self.remarks);
-                p.places.push((p.para.text.len(), remark));
+                let place = (p.para.text.len(), remark);
+                if p.places.last() != Some(&place) {
+                    p.places.push(place);
+                }
             }
             None => self.changes.untouched(),
         }
@@ -206,7 +211,7 @@ impl Document {
         let style = &p.style;
         if style.purpose == Purpose::Contents && !p.para.text.trim().is_empty() {
             self.dropped.contents = true;
-            self.waiting.extend(self.remarks.on(&p.para).iter().map(|on| on.remark));
+            self.waiting.extend(self.remarks.taken_from(&p.para).iter().map(|on| on.remark));
             return Ok(());
         }
         let is_caption = style.purpose == Purpose::Caption && p.before.is_empty();

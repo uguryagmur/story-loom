@@ -20,6 +20,7 @@ use crate::{
 use eframe::egui::{Layout as Flow, *};
 use loom_core::{NodeId, SheetId};
 use manuscript::Plan;
+pub use read::ENDINGS;
 use read::Found;
 use several::{Read, Several};
 use std::path::PathBuf;
@@ -101,7 +102,7 @@ impl Default for Import {
 
 fn ask_files() -> Vec<PathBuf> {
     let dialog = rfd::FileDialog::new().set_title(tr("Choose one or more files to import"));
-    dialog.add_filter(tr("Manuscripts and tables"), &read::ENDINGS).pick_files().unwrap_or_default()
+    dialog.add_filter(tr("Manuscripts and tables"), &ENDINGS).pick_files().unwrap_or_default()
 }
 
 impl Import {
@@ -299,7 +300,7 @@ fn choose(ui: &mut Ui, t: &Theme, file: &str, why: Option<&str>) -> (bool, bool)
     });
     ui.add_space(8.0);
     ui.columns(2, |ui| {
-        let body = tr("Word, Markdown or text. Chapters and scenes are found for you. Choose several files, and each becomes a book of a series.");
+        let body = tr("Word, Markdown, Fountain or text. Chapters and scenes are found for you. Choose several files, and each becomes a book of a series.");
         kind(&mut ui[0], t, icons::FILE_TEXT, tr("A manuscript"), body);
         let body = tr("Excel. Tables become characters, places and scenes for the plot.");
         kind(&mut ui[1], t, icons::FILE_SPREADSHEET, tr("Notes and plot"), body);

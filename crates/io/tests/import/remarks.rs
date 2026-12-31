@@ -1,6 +1,7 @@
 //! Comments and tracked changes of an editor in a Word file.
 
 use super::*;
+use loom_core::Pos;
 
 fn run(text: &str) -> String {
     format!("<w:r><w:t xml:space='preserve'>{text}</w:t></w:r>")
@@ -64,7 +65,7 @@ fn answers_go_below_their_comment() {
     let m = commented(&body, &all, extended);
     same(&m, &[("Deniz", "Ayşe Emin misin?\nCan: Evet.\nAyşe: Peki."), ("ada", "Can Güzel.")]);
     assert_eq!((m.comments.len(), m.comments[0].created.as_str()), (2, "2027-01-31T18:20"));
-    assert_eq!(m.notes, [""; 0]);
+    assert_eq!(m.notes, []);
     let m = commented(
         &body,
         &all,
@@ -88,7 +89,7 @@ fn all_comments_on_a_title_or_beside_words_arrive() {
     let body = para(&heading) + &para(&(run("Kar yağdı") + &on(2, "") + &run(", dedi.")));
     let m = commented(&body, &all, "");
     same(&m, &[("Kar", "A title\nB: number"), ("yağdı", "A point")]);
-    assert_eq!(m.notes, ["A comment has no place in the text: “nowhere”"]);
+    assert_eq!(m.notes, [Notice::LostComment("nowhere".into())]);
     // On the title of the last chapter, which has no text.
     let m = commented(&(para(&run("Kar yağdı.")) + &para(&heading)), &all[..2], "");
     same(&m, &[("yağdı.", "A title\nB: number")]);
@@ -131,7 +132,7 @@ fn each_change_is_a_comment_on_its_words() {
     same(&m, &[("old ", "Ann +"), ("was", "Ann − very")]);
     assert_eq!(m.comments[0].created, "2027-01-31T18:20");
     // At the start there is no word before.
-    same(&read(&para(&(del("Ann", "Then ") + &run("he left.")))), &[("he", "Ann − Then")]);
+    same(&read(&para(&(del("Ann", "Then ") + &run("he left.")))), &[("he", "Ann Then −")]);
     assert!(read(&para(&ins("Ann", ""))).comments.is_empty());
 }
 
@@ -143,7 +144,7 @@ fn changes_of_one_person_that_touch_are_one_comment() {
         + &del("Ann", " red")
         + &ins("Ann", "blue")
         + &run(" x");
-    same(&read(&para(&replaced)), &[("small blue", "Ann − big red")]);
+    same(&read(&para(&replaced)), &[("small blue", "Ann −big red +")]);
     let two = run("a ") + &ins("Ann", "b") + &ins("Ben", "c") + &run(" ") + &ins("Ben", "d");
     same(&read(&para(&two)), &[("b", "Ann +"), ("c", "Ben +"), ("d", "Ben +")]);
     // Ben deletes what Ann wrote.
@@ -155,6 +156,76 @@ fn changes_of_one_person_that_touch_are_one_comment() {
     let moved = para(&(run("a") + &change("moveFrom", "Ann", &run(" gone"))))
         + &para(&change("moveTo", "Ann", &run("gone")));
     same(&read(&moved), &[("a", "Ann − gone"), ("gone", "Ann +")]);
+}
+
+/// The text after every change was taken back, as an editor of the book would do it.
+fn taken_back(m: &Manuscript) -> String {
+    let mut text = m.chapters[0].scenes[0].clone();
+    for (id, c) in m.comments.iter().enumerate().rev() {
+        let Some(change) = c.from.as_ref().and_then(|f| f.change.as_ref()) else { continue };
+        let on = |text: &Text| {
+            let marks = text.paras().iter().enumerate().flat_map(|(para, p)| {
+                let own = p.marks.iter().filter(|m| m.format.comment == Some(CommentId(id as u64)));
+                own.map(move |m| (Pos { para, byte: m.start }, Pos { para, byte: m.end }))
+            });
+            let marks: Vec<_> = marks.collect();
+            marks.first().unwrap().0..marks.last().unwrap().1
+        };
+        let at = on(&text);
+        let (range, words) = match change {
+            Edit::Inserted => (at, ""),
+            Edit::Replaced(words) => (at, words.as_str()),
+            Edit::Deleted(words) => (at.end..at.end, words.as_str()),
+            Edit::DeletedBefore(words) => (at.start..at.start, words.as_str()),
+        };
+        text.insert(range, words, Default::default());
+        text.check();
+    }
+    text.paras().iter().map(|p| p.text.trim()).collect::<Vec<_>>().join(" / ")
+}
+
+#[test]
+fn every_change_can_be_taken_back() {
+    let (r, i, d) = (run, |t: &str| ins("Ann", t), |t: &str| del("Ann", t));
+    let line = |parts: &[String]| para(&parts.concat());
+    let gone = |t: &str| ends("del", "Ann", &del("Ann", t));
+    for (body, was) in [
+        (line(&[r("The house was "), d("very "), r("cold.")]), "The house was very cold."),
+        (line(&[r("The house was"), d(" very"), r(" cold.")]), "The house was very cold."),
+        (line(&[r("The house was "), d("un"), r("cold.")]), "The house was uncold."),
+        (line(&[r("Un"), d("believ"), r("able")]), "Unbelievable"),
+        (line(&[r("It was cold "), d("then.")]), "It was cold then."),
+        (line(&[d("Then "), r("he left.")]), "Then he left."),
+        (line(&[d("Then"), r(" he left.")]), "Then he left."),
+        (line(&[r("a "), d("big"), i("small "), d(" red"), i("blue"), r(" x")]), "a big red x"),
+        (line(&[r("a "), i("very "), r("b "), d("c "), r("d")]), "a b c d"),
+        (line(&[r("one\u{2028}two "), d("three "), r("four")]), "one / two three four"),
+        (line(&[r("one"), "<w:r><w:br/></w:r>".into(), d("two "), r("three")]), "one / two three"),
+        (line(&[r("one"), d(" two"), "<w:r><w:br/></w:r>".into(), r("three")]), "one two / three"),
+        (p("One.") + &gone("Two.") + &gone("Three.") + &p("Four."), "One. / Two. / Three. / Four."),
+        (p("One.") + &line(&[d("Two.")]) + &p("Four."), "One. / Two. / Four."),
+        (p("One.") + &line(&[d("Two.")]), "One. / Two."),
+        (ends("del", "Ann", &r("One ")) + &p("two."), "One / two."),
+        (line(&[r("海を"), d("ゆっくり"), r("見た。")]), "海をゆっくり見た。"),
+        (line(&[r("a "), del("Ben", "x "), i("new "), r("b")]), "a x b"),
+    ] {
+        assert_eq!(taken_back(&read(&body)), was);
+    }
+}
+
+#[test]
+fn a_change_away_from_the_text_is_told_in_words() {
+    let heading = |content: &str| {
+        para(&("<w:pPr><w:pStyle w:val='Heading1'/></w:pPr>".to_owned() + content)) + &p("Kar yağdı.")
+    };
+    let title = heading(&(run("Deniz ") + &del("Ann", "ve Ada ") + &ins("Ann", "ve Dağ")));
+    let m = read(&title);
+    assert_eq!(shape(&m), ["Deniz ve Dağ[Kar yağdı.]"]);
+    same(&m, &[("Kar", "Ann − ve Ada\n+ ve Dağ")]);
+    // The title is new, and so is the text: that can be said on the text.
+    let m =
+        read(&(ends("ins", "Ann", &("<w:pStyle/>".to_owned() + &ins("Ann", "Yeni."))) + &p("Kar yağdı.")));
+    same(&m, &[("Yeni.", "Ann +")]);
 }
 
 #[test]
@@ -172,16 +243,16 @@ fn whole_paragraphs() {
         + &p("Four.");
     let m = read(&gone);
     assert_eq!(shape(&m), ["[One. / Four.]"]);
-    same(&m, &[("Four.", "Ann − Two.\nThree.")]);
+    same(&m, &[("Four.", "Ann Two.\nThree.\n−")]);
     // Only the end of a paragraph: two became one, and one became two.
     let m = read(
         &(ends("del", "Ann", &run("One ")) + &p("two.") + &ends("ins", "Ann", &run("Three")) + &p("four.")),
     );
     assert_eq!(shape(&m), ["[One two. / Three / four.]"]);
-    same(&m, &[("One", "Ann − ¶"), ("Three", "Ann + ¶")]);
+    same(&m, &[("One ", "Ann −\n"), ("Three", "Ann + ¶")]);
     // The last paragraph, and one in a table.
     let last = p("One.") + &para(&del("Ann", "Two."));
-    same(&read(&last), &[("One.", "Ann − Two.")]);
+    same(&read(&last), &[("One.", "Ann −\nTwo.")]);
 }
 
 #[test]
@@ -196,7 +267,7 @@ fn deleted_rows_notes_and_pictures() {
         row("", &run("c"), &run("d"))
     ));
     assert_eq!(shape(&m), ["[a | b / c | d]"]);
-    same(&m, &[("c", "Ann − x − y")]);
+    same(&m, &[("c", "Ann − x\n− y")]);
 
     let foot = format!(
         "<w:footnotes><w:footnote w:id='1'>{}</w:footnote></w:footnotes>",
@@ -223,7 +294,7 @@ fn deleted_rows_notes_and_pictures() {
 fn a_comment_and_a_change_on_the_same_words() {
     let all = [("Ann", "Better?")];
     let m = commented(&para(&on(0, &(del("Ann", "big") + &ins("Ann", "small")))), &all, "");
-    same(&m, &[("small", "Ann − big Better?")]);
+    same(&m, &[("small", "Ann −big + Better?")]);
     let m = commented(&para(&on(0, &ins("Ben", "small"))), &all, "");
     same(&m, &[("small", "Ben + Ann: Better?")]);
     let m = commented(&para(&on(0, &(run("a ") + &ins("Ben", "small") + &run(" house")))), &all, "");
@@ -239,7 +310,7 @@ fn hundreds_of_changes_are_quick() {
         (0..2000).map(|i| para(&(0..10).map(|j| one(i * 10 + j)).collect::<String>())).collect();
     let m = read(&body);
     assert_eq!(m.comments.len(), 20_000);
-    same(&read(&para(&(one(7) + &one(8)))), &[("new7", "Ann − old7"), ("new8", "Ann − old8")]);
+    same(&read(&para(&(one(7) + &one(8)))), &[("new7", "Ann −old7 +"), ("new8", "Ann −old8 +")]);
     // All in one paragraph, and nothing but deletions.
     let m =
         read(&para(&(0..20_000).map(|i| run("x ") + &del("Ann", &format!("old{i}"))).collect::<String>()));
