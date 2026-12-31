@@ -4,7 +4,10 @@
 //! The scroll position is a paragraph and a distance, not a number of points from the top of
 //! the book: so nothing on the screen moves when an estimate turns out wrong.
 
-use super::layout::{Laid, Look, lay};
+use super::{
+    layout::{Look, lay},
+    line::Laid,
+};
 use crate::cx::Cx;
 use eframe::egui::{Color32, Context, FontId, Galley, vec2};
 use loom_core::{Book, Para, ParaKind, Text, TextRef};
@@ -26,6 +29,8 @@ pub struct Slot {
     pub top: f32,
     /// The number of a numbered paragraph.
     pub number: u32,
+    /// The number of its first footnote.
+    note: usize,
     first: bool,
     height: f32,
     laid: Option<Arc<Laid>>,
@@ -35,7 +40,8 @@ pub struct Slot {
 impl Slot {
     fn new(para: &Arc<Para>, look: &Look) -> Self {
         let height = look.estimate(para);
-        Self { para: para.clone(), top: 0.0, number: 0, first: false, height, laid: None, misspelled: None }
+        let para = para.clone();
+        Self { para, top: 0.0, number: 0, note: 1, first: false, height, laid: None, misspelled: None }
     }
     fn full(&self) -> f32 {
         self.top + self.height
@@ -70,6 +76,7 @@ impl Piece {
         let line = look.line(Body);
         let mut before = None;
         let mut number = 0;
+        let mut note = 1;
         for s in &mut self.slots {
             let kind = s.para.kind;
             let space = match (before, kind) {
@@ -78,7 +85,7 @@ impl Piece {
                 (_, Heading(1)) => 1.3,
                 (_, Heading(_)) => 1.0,
                 (Some(Heading(_)), _) => 0.4,
-                (Some(Image(_)), _) | (_, Image(_)) => 0.8,
+                (Some(Image(_) | Table), _) | (_, Image(_) | Table) => 0.8,
                 (Some(SceneBreak), _) | (_, SceneBreak) => 0.6,
                 (Some(Body), Body) | (Some(Quote), Quote) => {
                     if look.indent {
@@ -94,9 +101,11 @@ impl Piece {
             };
             number = if kind == Numbered { number + 1 } else { 0 };
             let first = before != Some(Body);
-            if first != s.first {
-                (s.first, s.laid) = (first, None);
+            if first != s.first || (note != s.note && !s.para.notes.is_empty()) {
+                s.laid = None;
             }
+            (s.first, s.note) = (first, note);
+            note += s.para.notes.len();
             (s.top, s.number) = (look.px(space * line), number);
             before = Some(kind);
         }
@@ -246,7 +255,8 @@ impl Flow {
             }
             _ => None,
         };
-        let laid = Arc::new(lay(ctx, &look, preedit.as_ref().unwrap_or(&slot.para), slot.first, image));
+        let laid =
+            Arc::new(lay(ctx, &look, preedit.as_ref().unwrap_or(&slot.para), slot.first, slot.note, image));
         (slot.height, slot.laid) = (laid.height, Some(laid.clone()));
         self.laid += 1;
         Some(laid)

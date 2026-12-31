@@ -6,7 +6,7 @@ mod paint;
 
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons, tree,
     views::loom::{
         brief::{Ink, Mark},
@@ -156,13 +156,16 @@ impl Layer for Links {
             return;
         }
         let count = self.ties.len();
-        let links = if count == 1 { tr("link") } else { tr("links") };
-        line(12.0, format!("{} {links}", widgets::number(count)), t.muted);
+        line(
+            12.0,
+            count!(count, "{n} link##from cause to effect", "{n} links##from cause to effect"),
+            t.muted,
+        );
         let wrong = self.wrong().count();
         if wrong == 0 {
             return;
         }
-        let label = format!("{} {}", widgets::number(wrong), tr("out of order"));
+        let label = count!(wrong, "{n} out of order##link", "{n} out of order##links");
         let row =
             Rect::from_x_y_ranges(stage.head.x_range(), Rangef::point(stage.body.top() + 38.0).expand(13.0));
         let r = ui.interact(row, ui.make_persistent_id("wrong"), Sense::click());

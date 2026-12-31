@@ -12,8 +12,10 @@ use crate::{
     theme::{Theme, serif},
 };
 use eframe::egui::*;
-use loom_core::{Rgb, Status};
+use loom_core::{Language, Rgb, Status, lang};
 use std::sync::Arc;
+
+pub use crate::i18n::number;
 
 pub use buttons::{danger, icon_button, primary, quiet, quiet_named, secondary, segmented, tabs, tool};
 pub use chips::{Choice, Pick, chip, chips};
@@ -51,14 +53,19 @@ pub fn progress(ui: &mut Ui, t: &Theme, part: f32, width: f32) {
     let done = Rect::from_min_size(rect.min, vec2(width * part.clamp(0.0, 1.0), 6.0));
     ui.painter().rect_filled(done, 3.0, if part >= 1.0 { t.good } else { t.accent });
 }
+/// Several things in one line: "24 characters, 61 scenes".
+pub fn list(parts: Vec<String>) -> String {
+    let join = |list, item| tr!("{list}, {item}##joins the parts of a list", list = list, item = item);
+    parts.into_iter().reduce(join).unwrap_or_default()
+}
 /// The name of a status as the author reads it.
 pub fn status_name(s: Status) -> &'static str {
     match s {
-        Status::Idea => tr("Idea"),
-        Status::Outlined => tr("Outlined"),
-        Status::Draft => tr("Draft"),
-        Status::Revised => tr("Revised"),
-        Status::Done => tr("Done"),
+        Status::Idea => tr("Idea##status of a scene"),
+        Status::Outlined => tr("Outlined##status of a scene"),
+        Status::Draft => tr("Draft##status of a scene"),
+        Status::Revised => tr("Revised##status of a scene"),
+        Status::Done => tr("Done##status of a scene"),
     }
 }
 /// The colour of a status.
@@ -80,4 +87,96 @@ pub fn status_dot(painter: &Painter, t: &Theme, at: Pos2, s: Status) {
         painter.circle_filled(at, 4.0, color);
     }
 }
-pub use crate::i18n::number;
+/// A choice between a few options: side by side, or as a drop-down with this name where the words
+/// of a language are too long for that. Returns whether it changed.
+pub fn choice<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    t: &Theme,
+    name: &str,
+    value: &mut T,
+    options: &[(T, &str, &str)],
+) -> bool {
+    let room = ui.available_width();
+    let usual = ui.spacing().button_padding.x;
+    for padding in [usual, 7.0] {
+        let width = |(_, icon, label): &(T, &str, &str)| {
+            let icon = if icon.is_empty() { 0.0 } else { 22.0 };
+            line(ui, text(*label, 12.5, 600.0, t.text), f32::INFINITY).size().x + icon + 2.0 * padding + 2.0
+        };
+        if options.iter().map(width).sum::<f32>() + 4.0 <= room {
+            ui.spacing_mut().button_padding.x = padding;
+            let changed = segmented(ui, t, value, options);
+            ui.spacing_mut().button_padding.x = usual;
+            return changed;
+        }
+    }
+    let now = options.iter().find(|o| o.0 == *value);
+    let (icon, label) = now.map_or(("", ""), |o| (o.1, o.2));
+    let width = room.min(260.0);
+    let r = dropdown(ui, t, icon, name, label, width);
+    ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let mut changed = false;
+    menu(&r, width, |ui| {
+        for (option, icon, label) in options {
+            if menu_choice(ui, t, icon, label, option == value).clicked() && option != value {
+                (*value, changed) = (*option, true);
+            }
+        }
+    });
+    changed
+}
+/// A drop-down with every language by its own name. Typing the first letters of a language, also of
+/// its English name, goes to it. Returns whether it changed.
+pub fn language_menu(ui: &mut Ui, t: &Theme, language: &mut Language) -> bool {
+    let width = ui.available_width().min(240.0);
+    let r = dropdown(ui, t, "", tr("Language"), language.native(), width);
+    ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let (now, typed) = (*language, r.id.with("typed"));
+    if !Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r)) {
+        ui.data_mut(|d| d.remove::<(String, f64)>(typed));
+    }
+    menu(&r, width, |ui| {
+        let opened = ui.data(|d| d.get_temp::<(String, f64)>(typed)).is_none();
+        let wanted = if opened { Some(now) } else { None };
+        let wanted = wanted.or(typed_language(ui, typed));
+        ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for l in Language::ALL {
+                let row = menu_choice(ui, t, "", l.native(), l == now);
+                if wanted == Some(l) {
+                    row.request_focus();
+                    row.scroll_to_me(Some(Align::Center));
+                }
+                if row.clicked() {
+                    *language = l;
+                }
+            }
+        });
+    });
+    *language != now
+}
+/// The language that begins with the letters typed one right after the other.
+fn typed_language(ui: &Ui, id: Id) -> Option<Language> {
+    /// Seconds after which a letter begins a new word.
+    const PAUSE: f64 = 1.0;
+    let (now, new) = ui.input(|i| {
+        let text =
+            i.events.iter().filter_map(|e| if let Event::Text(s) = e { Some(s.as_str()) } else { None });
+        (i.time, text.collect::<String>())
+    });
+    let (mut word, last) = ui.data(|d| d.get_temp::<(String, f64)>(id)).unwrap_or_default();
+    if new.trim().is_empty() {
+        ui.data_mut(|d| d.insert_temp(id, (word, last)));
+        return None;
+    }
+    if now - last > PAUSE {
+        word.clear();
+    }
+    word += &lang::lower(Language::EnglishUs, &new);
+    let begins = |l: &Language| {
+        lang::lower(*l, l.native()).starts_with(&word) || lang::lower(*l, l.name()).starts_with(&word)
+    };
+    let found = Language::ALL.into_iter().find(begins);
+    ui.data_mut(|d| d.insert_temp(id, (word, now)));
+    found
+}

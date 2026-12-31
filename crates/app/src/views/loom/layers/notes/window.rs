@@ -3,7 +3,7 @@
 use super::{Notes, Part, scene_list::SceneList};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     playback::cut,
     views::loom::{
@@ -50,7 +50,7 @@ impl Window {
             Some(id) => {
                 let fresh = self.typed.is_some_and(|last| now - last < PAUSE);
                 self.typed = self.typed.filter(|_| fresh).map(|_| now);
-                cx.edit_run(if fresh { "new note" } else { "edit note" }, None, |b| {
+                cx.edit_run(if fresh { msg!("new note") } else { msg!("edit note") }, None, |b| {
                     b.notes.insert(id, new);
                 });
             }
@@ -75,18 +75,31 @@ impl Window {
         }
         let done = title.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-            widgets::area(ui, tr("Text"), tr("Your thoughts"), &mut note.text, 3);
+            widgets::area(ui, tr("Text##of a note"), tr("Your thoughts"), &mut note.text, 3);
         });
         widgets::switch(ui, &t, tr("Important"), &mut note.important);
         widgets::colors(ui, &t, &mut note.color);
         let ends = [
-            (Part::From, tr("From"), tr("First scene"), note.span.from, tr("From the start")),
-            (Part::Until, tr("Until"), tr("Last scene"), note.span.until, tr("Until the end")),
+            (
+                Part::From,
+                tr("From##first scene of a note"),
+                tr("First scene"),
+                note.span.from,
+                tr("From the start"),
+            ),
+            (
+                Part::Until,
+                tr("Until##last scene of a note"),
+                tr("Last scene"),
+                note.span.until,
+                tr("Until the end"),
+            ),
         ];
+        let indent = card::column(ui, &ends.each_ref().map(|e| e.1), 12.0);
         for (part, word, name, scene, open) in ends {
             ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(vec2(38.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_width(38.0);
+                ui.allocate_ui_with_layout(vec2(indent, 30.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_width(indent);
                     ui.label(widgets::text(word, 12.0, 500.0, t.muted));
                 });
                 let label = scene.map_or(open.to_owned(), |id| card::scene_name(cx.book, id));
@@ -107,7 +120,7 @@ impl Window {
                 answer = Answer::Delete;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::primary(ui, &t, icons::CHECK, tr("Done")).clicked() {
+                if widgets::primary(ui, &t, icons::CHECK, tr("Done##button")).clicked() {
                     answer = Answer::Done;
                 }
             });

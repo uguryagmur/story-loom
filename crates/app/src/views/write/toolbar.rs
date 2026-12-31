@@ -63,22 +63,44 @@ enum Shape {
     Named,
     Icon,
 }
-const SCOPE: f32 = 236.0;
-const SCOPE_NAMED: f32 = 128.0;
-const KINDS: f32 = 116.0;
 const DIVIDER: f32 = 9.0;
 
+/// How wide the choices are. The names are longer in some languages.
+#[derive(Clone, Copy)]
+struct Widths {
+    scope: f32,
+    scope_named: f32,
+    kinds: f32,
+}
+impl Widths {
+    fn of(ui: &Ui) -> Self {
+        let width = |label, size, weight| {
+            widgets::line(ui, widgets::text(tr(label), size, weight, Color32::PLACEHOLDER), 180.0).size().x
+        };
+        let widest = |labels: &mut dyn Iterator<Item = &'static str>| {
+            labels.map(|l| width(l, 13.0, 500.0)).fold(0.0, f32::max)
+        };
+        let padding = 2.0 * ui.spacing().button_padding.x;
+        let open: f32 = SCOPES.iter().map(|s| width(s.1, 12.5, 600.0) + padding + 2.0).sum();
+        Self {
+            scope: (open + 10.0).max(236.0),
+            scope_named: (widest(&mut SCOPES.iter().map(|s| s.1)) + 60.0).max(128.0),
+            kinds: (widest(&mut KINDS.iter().map(|k| k.2)) + 38.0).max(116.0),
+        }
+    }
+}
+
 impl Room {
-    fn new(width: f32) -> Self {
+    fn new(width: f32, widths: Widths) -> Self {
         // Three switches, two lines and the space before the scope.
         let rest = width - 3.0 * TOOL - 2.0 * (DIVIDER + 2.0) - 8.0;
         let of = |scope, kinds| {
             let scope_width = match scope {
-                Shape::Open => SCOPE,
-                Shape::Named => SCOPE_NAMED,
+                Shape::Open => widths.scope,
+                Shape::Named => widths.scope_named,
                 Shape::Icon => TOOL,
             };
-            let kinds_width = if kinds == Shape::Icon { TOOL } else { KINDS };
+            let kinds_width = if kinds == Shape::Icon { TOOL } else { widths.kinds };
             let fit = ((rest - scope_width - kinds_width) / TOOL).max(0.0) as usize;
             // The menu needs a place itself.
             let tools = if fit >= TOOLS.len() { TOOLS.len() } else { fit.saturating_sub(1) };
@@ -96,14 +118,24 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, has_text: bool, on: &mu
     let state = editor.state(cx);
     ui.spacing_mut().item_spacing.x = TOOL - 30.0;
     let row = vec2(ui.available_width(), 36.0);
-    let room = Room::new(row.x);
+    let widths = Widths::of(ui);
+    let room = Room::new(row.x, widths);
     ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        if widgets::tool(ui, &t, icons::PANEL_LEFT, tr("Binder"), Some(BINDER), on.binder).clicked() {
+        if widgets::tool(
+            ui,
+            &t,
+            icons::PANEL_LEFT,
+            tr("Binder##the list of chapters and scenes at the side"),
+            Some(BINDER),
+            on.binder,
+        )
+        .clicked()
+        {
             on.binder = !on.binder;
         }
         divider(ui, &t);
         ui.add_enabled_ui(has_text, |ui| {
-            kinds(ui, cx, editor, &state, room.kinds);
+            kinds(ui, cx, editor, &state, room.kinds, widths.kinds);
             divider(ui, &t);
             for (tool, _) in TOOLS.iter().filter(|(_, rank)| (*rank as usize) < room.tools) {
                 button(ui, cx, editor, &state, *tool);
@@ -118,7 +150,14 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, has_text: bool, on: &mu
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let r = widgets::tool(ui, &t, icons::PANEL_RIGHT, tr("Inspector"), Some(INSPECTOR), on.inspector);
+            let r = widgets::tool(
+                ui,
+                &t,
+                icons::PANEL_RIGHT,
+                tr("Inspector##the panel with the details of a scene"),
+                Some(INSPECTOR),
+                on.inspector,
+            );
             if r.clicked() {
                 on.inspector = !on.inspector;
             }
@@ -128,7 +167,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, has_text: bool, on: &mu
                 on.split = !on.split;
             }
             ui.add_space(8.0);
-            scope(ui, &t, room.scope, &mut on.scope);
+            scope(ui, &t, room.scope, widths, &mut on.scope);
         });
     });
 }
@@ -138,15 +177,17 @@ fn divider(ui: &mut Ui, t: &crate::theme::Theme) {
     ui.painter().vline(rect.center().x, rect.shrink2(vec2(0.0, 7.0)).y_range(), Stroke::new(1.0, t.line));
 }
 
-fn scope(ui: &mut Ui, t: &crate::theme::Theme, shape: Shape, scope: &mut Scope) {
-    let all = [
-        (Scope::Scene, "", tr("Scene")),
-        (Scope::Chapter, "", tr("Chapter")),
-        (Scope::Book, "", tr("Whole book")),
-    ];
+const SCOPES: [(Scope, &str); 3] = [
+    (Scope::Scene, msg!("Scene##show only this scene in the editor")),
+    (Scope::Chapter, msg!("Chapter##show all scenes of the chapter in the editor")),
+    (Scope::Book, msg!("Whole book##all scenes one after the other")),
+];
+
+fn scope(ui: &mut Ui, t: &crate::theme::Theme, shape: Shape, widths: Widths, scope: &mut Scope) {
+    let all = SCOPES.map(|(scope, name)| (scope, "", tr(name)));
     if shape == Shape::Open {
         // `right_to_left` would turn the options round.
-        let size = vec2(SCOPE - 4.0, 36.0);
+        let size = vec2(widths.scope - 4.0, 36.0);
         ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
             widgets::segmented(ui, t, scope, &all);
         });
@@ -154,9 +195,22 @@ fn scope(ui: &mut Ui, t: &crate::theme::Theme, shape: Shape, scope: &mut Scope) 
     }
     let label = all.iter().find(|o| o.0 == *scope).map_or("", |o| o.2);
     let r = if shape == Shape::Icon {
-        widgets::icon_button(ui, t, icons::EYE, &format!("{}: {label}", tr("Show")), false)
+        widgets::icon_button(
+            ui,
+            t,
+            icons::EYE,
+            &tr!("Show: {choice}##a scene, its chapter or the whole book", choice = label),
+            false,
+        )
     } else {
-        widgets::dropdown(ui, t, icons::EYE, tr("Show"), label, SCOPE_NAMED - 4.0)
+        widgets::dropdown(
+            ui,
+            t,
+            icons::EYE,
+            tr("Show##which text is in the editor"),
+            label,
+            widths.scope_named - 4.0,
+        )
     };
     widgets::menu(&r, 160.0, |ui| {
         for (option, _, label) in all {
@@ -168,24 +222,26 @@ fn scope(ui: &mut Ui, t: &crate::theme::Theme, shape: Shape, scope: &mut Scope) 
     });
 }
 
-fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, shape: Shape) {
+const KINDS: [(ParaKind, &str, &str); 7] = [
+    (ParaKind::Body, icons::PILCROW, msg!("Body text")),
+    (ParaKind::Heading(1), icons::HEADING_1, msg!("Heading 1")),
+    (ParaKind::Heading(2), icons::HEADING_2, msg!("Heading 2")),
+    (ParaKind::Heading(3), icons::HEADING_3, msg!("Heading 3")),
+    (ParaKind::Quote, icons::QUOTE, msg!("Quote##paragraph style")),
+    (ParaKind::Bullet, icons::LIST, msg!("Bullet list")),
+    (ParaKind::Numbered, icons::LIST_ORDERED, msg!("Numbered list")),
+];
+
+fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, shape: Shape, width: f32) {
     let t = cx.theme;
-    let all = [
-        (ParaKind::Body, icons::PILCROW, tr("Body text")),
-        (ParaKind::Heading(1), icons::HEADING_1, tr("Heading 1")),
-        (ParaKind::Heading(2), icons::HEADING_2, tr("Heading 2")),
-        (ParaKind::Heading(3), icons::HEADING_3, tr("Heading 3")),
-        (ParaKind::Quote, icons::QUOTE, tr("Quote")),
-        (ParaKind::Bullet, icons::LIST, tr("Bullet list")),
-        (ParaKind::Numbered, icons::LIST_ORDERED, tr("Numbered list")),
-    ];
+    let all = KINDS.map(|(kind, icon, name)| (kind, icon, tr(name)));
     let now = all.iter().find(|k| k.0 == state.kind);
-    let label = now.map_or(tr("Style"), |k| k.2);
+    let label = now.map_or(tr("Style##of a paragraph"), |k| k.2);
     let r = if shape == Shape::Icon {
-        let hint = format!("{}: {label}", tr("Paragraph style"));
+        let hint = tr!("Paragraph style: {style}", style = label);
         widgets::icon_button(ui, &t, now.map_or(icons::PILCROW, |k| k.1), &hint, false)
     } else {
-        widgets::dropdown(ui, &t, "", tr("Paragraph style"), label, KINDS - 4.0)
+        widgets::dropdown(ui, &t, "", tr("Paragraph style"), label, width - 4.0)
     };
     widgets::menu(&r, 180.0, |ui| {
         for (kind, icon, label) in all {
@@ -206,24 +262,26 @@ fn looks(tool: Tool) -> (&'static str, &'static str, Option<KeyboardShortcut>) {
         Tool::Style(Style::STRIKE) => (icons::STRIKETHROUGH, tr("Strikethrough"), None),
         Tool::Style(_) => (icons::CASE_SENSITIVE, tr("Small caps"), None),
         Tool::Align => (icons::ALIGN_JUSTIFY, tr("Alignment"), None),
-        Tool::Highlight => (icons::HIGHLIGHTER, tr("Highlight"), None),
-        Tool::Comment => (icons::MESSAGE_SQUARE_PLUS, tr("Comment"), None),
+        Tool::Highlight => (icons::HIGHLIGHTER, tr("Highlight##mark words with a colour"), None),
+        Tool::Comment => {
+            (icons::MESSAGE_SQUARE_PLUS, tr("Comment##button that adds one to the selected words"), None)
+        }
         Tool::Break => (icons::SEPARATOR_HORIZONTAL, tr("Scene break"), None),
         Tool::Image => (icons::IMAGE_PLUS, tr("Image…"), None),
     }
 }
 
 const ALIGNS: [(Align, &str, &str); 4] = [
-    (Align::Auto, icons::ALIGN_JUSTIFY, msg!("Automatic")),
-    (Align::Left, icons::TEXT_ALIGN_START, msg!("Left")),
-    (Align::Center, icons::TEXT_ALIGN_CENTER, msg!("Centred")),
-    (Align::Right, icons::TEXT_ALIGN_END, msg!("Right")),
+    (Align::Auto, icons::ALIGN_JUSTIFY, msg!("Automatic##alignment of a paragraph, as set for the book")),
+    (Align::Left, icons::TEXT_ALIGN_START, msg!("Left##alignment of a paragraph")),
+    (Align::Center, icons::TEXT_ALIGN_CENTER, msg!("Centred##alignment of a paragraph")),
+    (Align::Right, icons::TEXT_ALIGN_END, msg!("Right##alignment of a paragraph")),
 ];
 const HIGHLIGHTS: [(Highlight, &str); 4] = [
-    (Highlight::Yellow, msg!("Yellow")),
-    (Highlight::Green, msg!("Green")),
-    (Highlight::Blue, msg!("Blue")),
-    (Highlight::Pink, msg!("Pink")),
+    (Highlight::Yellow, msg!("Yellow##colour of the text marker")),
+    (Highlight::Green, msg!("Green##colour of the text marker")),
+    (Highlight::Blue, msg!("Blue##colour of the text marker")),
+    (Highlight::Pink, msg!("Pink##colour of the text marker")),
 ];
 
 fn button(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: Tool) {
@@ -296,7 +354,7 @@ fn highlights(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State) {
             editor.apply(cx, Action::Highlight(Some(color)));
         }
     }
-    if widgets::menu_item(ui, &t, icons::X, tr("None"), None).clicked() {
+    if widgets::menu_item(ui, &t, icons::X, tr("None##no colour of the text marker"), None).clicked() {
         editor.apply(cx, Action::Highlight(None));
     }
 }
@@ -312,7 +370,7 @@ fn apply(cx: &mut Cx, editor: &mut Editor, tool: Tool) {
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 match std::fs::read(&path) {
                     Ok(bytes) => add_image(cx, editor, &name, bytes),
-                    Err(e) => cx.say(format!("{} {e}", tr("The image could not be read:"))),
+                    Err(e) => cx.say(tr!("The image could not be read: {error}", error = e)),
                 }
             }
         }

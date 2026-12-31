@@ -31,11 +31,14 @@ pub fn turn(book: &Book, id: NodeId) -> String {
 
 pub fn length(book: &Book, id: NodeId, words: usize) -> String {
     let n = book.node(id);
-    let goal = n
-        .word_goal
-        .filter(|g| *g > 0)
-        .map(|g| format!("{} {} {}", widgets::number(words), tr("of"), widgets::number(g as usize)));
-    let export = n.exclude.then(|| tr("not in the export").to_owned());
+    let goal = n.word_goal.filter(|g| *g > 0).map(|g| {
+        tr!(
+            "{words} of {goal}##how many words are written, and the goal",
+            words = widgets::number(words),
+            goal = widgets::number(g as usize)
+        )
+    });
+    let export = n.exclude.then(|| tr("not in the export##of a scene, after a comma").to_owned());
     list(goal.iter().chain(&export).map(String::as_str))
 }
 

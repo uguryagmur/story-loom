@@ -1,127 +1,151 @@
 //! A paragraph set into lines.
 
 use super::{
+    bidi,
     breaks::{Goal, Item, Room, break_lines},
-    fonts::{Caps, Face, Fonts, Word},
+    fonts::{self, Caps, Face, Fonts},
     hyphen,
+    line::{Line, Span, Type},
+    script::{self, Kind},
+    word::Word,
 };
-use loom_core::{Align, Para, Style as Marks};
+use loom_core::{Align, Language, NOTE, Para, Style as Marks};
 use std::{ops::Range, rc::Rc};
+use unicode_bidi::Level;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// How far the spaces of a line may grow and shrink without being noticed, in em.
 const SPACE: (f32, f32) = (0.11, 0.04);
 /// The same for the room after every letter.
 const LETTER: (f32, f32) = (0.011, 0.005);
+/// Chinese and Japanese lines have nothing else that could give way.
+const FREE_LETTER: (f32, f32) = (0.08, 0.0);
 /// Wider than this no space gets; the line stays short instead.
 const WIDEST_SPACE: f32 = 0.7;
-/// Extra room between small capitals, in em.
-pub const CAPS_TRACK: f32 = 0.04;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Type {
-    pub face: Face,
-    pub size: f32,
-    /// Extra room after every letter, in em.
-    pub track: f32,
-}
-
-impl Type {
-    pub fn scaled(self, by: f32) -> Self {
-        Self { size: self.size * by, ..self }
-    }
-    pub fn italic(self) -> Self {
-        Self { face: Face { italic: true, ..self.face }, ..self }
-    }
-    pub fn bold(self) -> Self {
-        Self { face: Face { bold: true, ..self.face }, ..self }
-    }
-    pub fn caps(self, caps: Caps, track: f32) -> Self {
-        Self { face: Face { caps, ..self.face }, track, ..self }
-    }
-    fn marked(self, marks: Marks) -> Self {
-        let mut t = self;
-        t.face.bold |= marks.has(Marks::BOLD);
-        t.face.italic ^= marks.has(Marks::ITALIC);
-        if marks.has(Marks::SMALL_CAPS) && t.face.caps == Caps::None {
-            t = t.caps(Caps::Small, CAPS_TRACK);
-        }
-        t
-    }
-}
-
-/// A word in its place on a line.
-#[derive(Clone, Debug)]
-pub struct Span {
-    pub word: Rc<Word>,
-    pub kind: Type,
-    pub x: f32,
-    pub width: f32,
-    /// Room after every letter in points.
-    pub track: f32,
-    marks: Marks,
-}
-
-impl Span {
-    pub fn underlined(&self) -> bool {
-        self.marks.has(Marks::UNDERLINE)
-    }
-    pub fn struck(&self) -> bool {
-        self.marks.has(Marks::STRIKE)
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Line {
-    pub spans: Vec<Span>,
-    /// Ends inside a word.
-    pub divided: bool,
-}
-
-impl Line {
-    /// A single line at its natural width, starting at 0.
-    pub fn single(fonts: &Fonts, kind: Type, text: &str) -> Self {
-        let room = Room { width: f32::MAX, insets: vec![] };
-        let setting = Setting { kind, room, goal: Goal::Ragged, align: Align::Left };
-        set(fonts, &Para::plain(text), &setting).into_iter().next().unwrap_or_default()
-    }
-    pub fn end(&self) -> f32 {
-        self.spans.last().map_or(0.0, |s| s.x + s.width)
-    }
-    pub fn shifted(mut self, by: f32) -> Self {
-        for s in &mut self.spans {
-            s.x += by;
-        }
-        self
-    }
-}
+/// The French room before ; and !, and any other narrow space.
+const NARROW: f32 = 0.17;
+/// Between Chinese or Japanese and a Latin word or a number: width, and how far it may give way.
+const AIR: (f32, f32) = (0.2, 0.08);
+/// Size and height of the number of a footnote, in em.
+const NOTE_SIZE: f32 = 0.64;
+const NOTE_RISE: f32 = 0.36;
 
 pub struct Setting {
     pub kind: Type,
     pub room: Room,
     pub goal: Goal,
-    /// For ragged lines; `Auto` is left.
+    /// For ragged lines. Left is the side where the paragraph starts; `Auto` is the same.
     pub align: Align,
+    /// How many footnotes the chapter has before this paragraph.
+    pub notes: usize,
+    /// Quotation marks do not stand out at the start of a line. Beside a first line without an
+    /// indent, where they never do, this would look crooked.
+    pub flush: bool,
+}
+
+impl Setting {
+    pub fn new(kind: Type, width: f32, goal: Goal, align: Align) -> Self {
+        Self { kind, room: Room { width, insets: vec![] }, goal, align, notes: 0, flush: false }
+    }
+}
+
+/// The alignment the author has chosen, as [`Setting::align`]: in Arabic the right side is where
+/// a line starts.
+pub fn alignment(fonts: &Fonts, para: &Para) -> Align {
+    match para.align {
+        Align::Left if runs_left(fonts, para) => Align::Right,
+        Align::Right if runs_left(fonts, para) => Align::Left,
+        align => align,
+    }
+}
+fn runs_left(fonts: &Fonts, para: &Para) -> bool {
+    bidi::runs_left(&para.text, fonts.language().rtl())
+}
+
+/// The alignment of a title or an entry of the contents: also those in another script start where
+/// all others do.
+pub fn as_book(fonts: &Fonts, text: &str, align: Align) -> Align {
+    let rtl = fonts.language().rtl();
+    if align == Align::Left && bidi::runs_left(text, rtl) != rtl { Align::Right } else { align }
 }
 
 struct Piece {
     word: Rc<Word>,
     kind: Type,
     marks: Marks,
+    script: Kind,
+    level: Level,
+    /// The number of a footnote.
+    note: Option<usize>,
+}
+
+impl Piece {
+    /// How far the room after a letter may grow and shrink, in em.
+    fn give(&self) -> (f32, f32) {
+        match self.script {
+            _ if self.note.is_some() => (0.0, 0.0),
+            Kind::Letters | Kind::Syllables => LETTER,
+            Kind::Joined => (0.0, 0.0),
+            Kind::Free => FREE_LETTER,
+        }
+    }
+}
+
+/// What an item was made of.
+#[derive(Clone)]
+enum Source {
+    /// A piece and the bytes of it.
+    Word(usize, Range<usize>),
+    /// `air` is room without a space in the text.
+    Space(Gap),
+    Nothing,
+}
+
+/// Spaces that wait for the next word.
+#[derive(Clone, Copy)]
+struct Space {
+    kind: Type,
+    breaks: bool,
+    level: Level,
+    /// The byte where it starts.
+    at: usize,
+    sign: char,
 }
 
 struct Setter<'a> {
     fonts: &'a Fonts,
     setting: &'a Setting,
+    para: &'a Para,
+    /// The paragraph starts at the right side.
+    left: bool,
+    /// There only if something runs from right to left.
+    levels: Option<Vec<Level>>,
+    /// Some letters may be of another [`Kind`] than `Letters`.
+    rare: bool,
     pieces: Vec<Piece>,
     items: Vec<Item>,
-    /// For every box its piece and the bytes in it.
-    sources: Vec<(usize, Range<usize>)>,
+    /// One for each item.
+    sources: Vec<Source>,
+    notes: usize,
 }
 
 /// Empty text gives no lines.
 pub fn set(fonts: &Fonts, para: &Para, setting: &Setting) -> Vec<Line> {
-    let mut s = Setter { fonts, setting, pieces: vec![], items: vec![], sources: vec![] };
-    s.read(para);
+    let left = runs_left(fonts, para);
+    let rare = para.text.bytes().any(script::is_rare) || script::main_script(fonts.language()).is_some();
+    let mut s = Setter {
+        fonts,
+        setting,
+        para,
+        left,
+        levels: if rare { bidi::levels(&para.text, left) } else { None },
+        rare,
+        pieces: vec![],
+        items: vec![],
+        sources: vec![],
+        notes: setting.notes,
+    };
+    s.read();
     if s.items.is_empty() {
         return vec![];
     }
@@ -135,62 +159,190 @@ pub fn set(fonts: &Fonts, para: &Para, setting: &Setting) -> Vec<Line> {
     out
 }
 
+fn is_gap(c: char) -> bool {
+    c.is_whitespace() || c == '\u{200b}'
+}
+
 impl Setter<'_> {
-    fn push(&mut self, item: Item, source: (usize, Range<usize>)) {
+    fn push(&mut self, item: Item, source: Source) {
         self.items.push(item);
         self.sources.push(source);
     }
+    fn level(&self, byte: usize) -> Level {
+        self.levels.as_ref().and_then(|l| l.get(byte)).copied().unwrap_or(Level::ltr())
+    }
+    fn is_fresh(&self) -> bool {
+        matches!(self.items.last(), None | Some(Item::End))
+    }
 
-    fn read(&mut self, para: &Para) {
-        let mut space: Option<(Type, bool)> = None;
+    fn read(&mut self) {
+        let mut space: Option<Space> = None;
+        let para = self.para;
         for (range, format) in para.segments() {
             let kind = self.setting.kind.marked(format.style);
-            let mut rest = &para.text[range];
-            while let Some(c) = rest.chars().next() {
+            let mut at = range.start;
+            while let Some(c) = para.text[at..range.end].chars().next() {
                 let len = c.len_utf8();
                 if matches!(c, '\n' | '\u{b}' | '\u{2028}' | '\u{2029}') {
                     if !self.items.is_empty() {
-                        self.push(Item::End, (0, 0..0));
+                        self.push(Item::End, Source::Nothing);
                     }
                     space = None;
-                    rest = &rest[len..];
-                } else if c.is_whitespace() || c == '\u{200b}' {
+                    at += len;
+                } else if is_gap(c) {
                     let breaks = !matches!(c, '\u{a0}' | '\u{202f}' | '\u{2007}');
-                    space = Some((kind, breaks && space.is_none_or(|s| s.1)));
-                    rest = &rest[len..];
+                    let new = Space { kind, breaks, level: self.level(at), at, sign: c };
+                    space = Some(match space {
+                        Some(old) => {
+                            Space { breaks: breaks && old.breaks, at: old.at, level: old.level, ..new }
+                        }
+                        None => new,
+                    });
+                    at += len;
                 } else {
-                    let end = rest.find(|c: char| c.is_whitespace() || c == '\u{200b}').unwrap_or(rest.len());
-                    let fresh = matches!(self.items.last(), None | Some(Item::End));
-                    if let Some((kind, breaks)) = space.take().filter(|_| !fresh) {
-                        // A lone dash stays with the word before it.
-                        let dash = rest[..end].chars().all(hyphen::is_dash);
-                        self.space(kind, breaks && !dash);
+                    let end = para.text[at..range.end].find(is_gap).map_or(range.end, |n| at + n);
+                    let fresh = self.is_fresh();
+                    if let Some(space) = space.take().filter(|_| !fresh) {
+                        self.space(space, at..end);
                     }
-                    self.word(&rest[..end], kind, format.style);
-                    rest = &rest[end..];
+                    self.word(at..end, kind, format.style);
+                    at = end;
                 }
             }
         }
-        if !matches!(self.items.last(), None | Some(Item::End)) {
-            self.push(Item::End, (0, 0..0));
+        if !self.is_fresh() {
+            self.push(Item::End, Source::Nothing);
         }
     }
 
-    fn space(&mut self, kind: Type, breaks: bool) {
-        let width = (self.fonts.metrics(kind.face).space + kind.track) * kind.size;
-        let (stretch, shrink) = (SPACE.0 * kind.size, SPACE.1 * kind.size);
-        self.push(Item::Space { width, stretch, shrink, breaks }, (0, 0..0));
+    /// The space before the word at `next`.
+    fn space(&mut self, space: Space, next: Range<usize>) {
+        let Space { kind, level, .. } = space;
+        let next = &self.para.text[next];
+        let before = &self.para.text[..space.at];
+        let language = self.fonts.language();
+        // A lone dash stays with the word before it.
+        let mut breaks =
+            space.breaks && !next.chars().all(hyphen::is_dash) && !hyphen::clings(before, language);
+        let mut narrow = space.sign == '\u{202f}';
+        if language == Language::French {
+            narrow |= next.starts_with([';', '!', '?']);
+            breaks &= !narrow && !next.starts_with([':', '»']) && !before.ends_with('«');
+        }
+        let (width, gives) = match space.sign {
+            _ if narrow => (NARROW, 0.0),
+            '\u{3000}' => (1.0, 0.0),
+            _ => (self.fonts.space(kind.face) + kind.track, 1.0),
+        };
+        let em = kind.size;
+        let (stretch, shrink) = (SPACE.0 * em * gives, SPACE.1 * em * gives);
+        let gap = Gap { width: width * em, gives: em * gives, level, air: false };
+        self.push(Item::Space { width: gap.width, stretch, shrink, breaks }, Source::Space(gap));
     }
 
-    fn word(&mut self, text: &str, kind: Type, marks: Marks) {
-        let (text, mut cuts) = hyphen::divide(text, self.fonts.language());
+    /// Text without spaces, cut where the script or the direction changes, and at footnotes.
+    fn word(&mut self, range: Range<usize>, kind: Type, marks: Marks) {
+        let text = &self.para.text;
+        if !self.rare && !text[range.clone()].contains(NOTE) {
+            return self.piece(range, kind, marks, Kind::Letters);
+        }
+        let mut parts: Vec<(Range<usize>, Option<Kind>)> = vec![];
+        let mut last =
+            text[range.clone()].chars().find_map(script::script_of).map_or(Kind::Letters, script::kind_of);
+        if last == Kind::Free {
+            last = Kind::Letters;
+        }
+        for (n, g) in text[range.clone()].grapheme_indices(true) {
+            let at = range.start + n;
+            let part = if g.starts_with(NOTE) {
+                None
+            } else {
+                last = self.kind_at(at, last);
+                Some(last)
+            };
+            match parts.last_mut() {
+                Some((r, k)) if *k == part && k.is_some() && self.level(r.start) == self.level(at) => {
+                    r.end += g.len();
+                }
+                _ => parts.push((at..at + g.len(), part)),
+            }
+        }
+        for (range, part) in parts {
+            match part {
+                Some(script) => self.piece(range, kind, marks, script),
+                None => self.note(kind, self.level(range.start)),
+            }
+        }
+    }
+
+    /// Signs of no script go with the letters before them.
+    fn kind_at(&self, at: usize, last: Kind) -> Kind {
+        let text = &self.para.text;
+        let Some(c) = text[at..].chars().next() else { return last };
+        let kind = match script::script_of(c) {
+            Some(s) => script::kind_of(s),
+            None if script::is_wide_there(c) && !self.fonts.language().spaced() => {
+                // Not the apostrophe of a Latin word.
+                let latin =
+                    |c: char| script::script_of(c).is_some_and(|s| script::kind_of(s) == Kind::Letters);
+                let inside = text[..at].ends_with(latin) && text[at + c.len_utf8()..].starts_with(latin);
+                if inside { Kind::Letters } else { Kind::Free }
+            }
+            None if last == Kind::Free => Kind::Letters,
+            None => last,
+        };
+        // Korean lines end at spaces only, also between Chinese characters.
+        if kind == Kind::Free && self.fonts.language() == Language::Korean { Kind::Syllables } else { kind }
+    }
+
+    /// The raised number of a footnote, which never leaves the word before it.
+    fn note(&mut self, kind: Type, level: Level) {
+        self.notes += 1;
+        if !self.is_fresh() && !matches!(self.items.last(), Some(Item::Space { .. })) {
+            self.push(Item::Seam, Source::Nothing);
+        }
+        let face = Face { caps: Caps::None, italic: false, ..kind.face };
+        let kind = Type { face, size: kind.size * NOTE_SIZE, track: 0.0 };
+        let word = self.fonts.word(face, &self.notes.to_string());
+        let (width, bytes) = (word.width * kind.size, 0..word.text.len());
+        let item = Item::Box { width, stretch: 0.0, shrink: 0.0, hang: (0.0, 0.0) };
+        self.push(item, Source::Word(self.pieces.len(), bytes));
+        let (marks, script, note) = (Marks::default(), Kind::Letters, Some(self.notes));
+        self.pieces.push(Piece { word, kind, marks, script, level, note });
+    }
+
+    /// Letters of one kind and direction.
+    fn piece(&mut self, range: Range<usize>, mut kind: Type, marks: Marks, script: Kind) {
+        let source = &self.para.text;
+        let language = self.fonts.language();
+        let level = self.level(range.start);
+        kind.face.left = level.is_rtl();
+        let (mut text, mut cuts) = match script {
+            Kind::Letters | Kind::Joined => hyphen::divide(&source[range.clone()], language),
+            Kind::Syllables | Kind::Free => (source[range.clone()].replace('\u{ad}', ""), vec![]),
+        };
+        if script == Kind::Joined {
+            kind.track = 0.0;
+            // Letters stay joined where the format changes inside a word.
+            let first = text.chars().next().unwrap_or_default();
+            if script::joins(&source[..range.start], first) {
+                text.insert(0, '\u{200d}');
+            }
+            if source[range.end..].chars().next().is_some_and(|c| script::joins(&text, c)) {
+                text.push('\u{200d}');
+            }
+        }
         let word = self.fonts.word(kind.face, &text);
         if word.glyphs == 0 {
             return;
         }
-        if matches!(self.items.last(), Some(Item::Box { .. })) {
-            self.push(Item::Seam, (0, 0..0));
+        if script == Kind::Free {
+            let places = text.char_indices().zip(text.chars().skip(1));
+            let places = places.filter(|((_, a), b)| script::may_part(*a, *b));
+            cuts =
+                places.map(|((at, a), _)| hyphen::Cut { byte: at + a.len_utf8(), hyphen: false }).collect();
         }
+        self.join(range.start, kind, script, level);
         let em = kind.size;
         let hyphen = self.fonts.word(kind.face, "-");
         let hyphen = (hyphen.width - hyphen.hang.1 + kind.track) * em;
@@ -207,24 +359,59 @@ impl Setter<'_> {
         };
         let mut parts = measure(&cuts);
         let room = self.setting.room.narrowest();
-        let emergency = parts.iter().any(|p| p.1 + hyphen > room);
+        // Only words with hyphens need room for one.
+        let added = if cuts.iter().all(|c| !c.hyphen) && self.rare { 0.0 } else { hyphen };
+        let emergency = parts.iter().any(|p| p.1 + added > room);
         if emergency {
             cuts = hyphen::anywhere(&text);
             parts = measure(&cuts);
         }
         let index = self.pieces.len();
         let last = parts.len() - 1;
+        let forward = level.is_rtl() == self.left;
+        let piece = Piece { word: word.clone(), kind, marks, script, level, note: None };
+        let give = piece.give();
+        self.pieces.push(piece);
         for (i, (range, width, signs)) in parts.into_iter().enumerate() {
-            let hang =
-                (if i == 0 { word.hang.0 * em } else { 0.0 }, if i == last { word.hang.1 * em } else { 0.0 });
-            let (stretch, shrink) = (LETTER.0 * signs, LETTER.1 * signs);
-            self.push(Item::Box { width, stretch, shrink, hang }, (index, range));
+            let hang = match script {
+                Kind::Free => free_hang(&text, &range, &word, em),
+                _ if !forward => (0.0, 0.0),
+                _ => (
+                    if i == 0 && !self.setting.flush { word.hang.0 * em } else { 0.0 },
+                    if i == last { word.hang.1 * em } else { 0.0 },
+                ),
+            };
+            let (stretch, shrink) = (give.0 * signs, give.1 * signs);
+            self.push(Item::Box { width, stretch, shrink, hang }, Source::Word(index, range));
             if let Some(cut) = cuts.get(i) {
                 let width = if cut.hyphen { hyphen } else { 0.0 };
-                self.push(Item::Cut { width, hyphen: cut.hyphen, emergency }, (0, 0..0));
+                self.push(Item::Cut { width, hyphen: cut.hyphen, emergency }, Source::Nothing);
             }
         }
-        self.pieces.push(Piece { word, kind, marks });
+    }
+
+    /// What stands between the piece before and the one that starts at a byte, if there is no space.
+    fn join(&mut self, at: usize, kind: Type, script: Kind, level: Level) {
+        if !matches!(self.items.last(), Some(Item::Box { .. })) {
+            return;
+        }
+        let before = self.para.text[..at].trim_end_matches(NOTE).chars().next_back();
+        let next = self.para.text[at..].chars().next();
+        let neighbour = self.pieces.iter().rev().find(|p| p.note.is_none());
+        let free = script == Kind::Free || neighbour.is_some_and(|p| p.script == Kind::Free);
+        let (Some(a), Some(b), true) = (before, next, free) else {
+            return self.push(Item::Seam, Source::Nothing);
+        };
+        let breaks = script::may_part(a, b);
+        if script::wants_air(a, b) {
+            let (width, give) = (AIR.0 * kind.size, AIR.1 * kind.size);
+            let item = Item::Space { width, stretch: give, shrink: give, breaks };
+            self.push(item, Source::Space(Gap { width, gives: give / SPACE.0, level, air: true }));
+        } else if breaks {
+            self.push(Item::Cut { width: 0.0, hyphen: false, emergency: false }, Source::Nothing);
+        } else {
+            self.push(Item::Seam, Source::Nothing);
+        }
     }
 
     fn line(&self, range: Range<usize>, number: usize) -> Line {
@@ -232,35 +419,35 @@ impl Setter<'_> {
         let last = matches!(self.items.get(range.end), None | Some(Item::End));
 
         // Parts of one word that stay together are joined again, then every word is measured anew.
-        let mut parts: Vec<(usize, Range<usize>, Option<f32>)> = vec![];
+        let mut parts: Vec<Part> = vec![];
         for i in range {
-            match &self.items[i] {
-                Item::Box { .. } => {
-                    let (piece, bytes) = self.sources[i].clone();
-                    match parts.last_mut() {
-                        Some(p) if p.0 == piece => p.1.end = bytes.end,
-                        _ => parts.push((piece, bytes, None)),
-                    }
-                }
-                Item::Space { width, .. } => {
+            match &self.sources[i] {
+                Source::Word(piece, bytes) => match parts.last_mut() {
+                    Some(p) if p.piece == *piece => p.bytes.end = bytes.end,
+                    _ => parts.push(Part { piece: *piece, bytes: bytes.clone(), gap: None }),
+                },
+                Source::Space(gap) => {
                     if let Some(p) = parts.last_mut() {
-                        p.2 = Some(*width);
+                        p.gap = Some(*gap);
                     }
                 }
-                _ => {}
+                Source::Nothing => {}
             }
+        }
+        if let Some(p) = parts.last_mut() {
+            p.gap = None;
         }
         let count = parts.len();
         let words: Vec<Rc<Word>> = parts
             .iter()
             .enumerate()
-            .map(|(i, (piece, bytes, _))| {
-                let p = &self.pieces[*piece];
+            .map(|(i, part)| {
+                let p = &self.pieces[part.piece];
                 let hyphen = divided && i + 1 == count;
-                if !hyphen && *bytes == (0..p.word.text.len()) {
+                if !hyphen && part.bytes == (0..p.word.text.len()) {
                     return p.word.clone();
                 }
-                let mut text = p.word.text[bytes.clone()].to_string();
+                let mut text = p.word.text[part.bytes.clone()].to_string();
                 if hyphen {
                     text.push('-');
                 }
@@ -269,21 +456,36 @@ impl Setter<'_> {
             .collect();
 
         let justify = self.setting.goal == Goal::Justify;
-        let size = |i: usize| self.pieces[parts[i].0].kind.size;
+        let piece = |i: usize| &self.pieces[parts[i].piece];
+        // Only what stands at the edge can stand out.
+        let edge = |i: usize| if piece(i).level.is_rtl() == self.left { piece(i).kind.size } else { 0.0 };
+        let flush = self.setting.flush && count > 0 && piece(0).script != Kind::Free;
         let hang = match count {
             0 => (0.0, 0.0),
-            n if justify || self.setting.align != Align::Center => {
-                (if number > 0 { words[0].hang.0 * size(0) } else { 0.0 }, words[n - 1].hang.1 * size(n - 1))
-            }
+            n if justify || self.setting.align != Align::Center => (
+                if number > 0 && !flush { words[0].hang.0 * edge(0) } else { 0.0 },
+                words[n - 1].hang.1 * edge(n - 1),
+            ),
             _ => (0.0, 0.0),
         };
         let mut natural = -hang.0 - hang.1;
-        let (mut spaces, mut letters) = (0.0, 0.0);
-        for (i, (p, w)) in parts.iter().zip(&words).enumerate() {
-            let kind = self.pieces[p.0].kind;
-            natural += (w.width + w.glyphs as f32 * kind.track) * kind.size + p.2.unwrap_or(0.0);
-            letters += w.glyphs as f32 * size(i);
-            spaces += if p.2.is_some() { size(i) } else { 0.0 };
+        // Together, how much the spaces and the letters can give way.
+        let (mut spaces, mut letters, mut squeezed) = (0.0, 0.0, 0.0);
+        let mut free = false;
+        // The room after the last character of a Chinese line would show.
+        let signs = |i: usize, w: &Word| {
+            w.glyphs.saturating_sub(usize::from(piece(i).script == Kind::Free && i + 1 == count))
+        };
+        for (i, (part, w)) in parts.iter().zip(&words).enumerate() {
+            let kind = piece(i).kind;
+            natural +=
+                (w.width + w.glyphs as f32 * kind.track) * kind.size + part.gap.map_or(0.0, |g| g.width);
+            let give = piece(i).give();
+            let signs = signs(i, w);
+            letters += signs as f32 * kind.size * (give.0 / LETTER.0);
+            squeezed += signs as f32 * kind.size * (give.1 / LETTER.1);
+            spaces += part.gap.map_or(0.0, |g| g.gives);
+            free |= piece(i).script == Kind::Free;
         }
 
         // What every space and every letter gets in addition, in em.
@@ -291,14 +493,20 @@ impl Setter<'_> {
         let spare = room - natural;
         let (mut space, mut letter) = (0.0, 0.0);
         if spare < 0.0 && justify {
-            let ratio = (spare / (spaces * SPACE.1 + letters * LETTER.1).max(0.001)).max(-1.5);
+            let ratio = (spare / (spaces * SPACE.1 + squeezed * LETTER.1).max(0.001)).max(-1.5);
             (space, letter) = (ratio * SPACE.1, ratio * LETTER.1);
         } else if justify && !last {
-            let ratio = (spare / (spaces * SPACE.0 + letters * LETTER.0).max(0.001)).min(1.0);
-            letter = ratio * LETTER.0;
-            space = if spaces > 0.0 { (spare - letters * letter) / spaces } else { 0.0 };
-            if space > WIDEST_SPACE {
-                (space, letter) = (SPACE.0, 0.0);
+            let ratio = spare / (spaces * SPACE.0 + letters * LETTER.0).max(0.001);
+            if free {
+                // Characters move apart as far as they must.
+                let ratio = if ratio > WIDEST_SPACE / FREE_LETTER.0 { 1.0 } else { ratio };
+                (space, letter) = (ratio * SPACE.0, ratio * LETTER.0);
+            } else {
+                letter = ratio.min(1.0) * LETTER.0;
+                space = if spaces > 0.0 { (spare - letters * letter) / spaces } else { 0.0 };
+                if space > WIDEST_SPACE {
+                    (space, letter) = (SPACE.0, 0.0);
+                }
             }
         }
 
@@ -311,189 +519,93 @@ impl Setter<'_> {
             };
         }
         let mut spans = Vec::with_capacity(count);
-        for ((piece, _, gap), word) in parts.into_iter().zip(words) {
-            let p = &self.pieces[piece];
-            let track = (p.kind.track + letter) * p.kind.size;
-            let width = word.width * p.kind.size + word.glyphs as f32 * track;
-            spans.push(Span { word, kind: p.kind, x, width, track, marks: p.marks });
-            x += width + gap.map_or(0.0, |g| g + space * p.kind.size);
+        let mut spaced = false;
+        for (i, is_gap) in self.places(&parts) {
+            let p = piece(i);
+            if is_gap {
+                let gap = parts[i].gap.map_or((0.0, true), |g| (g.width + space * g.gives, g.air));
+                x += gap.0;
+                spaced = !gap.1;
+                continue;
+            }
+            let word = &words[i];
+            let give = if spare < 0.0 { p.give().1 / LETTER.1 } else { p.give().0 / LETTER.0 };
+            let track = (p.kind.track + letter * give) * p.kind.size;
+            let width = word.width * p.kind.size + signs(i, word) as f32 * track;
+            let rise = if p.note.is_some() { p.kind.size / NOTE_SIZE * NOTE_RISE } else { 0.0 };
+            spans.push(Span {
+                word: word.clone(),
+                kind: p.kind,
+                x,
+                width,
+                track,
+                rise,
+                spaced,
+                marks: p.marks,
+            });
+            x += width;
+            spaced = false;
         }
-        Line { spans, divided }
+        let notes = parts.iter().filter_map(|p| self.pieces[p.piece].note).collect();
+        let line = Line { spans, divided, notes, left: self.left };
+        if self.left == self.fonts.language().rtl() {
+            return line;
+        }
+        let width = if self.setting.room.width < f32::MAX { self.setting.room.width } else { line.end() };
+        line.turned(width)
     }
+
+    /// The parts of a line and the gaps after them (`true`) as they follow each other on paper.
+    fn places(&self, parts: &[Part]) -> Vec<(usize, bool)> {
+        let mut out = Vec::with_capacity(parts.len() * 2);
+        for (i, p) in parts.iter().enumerate() {
+            out.push((i, false));
+            if p.gap.is_some() {
+                out.push((i, true));
+            }
+        }
+        if self.levels.is_none() {
+            return out;
+        }
+        let level = |(i, is_gap): &(usize, bool)| match parts[*i].gap {
+            Some(gap) if *is_gap => gap.level,
+            _ => self.pieces[parts[*i].piece].level,
+        };
+        let levels: Vec<Level> = out.iter().map(level).collect();
+        bidi::order(&levels, self.left).into_iter().map(|i| out[i]).collect()
+    }
+}
+
+/// A piece on a line, or what is left of it there.
+struct Part {
+    piece: usize,
+    bytes: Range<usize>,
+    /// The space after it.
+    gap: Option<Gap>,
+}
+
+#[derive(Clone, Copy)]
+struct Gap {
+    width: f32,
+    /// How much of the room to spare it takes, compared to others. In points.
+    gives: f32,
+    level: Level,
+    air: bool,
+}
+
+/// Brackets and full stops have an empty half, which stands out into the margin.
+fn free_hang(text: &str, part: &Range<usize>, word: &Word, em: f32) -> (f32, f32) {
+    if word.runs.iter().any(|r| r.face.is_none()) {
+        return (0.0, 0.0);
+    }
+    let first = text[part.clone()].chars().next().map_or(0.0, fonts::hang_before);
+    let end = text[part.clone()].chars().next_back();
+    let next = text[part.end..].chars().next();
+    // Between two signs the empty half is gone already.
+    let squeezed = end.zip(next).is_some_and(|(a, b)| script::squeezes(a, b));
+    let last = if squeezed { 0.0 } else { end.map_or(0.0, fonts::hang_after) };
+    (first * em, last * em)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{super::fonts::Family, *};
-    use loom_core::{Format, Language};
-
-    const BODY: Type = Type { face: Face::new(Family::Garamond), size: 11.0, track: 0.0 };
-    const TURKISH: &str = "Gece yarısına doğru İstanbul'daki eski konağın penceresinden bakan Ayşe, \
-        karanlığın içinde kıpırdayan gölgeyi fark etti; yüreği ağzına geldi. “Kim var orada?” diye \
-        fısıldadı, ama sesi rüzgârın uğultusunda kayboldu. Merdivenlerden aşağıya inerken \
-        parmaklarının titrediğini hissediyordu — çocukluğundan beri böylesine korkmamıştı.";
-
-    fn setting(width: f32, goal: Goal, align: Align) -> Setting {
-        Setting { kind: BODY, room: Room { width, insets: vec![14.0] }, goal, align }
-    }
-    /// The words again, with hyphens at line ends taken out.
-    fn read(lines: &[Line]) -> String {
-        let mut out = String::new();
-        for l in lines {
-            let mut end = None;
-            for s in &l.spans {
-                if end.is_some_and(|e| s.x - e > 0.5) {
-                    out.push(' ');
-                }
-                out.push_str(&s.word.text);
-                end = Some(s.x + s.width);
-            }
-            if l.divided {
-                out.pop();
-            } else if !out.ends_with(['—', '\'']) || l.spans.len() < 2 {
-                out.push(' ');
-            }
-        }
-        out.trim_end().into()
-    }
-
-    #[test]
-    fn no_word_is_lost_and_no_line_is_too_wide() {
-        let fonts = Fonts::new(Language::Turkish).unwrap();
-        let para = Para::plain(TURKISH);
-        let squeeze = |s: &str| s.replace(char::is_whitespace, "");
-        for width in [40.0, 75.0, 120.0, 200.0, 303.0, 500.0] {
-            for goal in [Goal::Justify, Goal::Ragged] {
-                let lines = set(&fonts, &para, &setting(width, goal, Align::Left));
-                assert_eq!(squeeze(&read(&lines)), squeeze(TURKISH), "{width}");
-                for l in &lines {
-                    let hang = l.spans.last().unwrap().word.hang.1 * BODY.size;
-                    assert!(l.end() - hang <= width + 0.3, "{} in {width}", l.end() - hang);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn justified_lines_end_at_the_margin() {
-        let fonts = Fonts::new(Language::Turkish).unwrap();
-        let lines = set(&fonts, &Para::plain(TURKISH), &setting(303.0, Goal::Justify, Align::Auto));
-        for l in &lines[..lines.len() - 1] {
-            let hang = l.spans.last().unwrap().word.hang.1 * BODY.size;
-            assert!((l.end() - hang - 303.0).abs() < 0.2, "{}", l.end() - hang);
-        }
-        assert!((lines[0].spans[0].x - 14.0).abs() < 0.01);
-    }
-
-    /// Paragraphs of random words, spaces, dashes and formats at random widths.
-    #[test]
-    fn every_sign_of_any_paragraph_is_in_its_lines_once() {
-        const WORDS: [&str; 16] = [
-            "a",
-            "ve",
-            "İstanbul'da",
-            "“Kim",
-            "orada?”",
-            "yes,",
-            "extraordinary",
-            "çocukluğundan",
-            "—",
-            "–",
-            "well-known",
-            "1943",
-            "https://ornek.com/yol",
-            "Muvaffakiyetsizleştiricileştiriveremeyebileceklerimizdenmişsinizcesine",
-            "so\u{ad}fa",
-            "👩‍🚀",
-        ];
-        const SPACES: [&str; 8] = [" ", " ", " ", "\u{a0}", "\u{202f}", "", "\u{2028}", "\t"];
-        let signs = |s: &str| -> String {
-            s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '-' | '\u{ad}')).collect()
-        };
-        let mut seed = 1u64;
-        let mut random = |below: usize| {
-            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            (seed >> 33) as usize % below
-        };
-        for language in [Language::Turkish, Language::EnglishUs] {
-            let fonts = Fonts::new(language).unwrap();
-            for round in 0..3000 {
-                let mut para = Para::default();
-                // Some paragraphs have no place at all where a line may end.
-                let spaces = if round % 3 == 0 { &SPACES[3..6] } else { &SPACES[..] };
-                for _ in 0..=random(24) {
-                    let style = if random(4) == 0 { Marks(random(32) as u8) } else { Marks::default() };
-                    para.push(WORDS[random(WORDS.len())], Format { style, ..Format::default() });
-                    para.push(spaces[random(spaces.len())], Format::default());
-                }
-                let width = 30.0 + random(3000) as f32 / 10.0;
-                let goal = [Goal::Justify, Goal::Ragged, Goal::Balance][random(3)];
-                let lines = set(&fonts, &para, &setting(width, goal, Align::Left));
-                let got: String = lines.iter().flat_map(|l| &l.spans).map(|s| s.word.text.as_str()).collect();
-                assert_eq!(signs(&got), signs(&para.text), "{width} {goal:?} {:?}", para.text);
-                for l in &lines {
-                    let hang = l.spans.last().map_or(0.0, |s| s.word.hang.1 * BODY.size);
-                    let wide = l.end() - hang - width;
-                    // Letters that are kerned or joined count in proportion until the line is set.
-                    assert!(wide < 1.0, "{wide} too wide in {width} {goal:?}: {:?}", para.text);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_word_longer_than_the_line_is_divided() {
-        let fonts = Fonts::new(Language::EnglishUs).unwrap();
-        let text = format!("So {} there.", "a".repeat(300));
-        for goal in [Goal::Justify, Goal::Ragged, Goal::Balance] {
-            let lines = set(&fonts, &Para::plain(&text), &setting(120.0, goal, Align::Left));
-            assert!(lines.iter().all(|l| l.end() < 124.0), "{goal:?}");
-            assert_eq!(read(&lines).matches('a').count(), 300);
-        }
-    }
-
-    #[test]
-    fn a_letter_wider_than_the_line_does_no_harm() {
-        let fonts = Fonts::new(Language::EnglishUs).unwrap();
-        let lines = set(&fonts, &Para::plain("Wide words"), &setting(4.0, Goal::Justify, Align::Auto));
-        assert_eq!(read(&lines).replace(' ', ""), "Widewords");
-    }
-
-    #[test]
-    fn spaces_and_line_breaks() {
-        let fonts = Fonts::new(Language::EnglishUs).unwrap();
-        let at = |text: &str| set(&fonts, &Para::plain(text), &setting(300.0, Goal::Justify, Align::Auto));
-        assert_eq!(read(&at("  two \t  words ")), "two words");
-        assert_eq!(at("one\ntwo\n").len(), 2);
-        assert!(at("").is_empty() && at(" \n ").is_empty());
-        assert!(at("\u{200d}").is_empty());
-    }
-
-    #[test]
-    fn formats_change_the_face_and_not_the_place() {
-        let fonts = Fonts::new(Language::EnglishUs).unwrap();
-        let mut para = Para::plain("un");
-        para.push(
-            "believ",
-            Format { style: Marks::ITALIC.with(Marks::UNDERLINE, true), ..Format::default() },
-        );
-        para.push("able", Format { style: Marks::BOLD, ..Format::default() });
-        let lines = set(&fonts, &para, &setting(300.0, Goal::Justify, Align::Auto));
-        let spans = &lines[0].spans;
-        assert_eq!(spans.len(), 3);
-        assert!(spans[1].kind.face.italic && spans[1].underlined() && spans[2].kind.face.bold);
-        assert!((spans[0].x + spans[0].width - spans[1].x).abs() < 0.01);
-    }
-
-    #[test]
-    fn right_and_centre() {
-        let fonts = Fonts::new(Language::EnglishUs).unwrap();
-        let mut s = setting(300.0, Goal::Ragged, Align::Right);
-        s.room.insets.clear();
-        let right = set(&fonts, &Para::plain("Yours"), &s);
-        assert!((right[0].end() - 300.0).abs() < 0.01);
-        s.align = Align::Center;
-        let l = &set(&fonts, &Para::plain("Yours"), &s)[0];
-        assert!((l.end() + l.spans[0].x - 300.0).abs() < 0.01);
-    }
-}
+mod tests;

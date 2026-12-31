@@ -1,19 +1,26 @@
 //! One paragraph set in lines.
 //!
-//! egui shapes the paragraph as one long line; the lines are broken here, because egui's own
-//! wrapping loses the first-line indent of justified text and never breaks after a dash.
+//! egui shapes the paragraph as one long line (`shape`); the lines are broken here, because egui's
+//! own wrapping loses the first-line indent of justified text, never breaks after a dash, and
+//! knows no text from right to left.
 
-use super::Layout;
+use super::{
+    Layout,
+    breaks::{can_break, can_stretch, is_space},
+    line::{Cell, Laid, Line},
+    shape::{Shaped, shape},
+};
 use crate::{
+    bidi, fonts, i18n,
     prefs::EditorPrefs,
-    theme::{Theme, serif, serif_italic},
+    theme::{Theme, ThemeKind, serif, serif_italic},
 };
 use eframe::egui::{
-    Context, FontFamily, FontId, Galley, Rect, Vec2,
-    epaint::text::{LayoutJob, PlacedRow, TextFormat, VariationCoords},
+    Color32, Context, FontFamily, FontId, Rect, Vec2,
+    epaint::text::{LayoutJob, PlacedRow, Row, TextFormat, VariationCoords},
     pos2, vec2,
 };
-use loom_core::{Align, Format, Language, Para, ParaKind, Style, Text, lang};
+use loom_core::{Align, Language, NOTE, Para, ParaKind, Script, Style, lang};
 use std::{ops::Range, sync::Arc};
 
 /// Everything that decides how text is set. A change means setting it again.
@@ -28,9 +35,12 @@ pub struct Look {
     pub width: f32,
     pub indent: bool,
     justify: bool,
-    lang: Language,
+    pub lang: Language,
     ppp: f32,
 }
+
+/// How far the top of a slanted letter leans over, for scripts that have no italics.
+const LEAN: f32 = 0.2;
 
 impl Look {
     pub fn new(layout: Layout, p: &EditorPrefs, theme: Theme, lang: Language, width: f32, ppp: f32) -> Self {
@@ -51,6 +61,16 @@ impl Look {
         };
         look.line = look.px(size * height);
         look.width = look.px(width.max(size * 4.0));
+        look
+    }
+    /// A text field of the interface. Its colour is given when it is painted.
+    pub fn field(size: f32, serif: bool, line: f32, width: f32, ppp: f32) -> Self {
+        let theme = Theme { text: Color32::PLACEHOLDER, ..Theme::of(ThemeKind::Light) };
+        let lang = i18n::language();
+        let (indent, justify) = (false, false);
+        let mut look =
+            Self { theme, notes: true, serif, size, line: 0.0, width: 0.0, indent, justify, lang, ppp };
+        (look.line, look.width) = (look.px(line), look.px(width));
         look
     }
     /// The nearest whole pixel.
@@ -78,12 +98,25 @@ impl Look {
         }
     }
     /// Free space left and right of the lines.
-    fn insets(&self, kind: ParaKind) -> (f32, f32) {
-        match kind {
+    fn insets(&self, kind: ParaKind, rtl: bool) -> (f32, f32) {
+        let (start, end) = match kind {
             ParaKind::Quote => (self.px(self.size * 1.9), self.px(self.size * 1.9)),
             ParaKind::Bullet | ParaKind::Numbered => (self.px(self.size * 1.8), 0.0),
             _ => (0.0, 0.0),
-        }
+        };
+        if rtl { (end, start) } else { (start, end) }
+    }
+    /// The indent of a first line.
+    fn indent(&self, text: &str, first: bool) -> f32 {
+        let ems = match self.lang.script() {
+            // Many authors write a wide space at the start themselves.
+            Script::Japanese | Script::Chinese if text.starts_with('\u{3000}') => 0.0,
+            Script::Japanese => 1.0,
+            Script::Chinese => 2.0,
+            _ if first => 0.0,
+            _ => 1.4,
+        };
+        self.px(self.size * ems)
     }
     /// Baseline below the top of a line.
     pub fn baseline(&self, kind: ParaKind) -> f32 {
@@ -115,9 +148,56 @@ impl Look {
         }
     }
 
-    fn append(&self, job: &mut LayoutJob, kind: ParaKind, text: &str, format: Format) {
-        let normal = self.format(kind, format.style);
-        if !format.style.has(Style::SMALL_CAPS) {
+    /// Adds text to what is to be shaped; every character stays one character.
+    pub fn append(&self, job: &mut LayoutJob, kind: ParaKind, text: &str, style: Style) {
+        if !text.chars().any(fonts::is_wide) {
+            return self.append_narrow(job, kind, text, style);
+        }
+        let mut narrow = 0;
+        for run in self.wide_runs(text) {
+            self.append_narrow(job, kind, &text[narrow..run.start], style);
+            let normal = self.format(kind, style);
+            let bold = style.has(Style::BOLD) || matches!(kind, ParaKind::Heading(_));
+            let format = TextFormat {
+                font_id: FontId::new(normal.font_id.size, fonts::wide(self.serif, bold)),
+                italics: style.has(Style::ITALIC),
+                ..normal
+            };
+            job.append(&text[run.clone()], 0.0, format);
+            narrow = run.end;
+        }
+        self.append_narrow(job, kind, &text[narrow..], style);
+    }
+    /// The parts of a text in Chinese, Japanese and Korean characters.
+    fn wide_runs(&self, text: &str) -> Vec<Range<usize>> {
+        // These are as wide as the others beside them, but Latin fonts have them, too.
+        let shared = |c| !self.lang.spaced() && matches!(c, '“' | '”' | '‘' | '’' | '…' | '—' | '·');
+        let mut out: Vec<Range<usize>> = vec![];
+        // Where a run would start if a wide character follows.
+        let mut open = None;
+        for (i, c) in text.char_indices() {
+            let end = i + c.len_utf8();
+            let goes_on = out.last().is_some_and(|r| r.end == i);
+            if fonts::is_wide(c) || (goes_on && shared(c)) {
+                let start = open.take().unwrap_or(i);
+                match out.last_mut().filter(|r| r.end == start) {
+                    Some(run) => run.end = end,
+                    None => out.push(start..end),
+                }
+            } else if shared(c) {
+                open.get_or_insert(i);
+            } else {
+                open = None;
+            }
+        }
+        out
+    }
+    fn append_narrow(&self, job: &mut LayoutJob, kind: ParaKind, text: &str, style: Style) {
+        if text.is_empty() {
+            return;
+        }
+        let normal = self.format(kind, style);
+        if !style.has(Style::SMALL_CAPS) {
             job.append(text, 0.0, normal);
             return;
         }
@@ -143,10 +223,24 @@ impl Look {
         }
     }
 
+    /// Arabic letters and what stands between them.
+    pub fn arabic(&self, kind: ParaKind, style: Style) -> TextFormat {
+        let normal = self.format(kind, style);
+        // Its letters look smaller beside Latin ones of the same size.
+        let size = normal.font_id.size * if self.serif { 1.1 } else { 1.04 };
+        let font_id = FontId::new(size, fonts::arabic(self.serif));
+        TextFormat { font_id, italics: false, ..normal }
+    }
+
     /// A guess at the height of the lines of a paragraph that was not set yet.
     pub fn estimate(&self, para: &Para) -> f32 {
-        let (l, r) = self.insets(para.kind);
-        let per_line = ((self.width - l - r) / (self.size(para.kind) * 0.485)).max(1.0);
+        let (l, r) = self.insets(para.kind, false);
+        let letter = match self.lang.script() {
+            Script::Japanese | Script::Chinese => 1.0,
+            Script::Hangul => 0.8,
+            _ => 0.485,
+        };
+        let per_line = ((self.width - l - r) / (self.size(para.kind) * letter)).max(1.0);
         let lines = (para.text.chars().count() as f32 / per_line).ceil().max(1.0);
         let image = if matches!(para.kind, ParaKind::Image(_)) { self.width * 0.6 } else { 0.0 };
         lines * self.line(para.kind) + image
@@ -163,130 +257,26 @@ fn capital(language: Language, c: char) -> char {
     }
 }
 
-pub struct Line {
-    pub y: f32,
-    /// Where the cursor can stand: byte in the paragraph and x. The last one is the end of
-    /// the line, which for a wrapped line is also the start of the next.
-    pub stops: Vec<(usize, f32)>,
+/// Where a line goes: the characters in it, without the spaces at its end, and its place.
+struct Strip {
+    chars: Range<usize>,
+    inner: usize,
+    y: f32,
+    left: f32,
+    /// What is added behind every character where a line may be stretched.
+    stretch: f32,
 }
 
-impl Line {
-    pub fn start(&self) -> usize {
-        self.stops[0].0
-    }
-    fn end(&self) -> usize {
-        self.stops[self.stops.len() - 1].0
-    }
-    fn x(&self, byte: usize) -> f32 {
-        let i = self.stops.partition_point(|s| s.0 <= byte);
-        self.stops[i.saturating_sub(1)].1
-    }
-}
-
-/// A paragraph ready to paint. All positions are relative to its top left corner.
-pub struct Laid {
-    /// The paragraph as shown: with the text of an input method that is not final yet.
-    pub para: Arc<Para>,
-    pub galley: Option<Arc<Galley>>,
-    pub lines: Vec<Line>,
-    pub image: Option<Rect>,
-    pub line_height: f32,
-    pub height: f32,
-}
-
-impl Laid {
-    /// Line and x of the cursor. `before` chooses the end of a wrapped line instead of the
-    /// start of the next one.
-    pub fn caret(&self, byte: usize, before: bool) -> (usize, f32) {
-        let mut i = self.lines.partition_point(|l| l.start() <= byte).saturating_sub(1);
-        if before && i > 0 && self.lines[i].start() == byte {
-            i -= 1;
-        }
-        (i, self.lines[i].x(byte))
-    }
-    /// The nearest place for the cursor in a line, and whether it is the end of a wrapped line.
-    pub fn hit(&self, line: usize, x: f32) -> (usize, bool) {
-        let line = line.min(self.lines.len() - 1);
-        let stops = &self.lines[line].stops;
-        let near = |a: &(usize, f32), b: &(usize, f32)| (a.1 - x).abs().total_cmp(&(b.1 - x).abs());
-        let byte = stops.iter().min_by(|a, b| near(a, b)).map_or(0, |s| s.0);
-        self.settle(line, byte)
-    }
-    pub fn line_end(&self, line: usize) -> (usize, bool) {
-        self.settle(line, self.lines[line].end())
-    }
-    /// The end of a wrapped line is in front of the space that was swallowed there.
-    fn settle(&self, line: usize, byte: usize) -> (usize, bool) {
-        let l = &self.lines[line];
-        if line + 1 == self.lines.len() || byte != l.end() {
-            return (byte, false);
-        }
-        match self.para.text[l.start()..byte].chars().next_back() {
-            Some(c) if c.is_whitespace() && l.stops.len() > 2 => (byte - c.len_utf8(), false),
-            _ => (byte, true),
-        }
-    }
-    pub fn line_at(&self, y: f32) -> usize {
-        self.lines.partition_point(|l| l.y <= y).saturating_sub(1)
-    }
-    /// The parts of a byte range in each line: line, left and right.
-    pub fn spans(&self, range: Range<usize>) -> impl Iterator<Item = (&Line, f32, f32)> {
-        self.lines.iter().filter_map(move |l| {
-            let (a, b) = (range.start.max(l.start()), range.end.min(l.end()));
-            (a < b).then(|| (l, l.x(a), l.x(b)))
-        })
-    }
-    /// Like [`Laid::spans`] without the spaces swallowed at the end of a wrapped line.
-    pub fn words(&self, range: Range<usize>) -> impl Iterator<Item = (&Line, f32, f32)> {
-        let last = self.lines.len() - 1;
-        self.lines.iter().enumerate().filter_map(move |(i, l)| {
-            let line = &self.para.text[l.start()..l.end()];
-            let end = if i == last { l.end() } else { l.start() + line.trim_end().len() };
-            let (a, b) = (range.start.max(l.start()), range.end.min(end));
-            (a < b).then(|| (l, l.x(a), l.x(b)))
-        })
-    }
-}
-
-fn is_wide(c: char) -> bool {
-    matches!(c, '\u{2E80}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FF60}')
-}
-fn is_space(c: char) -> bool {
-    c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{202F}' | '\u{2007}')
-}
-/// Whether a line may end between two characters.
-fn can_break(before: char, a: char, b: char) -> bool {
-    let opens = b.is_alphanumeric() || matches!(b, '“' | '‘' | '"' | '(');
-    match a {
-        _ if is_space(b) => false,
-        _ if is_space(a) => true,
-        '-' | '–' | '/' => before.is_alphabetic() && b.is_alphabetic(),
-        '—' | '…' => opens && !is_space(before),
-        _ => (is_wide(a) && (is_wide(b) || opens)) || (is_wide(b) && a.is_alphanumeric()),
-    }
-}
-
-/// For each character whether the cursor may stand before it.
-fn cluster_starts(para: &Arc<Para>) -> Vec<bool> {
-    let simple = |c: char| c < '\u{300}' || matches!(c, '\u{2010}'..='\u{2027}' | '\u{1E00}'..='\u{1EFF}');
-    if para.text.chars().all(simple) {
-        return vec![true; para.text.chars().count()];
-    }
-    let text = Text::from(vec![para.clone()]);
-    let mut at = text.start();
-    para.text
-        .char_indices()
-        .map(|(i, _)| {
-            while at.byte < i {
-                at = text.next(at);
-            }
-            at.byte == i
-        })
-        .collect()
-}
-
-/// Sets a paragraph. `first` is the first one after a heading or break, which has no indent.
-pub fn lay(ctx: &Context, look: &Look, para: &Arc<Para>, first: bool, image: Option<Vec2>) -> Laid {
+/// Sets a paragraph. `first` is the first one after a heading or break, which has no indent;
+/// `note` is the number of its first footnote.
+pub fn lay(
+    ctx: &Context,
+    look: &Look,
+    para: &Arc<Para>,
+    first: bool,
+    note: usize,
+    image: Option<Vec2>,
+) -> Laid {
     let kind = para.kind;
     let line_height = look.line(kind);
     let image = image.map(|size| {
@@ -294,69 +284,35 @@ pub fn lay(ctx: &Context, look: &Look, para: &Arc<Para>, first: bool, image: Opt
         Rect::from_min_size(pos2(look.px((look.width - size.x) * 0.5), 0.0), size)
     });
     let top = image.map_or(0.0, |r| r.bottom() + look.px(look.size * 0.4));
+    let rtl = bidi::is_rtl(&para.text, look.lang.rtl());
     if kind == ParaKind::SceneBreak {
-        let line = Line { y: 0.0, stops: vec![(0, look.px(look.width * 0.5 - look.size * 2.4))] };
+        let middle = look.size * if rtl { 2.4 } else { -2.4 };
+        let stops = vec![(0, look.px(look.width * 0.5 + middle))];
         return Laid {
             para: para.clone(),
             galley: None,
-            lines: vec![line],
+            lines: vec![Line { y: 0.0, stops, cells: vec![] }],
             image,
+            rtl,
+            width: look.width,
             line_height,
             height: line_height,
         };
     }
 
-    let mut job = LayoutJob { break_on_newline: false, ..LayoutJob::default() };
-    job.wrap.max_width = f32::INFINITY;
-    for (range, format) in para.segments() {
-        look.append(&mut job, kind, &para.text[range], format);
-    }
-    let galley = (!para.text.is_empty()).then(|| ctx.fonts_mut(|f| f.layout_job(job)));
-    let chars: Vec<char> = galley.iter().flat_map(|g| g.job.text.chars()).collect();
-    let mut row = galley.as_ref().map(|g| (*g.rows[0].row).clone());
+    let mut shaped = shape(ctx, look, para, rtl, note);
+    let Shaped { chars, x, .. } = &shaped;
 
-    // The glyphs of each character. There can be more glyphs than characters, but never fewer.
-    let glyphs = row.as_ref().map_or(&[][..], |r| &r.glyphs);
-    let mut own = Vec::with_capacity(chars.len() + 1);
-    let mut g = 0;
-    for (i, c) in chars.iter().enumerate() {
-        own.push(g);
-        g = (g + 1).min(glyphs.len());
-        let next = chars.get(i + 1);
-        while g < glyphs.len() && next.is_none_or(|n| glyphs[g].chr != *n && glyphs[g].chr == *c) {
-            g += 1;
-        }
-    }
-    own.push(g);
-    let end = glyphs.last().map_or(0.0, |g| g.max_x());
-    let mut x: Vec<f32> = own.iter().map(|g| glyphs.get(*g).map_or(end, |g| g.pos.x)).collect();
-    // The cursor can stand inside a ligature.
-    let mut i = 0;
-    while i < chars.len() {
-        let joined = |j: usize| {
-            j < chars.len()
-                && chars[j].is_alphabetic()
-                && glyphs.get(own[j]).is_some_and(|g| g.advance_width == 0.0)
-        };
-        let mut j = i + 1;
-        while joined(j) {
-            j += 1;
-        }
-        let (from, step) = (x[i], (x[j] - x[i]) / (j - i) as f32);
-        for (k, x) in x[i..j].iter_mut().enumerate() {
-            *x = from + step * k as f32;
-        }
-        i = j;
-    }
-
-    let (left, right) = look.insets(kind);
+    let (left, right) = look.insets(kind, rtl);
     let align = match (para.align, kind) {
-        (Align::Auto, ParaKind::Image(_)) => Align::Center,
+        (Align::Auto, ParaKind::Image(_) | ParaKind::Table) => Align::Center,
+        (Align::Auto, _) if rtl => Align::Right,
+        (Align::Auto, _) => Align::Left,
         (align, _) => align,
     };
-    let flush = matches!(align, Align::Auto | Align::Left);
+    let flush = align == if rtl { Align::Right } else { Align::Left };
     let indent =
-        if look.indent && !first && flush && kind == ParaKind::Body { look.px(look.size * 1.4) } else { 0.0 };
+        if look.indent && flush && kind == ParaKind::Body { look.indent(&para.text, first) } else { 0.0 };
     let room = look.width - left - right;
 
     let mut breaks = vec![0];
@@ -374,68 +330,51 @@ pub fn lay(ctx: &Context, look: &Look, para: &Arc<Para>, first: bool, image: Opt
     }
     breaks.push(chars.len());
 
-    let starts = cluster_starts(para);
-    let bytes: Vec<usize> = para.text.char_indices().map(|(i, _)| i).chain([para.text.len()]).collect();
-    let base = look.baseline(kind);
-    let mut lines = Vec::with_capacity(breaks.len() - 1);
-    for (n, w) in breaks.windows(2).enumerate() {
-        let (s, e) = (w[0], w[1]);
-        let last = n + 2 == breaks.len();
-        let y = top + n as f32 * line_height;
-        let indent = if n == 0 { indent } else { 0.0 };
-        let mut t = e;
-        while t > s && is_space(chars[t - 1]) {
-            t -= 1;
-        }
-        let free = room - indent - (x[t] - x[s]);
-        let from = left
-            + indent
-            + match align {
+    let strips: Vec<Strip> = breaks
+        .windows(2)
+        .enumerate()
+        .map(|(n, w)| {
+            let (s, e) = (w[0], w[1]);
+            let last = n + 2 == breaks.len();
+            let indent = if n == 0 { indent } else { 0.0 };
+            let mut t = e;
+            while t > s && is_space(chars[t - 1]) {
+                t -= 1;
+            }
+            let free = room - indent - (x[t] - x[s]);
+            let gaps =
+                (s..t).filter(|i| can_stretch(chars[*i], if i + 1 < t { chars[i + 1] } else { ' ' })).count();
+            let stretch = free / gaps.max(1) as f32;
+            let justify = look.justify
+                && !last
+                && gaps > 0
+                && para.align == Align::Auto
+                && matches!(kind, ParaKind::Body | ParaKind::Quote)
+                // Better a ragged line than one with holes in it.
+                && stretch < look.size;
+            let aside = match align {
+                _ if justify => 0.0,
                 Align::Center => free * 0.5,
                 Align::Right => free,
                 Align::Auto | Align::Left => 0.0,
             };
-        let gaps = chars[s..t].iter().filter(|c| **c == ' ').count();
-        let stretch = free / gaps.max(1) as f32;
-        let justify = look.justify
-            && !last
-            && gaps > 0
-            && para.align == Align::Auto
-            && matches!(kind, ParaKind::Body | ParaKind::Quote)
-            // Better a ragged line than one with holes in it.
-            && stretch < look.size;
-        let mut stops = Vec::with_capacity(e - s + 1);
-        let mut passed = 0.0;
-        for i in s..e {
-            let dx = look.px(from - x[s] + if justify { passed * stretch } else { 0.0 });
-            if starts[i] {
-                stops.push((bytes[i], (x[i] + dx).min(look.width)));
+            Strip {
+                chars: s..e,
+                inner: t,
+                y: top + n as f32 * line_height,
+                left: left + if rtl { 0.0 } else { indent } + aside,
+                stretch: if justify { stretch } else { 0.0 },
             }
-            if chars[i] == ' ' && i < t {
-                passed += 1.0;
-            }
-            if let Some(row) = &mut row {
-                for g in &row.glyphs[own[i]..own[i + 1]] {
-                    if !g.uv_rect.is_nothing() {
-                        let v = g.first_vertex as usize;
-                        let corners = &mut row.visuals.mesh.vertices[v..v + 4];
-                        // Letters slanted by egui lean over the next word without this.
-                        let slanted = corners[0].pos.x > corners[2].pos.x;
-                        let back = if slanted { look.px(look.size * 0.08) } else { 0.0 };
-                        let by = vec2(dx - back, y + look.px(base - g.pos.y));
-                        corners.iter_mut().for_each(|v| v.pos += by);
-                    }
-                }
-            }
-        }
-        let dx = look.px(from - x[s] + if justify { passed * stretch } else { 0.0 });
-        let stop = (bytes[e], (x[e] + dx).min(look.width));
-        stops.push(stop);
-        lines.push(Line { y, stops });
-    }
+        })
+        .collect();
 
-    let height = top + lines.len() as f32 * line_height;
-    let galley = galley.zip(row).map(|(galley, mut row)| {
+    let height = top + strips.len() as f32 * line_height;
+    let mut row = shaped.row.take();
+    let bytes: Vec<usize> = para.text.char_indices().map(|(i, _)| i).chain([para.text.len()]).collect();
+    let set = Setting { look, shaped: &shaped, bytes, base: look.baseline(kind), rtl };
+    let lines = strips.iter().map(|s| set.line(s, row.as_mut())).collect();
+
+    let galley = shaped.galley.zip(row).map(|(galley, mut row)| {
         // Only coloured glyphs are looked at again when painting.
         if !row.glyphs.iter().any(|g| g.is_color) {
             row.glyphs = vec![];
@@ -448,5 +387,117 @@ pub fn lay(ctx: &Context, look: &Look, para: &Arc<Para>, first: bool, image: Opt
         galley.rows = vec![PlacedRow { pos: pos2(0.0, 0.0), row: Arc::new(row), ends_with_newline: false }];
         Arc::new(galley)
     });
-    Laid { para: para.clone(), galley, lines, image, line_height, height }
+    Laid { para: para.clone(), galley, lines, image, rtl, width: look.width, line_height, height }
+}
+
+/// Brings the letters from the endless line to their places.
+struct Setting<'a> {
+    look: &'a Look,
+    shaped: &'a Shaped,
+    bytes: Vec<usize>,
+    base: f32,
+    rtl: bool,
+}
+
+impl Setting<'_> {
+    fn line(&self, strip: &Strip, row: Option<&mut Row>) -> Line {
+        if self.shaped.mixed.is_some() { self.mixed(strip, row) } else { self.plain(strip, row) }
+    }
+    /// What is added behind a character of a justified line.
+    fn stretch(&self, strip: &Strip, i: usize) -> f32 {
+        let chars = &self.shaped.chars;
+        if strip.stretch == 0.0 || i >= strip.inner {
+            return 0.0;
+        }
+        let next = if i + 1 < strip.inner { chars[i + 1] } else { ' ' };
+        if can_stretch(chars[i], next) { strip.stretch } else { 0.0 }
+    }
+
+    fn plain(&self, strip: &Strip, mut row: Option<&mut Row>) -> Line {
+        let (look, Shaped { x, own, starts, .. }) = (self.look, self.shaped);
+        let mut stops = Vec::with_capacity(strip.chars.len() + 1);
+        let mut from = strip.left - x[strip.chars.start];
+        for i in strip.chars.clone() {
+            let dx = look.px(from);
+            if starts[i] {
+                stops.push((self.bytes[i], (x[i] + dx).min(look.width)));
+            }
+            if let Some(row) = &mut row {
+                self.put(row, own[i].clone(), dx, strip.y, false);
+            }
+            from += self.stretch(strip, i);
+        }
+        let end = strip.chars.end;
+        stops.push((self.bytes[end], (x[end] + look.px(from)).min(look.width)));
+        Line { y: strip.y, stops, cells: vec![] }
+    }
+
+    /// A line in which not every character stands to the right of the one before it.
+    fn mixed(&self, strip: &Strip, mut row: Option<&mut Row>) -> Line {
+        let Shaped { x, own, starts, chars, mixed: Some(mixed), .. } = self.shaped else {
+            return self.plain(strip, row);
+        };
+        let Range { start: s, end: e } = strip.chars;
+        let mut at = strip.left;
+        if self.rtl {
+            // The spaces at the end of the line are at its left.
+            at -= x[e] - x[strip.inner];
+        }
+        let mut cells = Vec::with_capacity(e - s);
+        let (mut near, mut dx) = (f32::NAN, 0.0);
+        let mut done = usize::MAX;
+        for i in bidi::order(&chars[s..e], &mixed.levels[s..e], self.rtl).into_iter().map(|i| i + s) {
+            // Characters that share glyphs are side by side; the left one comes first.
+            let of = mixed.owner[i];
+            if let Some(row) = row.as_mut().filter(|_| of != done && of >= s) {
+                done = of;
+                // Letters that are joined move by the same number of pixels.
+                let want = at - mixed.place[of];
+                if near.is_nan() || (want - near).abs() > 0.02 {
+                    (near, dx) = (want, self.look.px(want));
+                }
+                let up = if chars[of] == NOTE { self.look.px(self.look.size * 0.36) } else { 0.0 };
+                self.put(row, own[of].clone(), dx, strip.y - up, mixed.leans[of]);
+            }
+            let wide = x[i + 1] - x[i] + self.stretch(strip, i);
+            if starts[i] {
+                let end = (i + 1..e).find(|j| starts[*j]).unwrap_or(e);
+                cells.push(Cell {
+                    bytes: self.bytes[i]..self.bytes[end],
+                    left: at,
+                    right: at + wide,
+                    rtl: mixed.levels[i].is_rtl(),
+                });
+            }
+            at += wide;
+        }
+        let ends = if self.rtl { strip.left - (x[e] - x[strip.inner]) } else { at };
+        let mut stops: Vec<_> =
+            cells.iter().map(|c| (c.bytes.start, if c.rtl { c.right } else { c.left })).collect();
+        stops.sort_unstable_by_key(|s| s.0);
+        stops.push((self.bytes[e], ends.clamp(0.0, self.look.width)));
+        Line { y: strip.y, stops, cells }
+    }
+
+    /// Moves glyphs from the endless line to their line.
+    fn put(&self, row: &mut Row, glyphs: Range<usize>, dx: f32, y: f32, leans: bool) {
+        let look = self.look;
+        for g in &row.glyphs[glyphs] {
+            if g.uv_rect.is_nothing() {
+                continue;
+            }
+            let v = g.first_vertex as usize;
+            let corners = &mut row.visuals.mesh.vertices[v..v + 4];
+            // Letters slanted by egui lean over the next word without this.
+            let slanted = corners[0].pos.x > corners[2].pos.x;
+            let back = if slanted { look.px(look.size * 0.08) } else { 0.0 };
+            let by = vec2(dx - back, y + look.px(self.base - g.pos.y));
+            for corner in corners {
+                if leans {
+                    corner.pos.x += (g.pos.y - corner.pos.y) * LEAN;
+                }
+                corner.pos += by;
+            }
+        }
+    }
 }

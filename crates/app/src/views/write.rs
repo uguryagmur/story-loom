@@ -382,7 +382,8 @@ impl WriteView {
             return self.text(ui, cx, rows, page);
         };
         let t = cx.theme;
-        let [left, right] = widgets::split(ui, &t, tr("Divider"), &mut split.ratio, 260.0);
+        let [left, right] =
+            widgets::split(ui, &t, tr("Divider##between two texts side by side"), &mut split.ratio, 260.0);
         if ui.input(|i| i.pointer.any_pressed())
             && let Some(p) = ui.input(|i| i.pointer.interact_pos())
         {
@@ -460,8 +461,18 @@ impl WriteView {
             };
             // A long title must not fill a narrow column.
             let size = if width < 400.0 { 21.0 } else { 28.0 };
-            let r =
-                ui.push_id(id, |ui| widgets::title_input(ui, &t, tr("Title"), &hint, &mut value, size)).inner;
+            let r = ui
+                .push_id(id, |ui| {
+                    widgets::title_input(
+                        ui,
+                        &t,
+                        tr("Title##of a book, chapter or scene"),
+                        &hint,
+                        &mut value,
+                        size,
+                    )
+                })
+                .inner;
             if std::mem::take(&mut self.write_title) {
                 r.request_focus();
             }
@@ -502,7 +513,7 @@ impl WriteView {
                 _ => 0,
             })
             .sum();
-        let words = widgets::line(ui, widgets::text(count(words), 12.0, 400.0, t.faint), 200.0);
+        let words = widgets::line(ui, widgets::text(volume::words(words), 12.0, 400.0, t.faint), 200.0);
         widgets::paint_line(ui, all.center().x - words.size().x / 2.0, all.bottom() - 17.0, words);
 
         let edge = if self.focus_bar { 64.0 } else { 6.0 };
@@ -526,13 +537,10 @@ impl WriteView {
 }
 
 fn above_title(book: &Book, rows: &[Row], page: &Page) -> String {
-    let scenes = match page.texts.len() {
-        1 => format!("1 {}", tr("scene")),
-        n => format!("{n} {}", tr("scenes")),
-    };
+    let scenes = volume::scenes(page.texts.len());
     let numbered = |i: usize| tree::stand_in(rows[i].kind, rows[i].number);
     let Some(i) = page.at else {
-        return format!("{} · {scenes}", tr("Whole book"));
+        return format!("{} · {scenes}", tr("Whole book##all scenes one after the other"));
     };
     if rows[i].kind != NodeKind::Scene {
         return format!("{} · {scenes}", numbered(i));
@@ -544,9 +552,5 @@ fn above_title(book: &Book, rows: &[Row], page: &Page) -> String {
     }
     parts.push(book.node(rows[i].id).when.clone());
     parts.retain(|p| !p.is_empty());
-    if parts.is_empty() { tr("Scene").into() } else { parts.join(" · ") }
-}
-
-fn count(words: usize) -> String {
-    format!("{} {}", widgets::number(words), if words == 1 { tr("word") } else { tr("words") })
+    if parts.is_empty() { tr("Scene##one scene of a story").into() } else { parts.join(" · ") }
 }

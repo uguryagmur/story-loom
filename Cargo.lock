@@ -2021,6 +2021,7 @@ dependencies = [
  "loom-core",
  "quick-xml 0.43.0",
  "thiserror 2.0.27",
+ "unicode-bidi",
  "unicode-normalization",
  "unicode-segmentation",
  "zip",
@@ -3437,10 +3438,15 @@ dependencies = [
  "loom-core",
  "loom-io",
  "loom-spell",
+ "memmap2",
  "rfd",
  "serde",
  "serde_json",
+ "skrifa 0.49.0",
+ "sys-locale",
  "tempfile",
+ "unicode-bidi",
+ "unicode-segmentation",
  "wgpu",
  "winresource",
 ]
@@ -3494,6 +3500,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.14",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -3719,6 +3734,12 @@ name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+
+[[package]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
 name = "unicode-general-category"

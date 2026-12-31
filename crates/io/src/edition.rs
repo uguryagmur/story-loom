@@ -1,5 +1,6 @@
 //! The book as the reader gets it: a flat list of sections, shared by all exports.
 
+use crate::words;
 use loom_core::{Book, Info, Language, NodeId, NodeKind, Para, ParaKind, Text, Volume};
 use std::sync::Arc;
 
@@ -20,19 +21,25 @@ pub enum SectionKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub kind: SectionKind,
-    /// "Chapter 3" / "Bölüm 3", or empty.
+    /// "Chapter 3", "Bölüm 3", "第三章", or empty.
     pub number: String,
     /// The author's title, or empty.
     pub title: String,
+    /// What stands between them in one line: `: ` in English.
+    pub between: &'static str,
     /// Scenes are joined with [`ParaKind::SceneBreak`].
     pub paras: Vec<Arc<Para>>,
 }
 
 impl Section {
+    pub(crate) fn blank(kind: SectionKind, language: Language) -> Self {
+        let between = words::words(language).between;
+        Self { kind, number: String::new(), title: String::new(), between, paras: vec![] }
+    }
     /// "Chapter 3: The Letter", for tables of contents and file navigation.
     pub fn heading(&self) -> String {
         match (self.number.is_empty(), self.title.is_empty()) {
-            (false, false) => format!("{}: {}", self.number, self.title),
+            (false, false) => format!("{}{}{}", self.number, self.between, self.title),
             (false, true) => self.number.clone(),
             _ => self.title.clone(),
         }
@@ -57,20 +64,20 @@ impl Edition {
     /// breaks at the start and end of a scene or page.
     /// Scenes outside any chapter form a chapter without a heading.
     pub fn of(book: &Book, volume: NodeId) -> Self {
-        let tr = book.language == Language::Turkish;
-        let word = |en: &'static str, turkish: &'static str| if tr { turkish } else { en };
+        let language = book.language;
+        let words = words::words(language);
+        let blank = |kind| Section::blank(kind, language);
         let mut sections = vec![];
         let mut page = |kind, title: &str, text: &Text| {
             let paras = trimmed(text).to_vec();
             if !paras.is_empty() {
-                sections.push(Section { kind, number: String::new(), title: title.into(), paras });
+                sections.push(Section { title: title.into(), paras, ..blank(kind) });
             }
         };
         let Volume { info, matter: m, .. } = book.volume(volume);
         page(SectionKind::Copyright, "", &m.copyright);
         page(SectionKind::Dedication, "", &m.dedication);
         page(SectionKind::Epigraph, "", &m.epigraph);
-        let blank = |kind| Section { kind, number: String::new(), title: String::new(), paras: vec![] };
         if m.title_page {
             sections.insert(0, blank(SectionKind::Title));
         }
@@ -94,7 +101,7 @@ impl Edition {
                 NodeKind::Volume => {}
                 NodeKind::Part => {
                     parts += 1;
-                    let number = format!("{} {parts}", word("Part", "Kısım"));
+                    let number = words::part(language, parts);
                     sections.push(Section { number, title: n.title.clone(), ..blank(SectionKind::Part) });
                     fresh = true;
                 }
@@ -102,7 +109,7 @@ impl Edition {
                     let mut number = String::new();
                     if book.is_numbered(id) {
                         chapters += 1;
-                        number = format!("{} {chapters}", word("Chapter", "Bölüm"));
+                        number = words::chapter(language, chapters);
                     }
                     sections.push(Section { number, title: n.title.clone(), ..blank(SectionKind::Chapter) });
                     fresh = true;
@@ -135,12 +142,12 @@ impl Edition {
         let mut page = |kind, title: &str, text: &Text| {
             let paras = trimmed(text).to_vec();
             if !paras.is_empty() {
-                sections.push(Section { kind, number: String::new(), title: title.into(), paras });
+                sections.push(Section { title: title.into(), paras, ..blank(kind) });
             }
         };
-        page(SectionKind::Acknowledgements, word("Acknowledgements", "Teşekkür"), &m.acknowledgements);
-        page(SectionKind::AboutAuthor, word("About the Author", "Yazar Hakkında"), &m.about_author);
-        Self { language: book.language, volume, info: info.clone(), sections }
+        page(SectionKind::Acknowledgements, words.acknowledgements, &m.acknowledgements);
+        page(SectionKind::AboutAuthor, words.about_author, &m.about_author);
+        Self { language, volume, info: info.clone(), sections }
     }
 }
 
@@ -191,6 +198,24 @@ mod tests {
             ]
         );
         assert_eq!(e.sections[3].paras[1].kind, ParaKind::SceneBreak);
+    }
+
+    #[test]
+    fn numbers_and_titles_stand_as_in_the_language() {
+        for (language, heading) in [
+            (Language::EnglishUk, "Chapter 1: X"),
+            (Language::French, "Chapitre 1\u{a0}: X"),
+            (Language::Russian, "Глава 1. X"),
+            (Language::Chinese, "第一章\u{3000}X"),
+            (Language::Korean, "제1장 X"),
+            (Language::Arabic, "الفصل الأول: X"),
+        ] {
+            let mut b = Book::new("", "", language);
+            let chapter = b.children(b.first())[0];
+            b.node_mut(chapter).title = "X".into();
+            let e = Edition::of(&b, b.first());
+            assert_eq!(e.sections.last().unwrap().heading(), heading);
+        }
     }
 
     #[test]

@@ -52,20 +52,24 @@ impl LoomView {
     fn panel_head(&mut self, ui: &mut Ui, cx: &mut Cx, story: &Story, target: Target) {
         let t = cx.theme;
         let (icon, name) = match target {
-            Target::Node(id) => match cx.book.get(id).map_or(NodeKind::Scene, |n| n.kind) {
-                NodeKind::Volume => (icons::BOOK_OPEN, tr("Book")),
-                kind @ (NodeKind::Part | NodeKind::Chapter) => (icons::BOOKMARK, tree::kind_name(kind)),
-                NodeKind::Scene => (icons::FEATHER, tr("Scene")),
-            },
+            Target::Node(id) => {
+                let kind = cx.book.get(id).map_or(NodeKind::Scene, |n| n.kind);
+                let icon = match kind {
+                    NodeKind::Volume => icons::BOOK_OPEN,
+                    NodeKind::Part | NodeKind::Chapter => icons::BOOKMARK,
+                    NodeKind::Scene => icons::FEATHER,
+                };
+                (icon, tree::kind_name(kind))
+            }
             Target::Thread(id) | Target::Crossing(id, _) => {
                 let name = match id {
                     ThreadId::Plotline(_) => tr("Plotline"),
-                    ThreadId::Character(_) => tr("Character"),
-                    ThreadId::Place(_) => tr("Place"),
+                    ThreadId::Character(_) => tr("Character##person in the story"),
+                    ThreadId::Place(_) => tr("Place##in the story"),
                 };
                 (card::icon_of(id), name)
             }
-            Target::Note(_) => (icons::STICKY_NOTE, tr("Note")),
+            Target::Note(_) => (icons::STICKY_NOTE, tr("Note##on the story")),
             Target::Link(_) => (icons::LINK_2, tr("Cause and effect")),
         };
         ui.horizontal(|ui| {
@@ -79,8 +83,8 @@ impl LoomView {
                 }
                 if matches!(target, Target::Node(_)) {
                     for (icon, hint, on) in [
-                        (icons::CHEVRON_RIGHT, tr("Next"), true),
-                        (icons::CHEVRON_LEFT, tr("Previous"), false),
+                        (icons::CHEVRON_RIGHT, tr("Next##scene, chapter or book"), true),
+                        (icons::CHEVRON_LEFT, tr("Previous##scene, chapter or book"), false),
                     ] {
                         if widgets::icon_button(ui, &t, icon, hint, false).clicked() {
                             self.turn_page(cx, story, on);
@@ -219,7 +223,8 @@ fn bar_row(
         y,
         widgets::line(ui, widgets::text(name, 12.5, 500.0, t.text), bar.left() - left - 8.0),
     );
-    r.widget_info(|| WidgetInfo::labeled(Role::Link, true, format!("{}: {name}, {count}", tr("Show"))));
+    let label = tr!("Show: {name}, {n}##how many scenes", name = name, n = widgets::number(count));
+    r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -243,7 +248,7 @@ fn way_row(ui: &mut Ui, t: &Theme, sign: RichText, indent: f32, name: &str, more
     let arrow = pos2(rect.right() - 9.0, rect.center().y);
     let ink = if r.hovered() { t.accent } else { t.faint };
     ui.painter().text(arrow, Align2::CENTER_CENTER, icons::CHEVRON_RIGHT, FontId::proportional(12.0), ink);
-    r.widget_info(|| WidgetInfo::labeled(Role::Link, true, format!("{}: {name}", tr("Go to"))));
+    r.widget_info(|| WidgetInfo::labeled(Role::Link, true, tr!("Go to: {name}", name = name)));
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 

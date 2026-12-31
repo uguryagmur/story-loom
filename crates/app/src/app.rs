@@ -13,8 +13,8 @@ mod versions;
 
 pub use files::{Pick, Places};
 pub use jobs::{Fresh, Source};
-pub use prompts::{Answer, explain};
-pub use versions::day_name;
+pub use prompts::{Answer, explain, sentences};
+pub use versions::{date_and_time, days_ago};
 
 use crate::{
     cx::{Command, Cx, View},
@@ -24,6 +24,7 @@ use crate::{
     },
     editor::place,
     guard::Guard,
+    i18n::{self, tr},
     prefs::Prefs,
     session::Session,
     theme::{self, Theme, ThemeKind},
@@ -82,6 +83,9 @@ impl App {
         Self { session, ..Self::start(ctx, prefs, Places::nowhere(), Guard::Unavailable) }
     }
     pub fn start(ctx: &Context, prefs: Prefs, places: Places, guard: Guard) -> Self {
+        if let Some(language) = prefs.interface {
+            i18n::set(language);
+        }
         theme::install_fonts(ctx);
         let look = Job::start(ctx, None, jobs::missing(&prefs)).harmless();
         Self {
@@ -112,6 +116,10 @@ impl App {
     pub fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let t = Theme::of(self.prefs.theme);
+        self.apply_language(&ctx);
+        // The language of the book comes first: it decides how shared characters look.
+        let book = self.session.as_ref().map(|s| s.book.language);
+        crate::fonts::install(&ctx, &book.into_iter().chain([crate::i18n::language()]).collect::<Vec<_>>());
         self.apply_look(&ctx, &t);
         self.watch_window(&ctx);
         self.keys_before(&ctx);
@@ -128,7 +136,19 @@ impl App {
         self.show_prompt(&ctx, &t);
         self.show_waiting(&ctx, &t);
         self.show_toast(&ctx, &t);
+        self.apply_language(&ctx);
         self.store_prefs(&ctx);
+    }
+
+    /// A new language of the menus takes effect in the next frame.
+    fn apply_language(&mut self, ctx: &Context) {
+        let Some(language) = self.prefs.interface.filter(|l| *l != i18n::language()) else { return };
+        i18n::set(language);
+        // The other screens keep names in the old language until the book changes.
+        let write = std::mem::take(&mut self.views.write);
+        self.views = Views::default();
+        self.views.write = write;
+        ctx.request_repaint();
     }
 
     fn apply_look(&mut self, ctx: &Context, t: &Theme) {
@@ -226,7 +246,7 @@ impl App {
                     if s.unsaved() {
                         s.save_now();
                     } else {
-                        self.say(ctx, crate::i18n::tr("Everything is saved."));
+                        self.say(ctx, tr("Everything is saved."));
                     }
                 }
                 (Command::Password, Some(s)) => {

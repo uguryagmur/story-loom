@@ -120,6 +120,7 @@ fn keeping_comparing_and_going_back() {
     assert!(h.query_by_role_and_label(Role::Button, "Şafak").is_some());
     assert!(h.query_by_label("1 scene is the same").is_some());
     click(&mut h, "Restore Şafak");
+    assert!(h.query_by_label("2 scenes are the same").is_some());
     let b = book(&h);
     assert_eq!(b.node(scenes[1]).text.plain(), "Şule kıyıda bekledi.\nGece çöktü.");
     assert_eq!(b.node(scenes[2]).text.plain(), "Yeni bir gün.");

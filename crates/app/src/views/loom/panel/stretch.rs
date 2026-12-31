@@ -3,10 +3,10 @@
 use super::{facts::Facts, long, section, title};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, msg, tr},
     theme::Theme,
     tree,
-    views::loom::{LoomView, card, layer::Target},
+    views::loom::{LoomView, layer::Target},
     widgets,
 };
 use eframe::egui::*;
@@ -23,21 +23,23 @@ impl LoomView {
             Some(name) if cx.book.title_of(id).trim().is_empty() => name,
             _ => tree::stand_in(kind, None),
         };
-        title(ui, cx, "title", &hint, |b| Some(b.title_mut(id)));
+        title(ui, cx, msg!("title##undo"), &hint, |b| Some(b.title_mut(id)));
         let mut counts = vec![];
         if kind != NodeKind::Chapter && facts.chapters > 0 {
-            counts.push(card::count(facts.chapters, tr("chapter"), tr("chapters")));
+            counts.push(count!(facts.chapters, "{n} chapter", "{n} chapters"));
         }
-        counts.push(card::count(facts.scenes, tr("scene"), tr("scenes")));
+        counts.push(count!(facts.scenes, "{n} scene", "{n} scenes"));
         if kind != NodeKind::Volume {
-            counts.push(card::count(facts.words, tr("word"), tr("words")));
+            counts.push(count!(facts.words, "{n} word", "{n} words"));
         }
         ui.label(widgets::text(counts.join("  ·  "), 12.5, 500.0, t.muted));
         if kind == NodeKind::Volume {
             goal(ui, cx, id, facts.words);
         } else {
             let hint = tr("What happens here, in a sentence or two");
-            long(ui, cx, ("synopsis", tr("Synopsis"), hint), 2, |b| Some(&mut b.node_mut(id).synopsis));
+            long(ui, cx, (msg!("synopsis##undo"), tr("Synopsis"), hint), 2, |b| {
+                Some(&mut b.node_mut(id).synopsis)
+            });
         }
         section(ui, &t, tr("How far the scenes are"));
         status_bar(ui, &t, &facts.status);
@@ -48,7 +50,7 @@ impl LoomView {
             section(ui, &t, tr("Colour of the book"));
             let mut color = tree::color_of(cx.book, id);
             if widgets::colors(ui, &t, &mut color) {
-                cx.edit("colour", |b| b.volume_mut(id).color = Some(color));
+                cx.edit("colour##undo", |b| b.volume_mut(id).color = Some(color));
             }
         }
     }
@@ -60,11 +62,12 @@ fn goal(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: usize) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(widgets::text(widgets::number(words), 15.0, 600.0, t.text));
-        ui.label(widgets::text(tr("words of"), 12.5, 450.0, t.muted));
+        ui.label(widgets::text(count!(words, "{n} word", "{n} words"), 15.0, 600.0, t.text));
+        ui.add_space(6.0);
+        ui.label(widgets::text(tr("Goal:##words to write"), 12.5, 450.0, t.muted));
         ui.scope(|ui| {
             ui.set_max_width(92.0);
-            let r = widgets::number_field(ui, tr("Word goal"), tr("Goal"), &mut goal);
+            let r = widgets::number_field(ui, tr("Word goal"), tr("None##no goal"), &mut goal);
             if r.changed() {
                 cx.edit_run("word goal", None, |b| b.node_mut(id).word_goal = goal);
             }
@@ -98,7 +101,7 @@ fn status_bar(ui: &mut Ui, t: &Theme, counts: &[usize; 5]) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(12.0, 2.0);
         for (status, count) in present {
-            let name = format!("{count} {}", widgets::status_name(status));
+            let name = tr!("{n} {status}##scenes: 5 Draft", n = count, status = widgets::status_name(status));
             let line = widgets::line(ui, widgets::text(name, 12.0, 500.0, t.muted), 160.0);
             let (rect, _) = ui.allocate_exact_size(vec2(line.size().x + 13.0, 18.0), Sense::hover());
             widgets::status_dot(ui.painter(), t, pos2(rect.left() + 4.0, rect.center().y), status);

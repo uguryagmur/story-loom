@@ -153,7 +153,8 @@ impl Cx<'_> {
         self.nav.node = new.map(|n| n.0).or(self.nav.node);
         new
     }
-    /// One-line input bound to a text of the book.
+    /// One-line input bound to a text of the book. `label` names the undo step and, translated
+    /// here, the field for screen readers and tests.
     pub fn field(
         &mut self,
         ui: &mut eframe::egui::Ui,
@@ -163,7 +164,7 @@ impl Cx<'_> {
     ) -> Option<eframe::egui::Response> {
         let mut value = get(self.book)?.clone();
         // Reading through `get` copies shared parts at most once; it changes nothing.
-        let r = crate::widgets::field(ui, label, hint, &mut value);
+        let r = crate::widgets::field(ui, crate::i18n::tr(label), hint, &mut value);
         if r.changed() {
             self.edit_run(label, None, |b| {
                 if let Some(s) = get(b) {

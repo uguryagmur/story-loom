@@ -1,35 +1,49 @@
-use super::super::{Picture, escape, picture, runs, title_of};
-use super::{DocxStyle, Layout};
-use crate::{Edition, Section, SectionKind};
-use loom_core::{Align, AssetId, Book, CommentId, Format, Highlight, Language, Para, ParaKind, Style};
+use super::super::{Picture, bare, escape, flush, picture, printed, runs, title_of};
+use super::{DocxStyle, Layout, run::text_runs};
+use crate::{Edition, Section, SectionKind, words::words};
+use loom_core::{Align, AssetId, Book, CommentId, Format, Highlight, NOTE, Para, ParaKind, Style};
 use std::{collections::BTreeMap, fmt::Write, sync::Arc};
+
+/// A comment in the file.
+pub struct Remarked {
+    pub id: CommentId,
+    /// The words it is on, if it cannot stand there itself.
+    pub quote: String,
+}
 
 /// Writes the paragraphs of the document and notes what they refer to.
 pub struct Body<'a> {
-    book: &'a Book,
-    layout: &'a Layout,
+    pub book: &'a Book,
+    pub layout: &'a Layout,
     pub xml: String,
     pub images: BTreeMap<AssetId, Picture<'a>>,
     /// The comment with number `n` in the file is `comments[n]`.
-    pub comments: Vec<CommentId>,
+    pub comments: Vec<Remarked>,
+    /// The paragraphs of each footnote.
+    pub notes: Vec<String>,
     /// How many numbered lists there are.
     pub lists: usize,
-    open: Option<CommentId>,
+    /// The comment that goes on, with its number.
+    open: Option<(CommentId, usize)>,
     new_page: bool,
     /// Where the settings of the last paragraph end in `xml`.
     settings_end: usize,
     sections: usize,
     headings: usize,
     pictures: usize,
+    /// Nothing follows the last table yet. Word needs a paragraph between two tables, and after
+    /// a table at the end of a page.
+    after_table: bool,
 }
 
 /// Paragraph settings that differ from its style.
 #[derive(Default)]
-struct Extra {
-    list: Option<usize>,
-    before: Option<u32>,
-    align: Align,
-    keep_next: bool,
+pub struct Extra {
+    pub list: Option<usize>,
+    pub before: Option<u32>,
+    pub after: Option<u32>,
+    pub align: Align,
+    pub keep_next: bool,
 }
 
 impl<'a> Body<'a> {
@@ -40,6 +54,7 @@ impl<'a> Body<'a> {
             xml: String::new(),
             images: BTreeMap::new(),
             comments: vec![],
+            notes: vec![],
             lists: 0,
             open: None,
             new_page: false,
@@ -47,6 +62,7 @@ impl<'a> Body<'a> {
             sections: 0,
             headings: 0,
             pictures: 0,
+            after_table: false,
         }
     }
 
@@ -58,11 +74,16 @@ impl<'a> Body<'a> {
 
     /// A line of plain text, with more space before it than its style has.
     pub fn line(&mut self, style: &str, before: Option<u32>, text: &str) {
-        self.para(style, Extra { before, ..Extra::default() }, &text_runs("", text));
+        self.para(style, Extra { before, ..Extra::default() }, &self.plain(text));
+    }
+
+    fn plain(&self, text: &str) -> String {
+        text_runs(self.layout.language, "", text)
     }
 
     /// Page settings; the first ones also hold the header or footer of the whole document.
     pub fn page(&mut self) -> String {
+        self.end_table();
         self.sections += 1;
         self.layout.page(self.sections == 1)
     }
@@ -72,8 +93,15 @@ impl<'a> Body<'a> {
             let page = self.page();
             self.xml.insert_str(self.settings_end, &page);
         }
-        let o = &mut self.xml;
-        o.push_str("<w:p><w:pPr>");
+        self.after_table = false;
+        _ = write!(self.xml, "<w:p><w:pPr>{}", self.settings(style, &extra));
+        self.settings_end = self.xml.len();
+        _ = write!(self.xml, "</w:pPr>{content}</w:p>");
+    }
+
+    /// The settings of a paragraph, without their tag.
+    pub fn settings(&self, style: &str, extra: &Extra) -> String {
+        let mut o = String::new();
         if style != "Normal" {
             _ = write!(o, "<w:pStyle w:val=\"{style}\"/>");
         }
@@ -83,17 +111,28 @@ impl<'a> Body<'a> {
         if let Some(list) = extra.list {
             _ = write!(o, "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{list}\"/></w:numPr>");
         }
-        if let Some(before) = extra.before {
-            _ = write!(o, "<w:spacing w:before=\"{before}\"/>");
+        if extra.before.is_some() || extra.after.is_some() {
+            let side = |name, n: Option<u32>| n.map_or(String::new(), |n| format!(" w:{name}=\"{n}\""));
+            _ = write!(o, "<w:spacing{}{}/>", side("before", extra.before), side("after", extra.after));
         }
-        o.push_str(match extra.align {
-            Align::Auto => "",
-            Align::Left => "<w:jc w:val=\"left\"/>",
-            Align::Center => "<w:ind w:firstLine=\"0\"/><w:jc w:val=\"center\"/>",
-            Align::Right => "<w:ind w:firstLine=\"0\"/><w:jc w:val=\"right\"/>",
-        });
-        self.settings_end = o.len();
-        _ = write!(o, "</w:pPr>{content}</w:p>");
+        // In a text from right to left Word calls the side where lines start "left".
+        let side = match (extra.align, self.layout.language.rtl()) {
+            (Align::Auto, _) => return o,
+            (Align::Center, _) => "center",
+            (Align::Left, false) | (Align::Right, true) => "left",
+            (Align::Right, false) | (Align::Left, true) => "right",
+        };
+        if side != "left" {
+            o.push_str(&self.layout.indent(""));
+        }
+        _ = write!(o, "<w:jc w:val=\"{side}\"/>");
+        o
+    }
+
+    fn end_table(&mut self) {
+        if self.after_table {
+            self.para("TableEnd", Extra::default(), "");
+        }
     }
 
     pub fn sections(&mut self, edition: &Edition) {
@@ -136,8 +175,7 @@ impl<'a> Body<'a> {
             "<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/><w:docPartUnique/>\
              </w:docPartObj></w:sdtPr><w:sdtContent>",
         );
-        let turkish = self.book.language == Language::Turkish;
-        self.line("TOCHeading", None, if turkish { "İçindekiler" } else { "Contents" });
+        self.line("TOCHeading", None, words(self.layout.language).contents);
         let field = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
         let deepest = self.layout.chapter_level();
         for (i, s) in listed.iter().enumerate() {
@@ -150,7 +188,7 @@ impl<'a> Body<'a> {
                     field("separate")
                 );
             }
-            let text = text_runs("", &s.heading());
+            let text = self.plain(&s.heading());
             _ = write!(
                 content,
                 "<w:hyperlink w:anchor=\"{}\" w:history=\"1\">{text}</w:hyperlink>",
@@ -181,7 +219,7 @@ impl<'a> Body<'a> {
             let content = format!(
                 "<w:bookmarkStart w:id=\"{n}\" w:name=\"{}\"/>{}<w:bookmarkEnd w:id=\"{n}\"/>",
                 bookmark(n),
-                text_runs("", &heading)
+                self.plain(&heading)
             );
             self.para(&style, Extra::default(), &content);
         }
@@ -194,18 +232,27 @@ impl<'a> Body<'a> {
             _ => "Normal",
         };
         let reading = self.layout.style == DocxStyle::Reading;
+        let language = self.layout.language;
         let mut first = true;
         let mut previous = None;
         for (i, p) in s.paras.iter().enumerate() {
+            // Space around a table comes from its neighbours.
+            let table = |p: Option<&Arc<Para>>| p.is_some_and(|p| p.kind == ParaKind::Table);
             let mut extra = Extra { align: p.align, before: before.take(), ..Extra::default() };
+            extra.after = table(s.paras.get(i + 1)).then_some(TABLE_GAP);
+            if self.after_table && extra.before.is_none() {
+                extra.before = Some(TABLE_GAP);
+            }
+            let flush = flush(language, p, first && reading);
             let mut style = match p.kind {
-                ParaKind::Body if first && reading && body == "Normal" => "FirstParagraph",
-                ParaKind::Body | ParaKind::Table | ParaKind::Screen(_) => body,
+                ParaKind::Body if flush && body == "Normal" => "FirstParagraph",
+                ParaKind::Body => body,
                 ParaKind::Quote => "Quote",
                 ParaKind::Bullet => "ListBullet",
                 ParaKind::Numbered => "ListNumber",
                 ParaKind::SceneBreak => "SceneBreak",
-                ParaKind::Image(_) => "Caption",
+                ParaKind::Image(_) | ParaKind::Table => "Caption",
+                ParaKind::Screen(line) => Layout::screen_style(line),
                 ParaKind::Heading(_) => "",
             };
             let level;
@@ -215,32 +262,42 @@ impl<'a> Body<'a> {
                     style = &level;
                 }
                 ParaKind::Bullet => extra.list = Some(1),
-                ParaKind::Numbered => {
-                    self.lists += usize::from(previous != Some(ParaKind::Numbered));
-                    extra.list = Some(self.lists + 1);
-                }
+                ParaKind::Numbered => extra.list = Some(self.numbered(previous)),
                 ParaKind::Image(id) => {
                     let caption = !p.text.trim().is_empty();
-                    if let Some(drawing) = self.drawing(id, p.text.trim()) {
-                        let keep_next = caption;
+                    if let Some(drawing) = self.drawing(id, &bare(p)) {
                         let before = extra.before.take();
-                        self.para(
-                            "Figure",
-                            Extra { before, align: p.align, keep_next, list: None },
-                            &drawing,
-                        );
+                        let figure = Extra { before, align: p.align, keep_next: caption, ..Extra::default() };
+                        self.para("Figure", figure, &drawing);
                     }
                     if !caption {
                         previous = Some(p.kind);
                         continue;
                     }
                 }
+                ParaKind::Table => {
+                    let caption = !p.text.trim().is_empty();
+                    if let Some(before) = extra.before.take() {
+                        self.para("TableEnd", Extra { before: Some(before), ..Extra::default() }, "");
+                    }
+                    if let Some(table) = &p.table {
+                        let xml = self.table_xml(table, caption);
+                        self.xml.push_str(&xml);
+                        self.after_table = true;
+                    }
+                    if !caption {
+                        previous = Some(p.kind);
+                        first = false;
+                        continue;
+                    }
+                    extra.before = Some(TABLE_GAP / 2);
+                }
                 _ => {}
             }
             let content = if p.kind == ParaKind::SceneBreak {
-                text_runs("", if reading { "* * *" } else { "#" })
+                self.plain(if self.layout.hash_breaks() { "#" } else { "* * *" })
             } else {
-                self.runs(p, &s.paras[i + 1..])
+                self.runs(&printed(language, p), &s.paras[i + 1..])
             };
             self.para(style, extra, &content);
             let empty = p.kind == ParaKind::Body && p.text.trim().is_empty();
@@ -249,29 +306,54 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// The list of a numbered paragraph: a new one unless it follows another.
+    pub fn numbered(&mut self, previous: Option<ParaKind>) -> usize {
+        self.lists += usize::from(previous != Some(ParaKind::Numbered));
+        self.lists + 1
+    }
+
     /// The text of a paragraph. A comment may go on in the paragraphs that follow.
-    fn runs(&mut self, p: &Para, following: &[Arc<Para>]) -> String {
+    pub fn runs(&mut self, p: &Para, following: &[Arc<Para>]) -> String {
         let mut o = String::with_capacity(p.text.len() + 64);
-        let known = |c: Option<CommentId>| c.filter(|id| self.book.comments.contains_key(id));
+        let book = self.book;
+        let known = |c: Option<CommentId>| c.filter(|id| book.comments.contains_key(id));
+        let mut notes = p.notes.iter();
         for (format, text) in runs(p, self.layout.style == DocxStyle::Manuscript) {
             let comment = known(format.comment);
-            if comment != self.open {
-                close(&mut self.open, self.comments.len(), &mut o);
+            if comment != self.open.map(|(id, _)| id) {
+                close(&mut self.open, &mut o);
                 if let Some(id) = comment {
-                    _ = write!(o, "<w:commentRangeStart w:id=\"{}\"/>", self.comments.len());
-                    self.comments.push(id);
-                    self.open = comment;
+                    let n = self.comments.len();
+                    start_comment(n, &mut o);
+                    self.comments.push(Remarked { id, quote: String::new() });
+                    self.open = Some((id, n));
                 }
             }
-            o.push_str(&text_runs(&run_style(format), text));
+            let style = run_style(format);
+            for (i, part) in text.split(NOTE).enumerate() {
+                if i > 0
+                    && let Some(note) = notes.next()
+                {
+                    o.push_str(&self.note(note));
+                }
+                o.push_str(&text_runs(self.layout.language, &style, part));
+            }
         }
-        if self.open.is_some() {
+        if let Some((open, _)) = self.open {
             let next = following.iter().find(|p| !p.text.is_empty()).and_then(|p| p.marks.first());
-            if next.filter(|m| m.start == 0).and_then(|m| known(m.format.comment)) != self.open {
-                close(&mut self.open, self.comments.len(), &mut o);
+            if next.filter(|m| m.start == 0).and_then(|m| m.format.comment) != Some(open) {
+                close(&mut self.open, &mut o);
             }
         }
         o
+    }
+
+    /// Does something with a text inside this one, which has comments of its own.
+    pub fn aside<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.open.take();
+        let done = write(self);
+        self.open = outer;
+        done
     }
 
     fn drawing(&mut self, id: AssetId, caption: &str) -> Option<String> {
@@ -301,51 +383,35 @@ impl<'a> Body<'a> {
     }
 }
 
-/// Ends the open comment, which is the last one of `count`.
-fn close(open: &mut Option<CommentId>, count: usize, o: &mut String) {
-    if open.take().is_some() {
-        let n = count - 1;
-        _ = write!(
-            o,
-            "<w:commentRangeEnd w:id=\"{n}\"/><w:r><w:rPr><w:rStyle w:val=\"CommentReference\"/></w:rPr>\
-             <w:commentReference w:id=\"{n}\"/></w:r>"
-        );
+/// Space above and below a table.
+const TABLE_GAP: u32 = 200;
+
+/// Ends the open comment.
+fn close(open: &mut Option<(CommentId, usize)>, o: &mut String) {
+    if let Some((_, n)) = open.take() {
+        end_comment(n, o);
     }
+}
+pub fn start_comment(n: usize, o: &mut String) {
+    _ = write!(o, "<w:commentRangeStart w:id=\"{n}\"/>");
+}
+pub fn end_comment(n: usize, o: &mut String) {
+    _ = write!(
+        o,
+        "<w:commentRangeEnd w:id=\"{n}\"/><w:r><w:rPr><w:rStyle w:val=\"CommentReference\"/></w:rPr>\
+         <w:commentReference w:id=\"{n}\"/></w:r>"
+    );
 }
 
 fn bookmark(heading: usize) -> String {
     format!("_Toc{heading:06}")
 }
 
-/// Text in one format, given as run properties.
-pub fn text_runs(properties: &str, text: &str) -> String {
-    if text.is_empty() {
-        return String::new();
-    }
-    let mut o = String::from("<w:r>");
-    if !properties.is_empty() {
-        _ = write!(o, "<w:rPr>{properties}</w:rPr>");
-    }
-    for part in text.split_inclusive(['\t', '\n', '\u{2028}']) {
-        let (part, end) = match part.char_indices().next_back() {
-            Some((i, '\t')) => (&part[..i], "<w:tab/>"),
-            Some((i, '\n' | '\u{2028}')) => (&part[..i], "<w:br/>"),
-            _ => (part, ""),
-        };
-        if !part.is_empty() {
-            _ = write!(o, "<w:t xml:space=\"preserve\">{}</w:t>", escape(part));
-        }
-        o.push_str(end);
-    }
-    o.push_str("</w:r>");
-    o
-}
-
 fn run_style(format: Format) -> String {
     let mut o = String::new();
     for (style, tag) in [
-        (Style::BOLD, "<w:b/>"),
-        (Style::ITALIC, "<w:i/>"),
+        (Style::BOLD, "<w:b/><w:bCs/>"),
+        (Style::ITALIC, "<w:i/><w:iCs/>"),
         (Style::SMALL_CAPS, "<w:smallCaps/>"),
         (Style::STRIKE, "<w:strike/>"),
     ] {

@@ -1,8 +1,12 @@
 mod package;
 mod page;
+mod style;
 
 use super::{Parts, Picture, pack, picture};
-use crate::{Edition, IoError, Section, SectionKind};
+use crate::{
+    Edition, IoError, Section, SectionKind,
+    words::{BookWords, words},
+};
 use loom_core::{AssetId, Book, Language, NodeId, ParaKind};
 use std::collections::BTreeMap;
 
@@ -10,9 +14,7 @@ use std::collections::BTreeMap;
 pub fn epub(book: &Book, volume: NodeId, now: &str) -> Result<Vec<u8>, IoError> {
     let mut edition = Edition::of(book, volume);
     if !edition.sections.iter().any(|s| s.kind != SectionKind::Contents) {
-        let title = SectionKind::Title;
-        let page = Section { kind: title, number: String::new(), title: String::new(), paras: vec![] };
-        edition.sections.insert(0, page);
+        edition.sections.insert(0, Section::blank(SectionKind::Title, book.language));
     }
     let cover = edition.info.cover.and_then(|id| Some((id, picture(book, id)?)));
     let mut images: BTreeMap<AssetId, Picture> = BTreeMap::new();
@@ -25,7 +27,15 @@ pub fn epub(book: &Book, volume: NodeId, now: &str) -> Result<Vec<u8>, IoError> 
             images.insert(id, image);
         }
     }
-    let e = Epub { book, lang: Words::of(book.language), edition, cover, images, described };
+    let e = Epub {
+        book,
+        code: code(book.language),
+        words: words(book.language),
+        edition,
+        cover,
+        images,
+        described,
+    };
 
     let mut parts: Parts = vec![
         ("mimetype".into(), b"application/epub+zip".into()),
@@ -33,7 +43,7 @@ pub fn epub(book: &Book, volume: NodeId, now: &str) -> Result<Vec<u8>, IoError> 
         ("OEBPS/content.opf".into(), e.package(now).into_bytes().into()),
         ("OEBPS/nav.xhtml".into(), e.nav().into_bytes().into()),
         ("OEBPS/toc.ncx".into(), e.ncx().into_bytes().into()),
-        ("OEBPS/style.css".into(), include_bytes!("epub/style.css").into()),
+        ("OEBPS/style.css".into(), style::sheet(book.language).into_bytes().into()),
     ];
     if let Some((_, image)) = &e.cover {
         parts.push(("OEBPS/cover.xhtml".into(), e.cover_page().into_bytes().into()));
@@ -58,7 +68,9 @@ const CONTAINER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 struct Epub<'a> {
     book: &'a Book,
-    lang: &'static Words,
+    /// The language, for `lang`.
+    code: &'static str,
+    words: &'static BookWords,
     /// Never without a page.
     edition: Edition,
     cover: Option<(AssetId, Picture<'a>)>,
@@ -67,43 +79,13 @@ struct Epub<'a> {
     described: bool,
 }
 
-struct Words {
-    code: &'static str,
-    contents: &'static str,
-    cover: &'static str,
-    image: &'static str,
-    start: &'static str,
-    title_page: &'static str,
-    access: &'static str,
-}
-impl Words {
-    fn of(language: Language) -> &'static Self {
-        const TR: Words = Words {
-            code: "tr",
-            contents: "İçindekiler",
-            cover: "Kapak",
-            image: "Görsel",
-            start: "Metnin başı",
-            title_page: "Başlık sayfası",
-            access: "Metin yeniden akar; yazı tipi, boyut ve renkler okura göre ayarlanabilir. \
-                     İçindekiler ve başlıklarla gezinilebilir.",
-        };
-        const US: Words = Words {
-            code: "en-US",
-            contents: "Contents",
-            cover: "Cover",
-            image: "Image",
-            start: "Start of the text",
-            title_page: "Title page",
-            access: "The text reflows, and font, size and colours can be changed by the reader. \
-                     Contents and headings can be used to navigate.",
-        };
-        const UK: Words = Words { code: "en-GB", ..US };
-        match language {
-            Language::Turkish => &TR,
-            Language::EnglishUk => &UK,
-            _ => &US,
+/// The name of the language as short as it is clear.
+fn code(language: Language) -> &'static str {
+    match language {
+        Language::EnglishUs | Language::EnglishUk | Language::Portuguese | Language::Chinese => {
+            language.locale()
         }
+        _ => language.code(),
     }
 }
 

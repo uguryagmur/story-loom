@@ -1,12 +1,14 @@
 //! StoryLoom's window and screens. The book itself lives in `loom-core`.
 
 pub mod app;
+pub mod bidi;
 pub mod clock;
 pub mod cx;
 pub mod dialogs;
 pub mod editor;
 pub mod filter_bar;
 pub mod folder;
+pub mod fonts;
 pub mod guard;
 pub mod i18n;
 pub mod icons;

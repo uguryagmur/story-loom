@@ -48,7 +48,7 @@ impl Plan {
         let color = if c.keep || part { t.text } else { t.faint };
         let mut x = left;
         let number = match row {
-            Row::Part(_) => Some(tr("Part").to_owned()),
+            Row::Part(_) => Some(tr("Part##of a book").to_owned()),
             Row::Chapter(_, number) => number.clone(),
             Row::Scene(..) => None,
         };
@@ -141,7 +141,7 @@ pub fn rows(chapters: &[Item], book: &Book, after: Option<NodeId>) -> Vec<Row> {
         }
         let label = (c.keep && counts(&c.title)).then(|| {
             number += 1;
-            format!("{} {number}", tr("Chapter"))
+            tr!("Chapter {n}", n = number)
         });
         out.push(Row::Chapter(i, label));
         if c.keep {

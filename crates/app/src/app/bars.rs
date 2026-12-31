@@ -3,7 +3,7 @@
 use super::keys;
 use crate::{
     cx::{Command, Cx, View},
-    i18n::{msg, tr},
+    i18n::{msg, number, tr},
     icons,
     session::Session,
     theme::{BRAND_GOLD, BRAND_GREEN, BRAND_SAGE, ThemeKind},
@@ -15,15 +15,19 @@ use eframe::egui::*;
 use loom_core::{NodeId, NodeKind, store::StoreError};
 
 pub const VIEWS: [(View, &str, &str); 9] = [
-    (View::Write, icons::PEN_LINE, msg!("Write")),
-    (View::Loom, icons::SPOOL, msg!("Loom")),
-    (View::Board, icons::LAYOUT_GRID, msg!("Board")),
-    (View::Timeline, icons::CHART_GANTT, msg!("Timeline")),
-    (View::World, icons::USERS, msg!("World")),
-    (View::Relations, icons::WAYPOINTS, msg!("Relations")),
-    (View::Map, icons::MAP, msg!("Map")),
-    (View::Progress, icons::TARGET, msg!("Progress")),
-    (View::Publish, icons::BOOK_UP, msg!("Publish")),
+    (View::Write, icons::PEN_LINE, msg!("Write##name of the screen with the text")),
+    (View::Loom, icons::SPOOL, msg!("Loom##name of the screen with the story woven of threads")),
+    (View::Board, icons::LAYOUT_GRID, msg!("Board##name of the screen with cards on a pinboard")),
+    (View::Timeline, icons::CHART_GANTT, msg!("Timeline##name of a screen")),
+    (View::World, icons::USERS, msg!("World##name of the screen with characters and places")),
+    (
+        View::Relations,
+        icons::WAYPOINTS,
+        msg!("Relations##name of the screen that shows how characters are linked"),
+    ),
+    (View::Map, icons::MAP, msg!("Map##name of a screen")),
+    (View::Progress, icons::TARGET, msg!("Progress##name of the screen with goals and statistics")),
+    (View::Publish, icons::BOOK_UP, msg!("Publish##name of the screen that makes the finished book")),
 ];
 
 /// Whether the work is on disk, for the author.
@@ -65,7 +69,11 @@ fn short(problem: &StoreError) -> String {
 
 pub fn rail(ui: &mut Ui, cx: &mut Cx) {
     let frame = Frame::new().fill(BRAND_GREEN).inner_margin(Margin::symmetric(8, 12));
-    let panel = Panel::left("rail").exact_size(76.0).resizable(false).show_separator_line(false);
+    // Wider only for a language with longer words.
+    let names = VIEWS.iter().map(|v| tr(v.2)).chain([tr("Settings"), tr("Find##opens the search")]);
+    let longest = names.map(|n| rail_label(ui, n, f32::INFINITY).size().x).fold(0.0, f32::max);
+    let width = (longest + 24.0).clamp(76.0, 104.0);
+    let panel = Panel::left("rail").exact_size(width).resizable(false).show_separator_line(false);
     panel.frame(frame).show(ui, |ui| {
         // Nine views and two actions fit into the smallest window, too.
         let height = ((ui.available_height() - 24.0) / 11.0 - 4.0).clamp(36.0, 52.0);
@@ -81,8 +89,9 @@ pub fn rail(ui: &mut Ui, cx: &mut Cx) {
             if hinted(r, tr("Settings"), keys::SETTINGS).clicked() {
                 cx.commands.push(Command::Settings);
             }
-            let r = rail_button(ui, height, icons::SEARCH, tr("Find"), false);
-            if hinted(r, tr("Find"), keys::FIND).clicked() {
+            let find = tr("Find##opens the search");
+            let r = rail_button(ui, height, icons::SEARCH, find, false);
+            if hinted(r, find, keys::FIND).clicked() {
                 cx.commands.push(Command::Find);
             }
         });
@@ -94,8 +103,12 @@ fn hinted(r: Response, name: &str, shortcut: KeyboardShortcut) -> Response {
     r.on_hover_text(hint)
 }
 
+fn rail_label(ui: &Ui, label: &str, width: f32) -> std::sync::Arc<Galley> {
+    widgets::line(ui, RichText::new(label).size(11.0).color(Color32::PLACEHOLDER), width)
+}
+
 fn rail_button(ui: &mut Ui, height: f32, icon: &str, label: &'static str, on: bool) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(60.0, height), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let color = if on { BRAND_GOLD } else { BRAND_SAGE };
     if on || r.hovered() || r.has_focus() {
         ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(if on { 26 } else { 12 }));
@@ -105,8 +118,8 @@ fn rail_button(ui: &mut Ui, height: f32, icon: &str, label: &'static str, on: bo
     let (size, up, down) = if height < 48.0 { (17.0, 7.0, 11.0) } else { (20.0, 8.0, 15.0) };
     let icon_font = FontId::proportional(size);
     ui.painter().text(center - vec2(0.0, up), Align2::CENTER_CENTER, icon, icon_font, color);
-    let label_font = FontId::proportional(11.0);
-    ui.painter().text(center + vec2(0.0, down), Align2::CENTER_CENTER, label, label_font, color);
+    let name = rail_label(ui, label, rect.width() + 10.0);
+    ui.painter().galley(center + vec2(0.0, down) - name.size() / 2.0, name, color);
     r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
     r
 }
@@ -217,10 +230,10 @@ fn title(ui: &mut Ui, cx: &mut Cx) {
             let books = cx.book.volumes().to_vec();
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 for id in books {
-                    let number = volume::number(cx.book, id);
-                    let mut name = tree::name(cx.book, id, number);
-                    if let Some(n) = number.filter(|_| !cx.book.title_of(id).is_empty()) {
-                        name = format!("{n}  {name}");
+                    let place = volume::number(cx.book, id);
+                    let mut name = tree::name(cx.book, id, place);
+                    if let Some(n) = place.filter(|_| !cx.book.title_of(id).is_empty()) {
+                        name = format!("{}  {name}", number(n));
                     }
                     let color = t.tint(tree::color_of(cx.book, id));
                     if widgets::menu_color(ui, &t, color, &name, id == volume).clicked() {
@@ -251,7 +264,7 @@ fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
     let quiet = |icon: &str, s: &str| widgets::text(format!("{icon} {s}"), 12.0, 500.0, t.muted);
     match state {
         SaveState::Saved { place } => {
-            let r = ui.label(quiet(icons::CHECK, tr("Saved")));
+            let r = ui.label(quiet(icons::CHECK, tr("Saved##everything is on the disk")));
             if !place.is_empty() {
                 r.on_hover_text(place);
             }
@@ -262,7 +275,7 @@ fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
             false
         }
         SaveState::NotSaved { why } => {
-            let label = format!("{}: {why}", tr("Not saved"));
+            let label = tr!("Not saved: {why}", why = why);
             let text = format!("{}  {label}", icons::TRIANGLE_ALERT);
             let b = Button::new(widgets::text(text, 12.5, 600.0, t.raised)).fill(t.danger);
             let r = ui.add(b.stroke(Stroke::NONE).truncate());

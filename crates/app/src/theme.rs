@@ -1,11 +1,8 @@
 //! Colours, fonts and the look of every standard widget.
 
-use eframe::egui::{
-    self, Color32, CornerRadius, FontFamily, FontId, Rgba, Shadow, Stroke, Visuals, epaint, vec2,
-};
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Rgba, Shadow, Stroke, Visuals, vec2};
 use loom_core::{Highlight, Rgb};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
 /// The colours of the logo. The navigation rail uses them in every theme.
 pub const BRAND_GREEN: Color32 = Color32::from_rgb(0x0F, 0x2F, 0x24);
@@ -262,38 +259,9 @@ pub fn serif_italic() -> FontFamily {
     FontFamily::Name("serif-italic".into())
 }
 
+/// The fonts for an app and a book without Chinese, Japanese or Korean; see [`crate::fonts`].
 pub fn install_fonts(ctx: &egui::Context) {
-    use epaint::text::{FontData, FontDefinitions};
-    let mut d = FontDefinitions::empty();
-    for (name, bytes) in [
-        ("inter", &include_bytes!("../../../assets/fonts/Inter.ttf")[..]),
-        ("literata", include_bytes!("../../../assets/fonts/Literata.ttf")),
-        ("literata-italic", include_bytes!("../../../assets/fonts/Literata-Italic.ttf")),
-        ("emoji", include_bytes!("../../../assets/fonts/NotoEmoji.ttf")),
-        ("arabic", include_bytes!("../../../assets/fonts/NotoSansArabic.ttf")),
-        ("arabic-serif", include_bytes!("../../../assets/fonts/NotoNaskhArabic.ttf")),
-        ("devanagari", include_bytes!("../../../assets/fonts/NotoSansDevanagari.ttf")),
-        ("devanagari-serif", include_bytes!("../../../assets/fonts/NotoSerifDevanagari.ttf")),
-        ("cjk-names", include_bytes!("../../../assets/fonts/NotoSansCJK-names.otf")),
-    ] {
-        d.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
-    }
-    // Icons sit a little low on the text line without this.
-    let icons = FontData::from_static(include_bytes!("../../../assets/fonts/Lucide.ttf"))
-        .tweak(epaint::text::FontTweak { y_offset_factor: 0.07, ..Default::default() });
-    d.font_data.insert("icons".into(), Arc::new(icons));
-    for (family, fonts) in [
-        (FontFamily::Proportional, ["inter", "icons", "emoji", "arabic", "devanagari", "cjk-names"]),
-        (FontFamily::Monospace, ["inter", "icons", "emoji", "arabic", "devanagari", "cjk-names"]),
-        (serif(), ["literata", "icons", "emoji", "arabic-serif", "devanagari-serif", "cjk-names"]),
-        (
-            serif_italic(),
-            ["literata-italic", "icons", "emoji", "arabic-serif", "devanagari-serif", "cjk-names"],
-        ),
-    ] {
-        d.families.insert(family, fonts.map(String::from).to_vec());
-    }
-    ctx.set_fonts(d);
+    crate::fonts::install(ctx, &[]);
 }
 
 #[cfg(test)]

@@ -23,9 +23,9 @@ use loom_io::{
 
 pub fn theme_name(theme: PdfTheme) -> &'static str {
     match theme {
-        PdfTheme::Classic => tr("Classic"),
-        PdfTheme::Modern => tr("Modern"),
-        PdfTheme::Romantic => tr("Romantic"),
+        PdfTheme::Classic => tr("Classic##design of a printed book"),
+        PdfTheme::Modern => tr("Modern##design of a printed book"),
+        PdfTheme::Romantic => tr("Romantic##design of a printed book"),
     }
 }
 
@@ -223,9 +223,11 @@ fn spread(
     ui.add_space(2.0);
     let row = vec2(ui.available_width(), 32.0);
     ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-        let pages: Vec<_> = sheets.spread(now).into_iter().flatten().map(|p| (p + 1).to_string()).collect();
-        let label = if pages.len() == 1 { tr("Page") } else { tr("Pages") };
-        let label = format!("{label} {}", pages.join("–"));
+        let pages: Vec<_> = sheets.spread(now).into_iter().flatten().map(|p| p + 1).collect();
+        let label = match pages[..] {
+            [from, to] => tr!("Pages {from}–{to}", from = from, to = to),
+            _ => tr!("Page {n}", n = pages.first().copied().unwrap_or(1)),
+        };
         let label = widgets::line(ui, widgets::text(label, 12.0, 450.0, t.muted), 160.0);
         ui.add_space((row.x - label.size().x) / 2.0 - 48.0);
         let back = ui.add_enabled_ui(now > 0, |ui| {

@@ -1,13 +1,19 @@
 //! The exported files as another program sees them.
 
+#[path = "export/languages.rs"]
+mod languages;
+#[path = "export/parts.rs"]
+mod parts;
 #[path = "export/sample.rs"]
 mod sample;
+#[path = "export/world.rs"]
+mod world;
 
 use loom_core::*;
 use loom_io::export::*;
 use quick_xml::events::Event;
 use sample::{Files, files, rich_book};
-use std::{io::Write, process::Command, sync::Arc};
+use std::{process::Command, sync::Arc};
 
 const NOW: &str = "2027-01-31T18:20:00Z";
 const LANGUAGES: [Language; 3] = [Language::Turkish, Language::EnglishUs, Language::EnglishUk];
@@ -359,26 +365,22 @@ fn a_book_without_headings_still_has_contents() {
 #[test]
 #[ignore = "needs Java and epubcheck"]
 fn epubcheck_finds_nothing() {
-    let jar = std::env::var("EPUBCHECK").unwrap_or("/tmp/sl/epubcheck-5.4.0/epubcheck.jar".into());
+    let jar = std::env::var("EPUBCHECK").unwrap_or("/tmp/sl/tools/epubcheck-5.4.0/epubcheck.jar".into());
     let mut books = ugly_books();
     books.extend([("rich tr", rich_book(LANGUAGES[0])), ("rich us", rich_book(LANGUAGES[1]))]);
-    std::thread::scope(|scope| {
-        for (name, book) in &books {
-            let jar = &jar;
-            scope.spawn(move || {
-                let path = format!("{}/{}.epub", env!("CARGO_TARGET_TMPDIR"), name.replace(' ', "-"));
-                std::fs::File::create(&path)
-                    .unwrap()
-                    .write_all(&epub(book, book.first(), NOW).unwrap())
-                    .unwrap();
-                let run =
-                    Command::new("java").args(["-jar", jar, "--failonwarnings", &path]).output().unwrap();
-                let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
-                println!("== {name}\n{said}");
-                assert!(run.status.success(), "{name}");
-            });
-        }
+    books.extend(Language::ALL.map(|l| (l.name(), world::book(l))));
+    let count = books.len();
+    let paths = books.into_iter().map(|(name, book)| {
+        let path = format!("{}/{}.epub", env!("CARGO_TARGET_TMPDIR"), name.replace(' ', "-"));
+        std::fs::write(&path, epub(&book, book.first(), NOW).unwrap()).unwrap();
+        path
     });
+    let program = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/export/CheckAll.java");
+    let run = Command::new("java").args(["-cp", &jar, program]).args(paths).output().unwrap();
+    let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+    println!("{said}");
+    assert!(run.status.success());
+    assert_eq!(said.matches("No errors or warnings detected").count(), count);
 }
 
 /// Writes the example books to look at in Word, LibreOffice or a reader.
@@ -388,6 +390,7 @@ fn write_examples() {
     let folder = env!("CARGO_TARGET_TMPDIR");
     let mut books = ugly_books();
     books.extend([("tr", rich_book(Language::Turkish)), ("us", rich_book(Language::EnglishUs))]);
+    books.extend(Language::ALL.map(|l| (l.name(), world::book(l))));
     for (name, book) in books {
         let name = name.replace(' ', "-");
         let files = [

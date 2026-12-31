@@ -1,10 +1,18 @@
 //! What stands on the cover and in the catalogues: title, author, ISBN and the like.
 
 use super::{System, checks::Place, job::Job};
-use crate::{cx::Cx, i18n::tr, icons, images, theme::Theme, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{msg, tr, within},
+    icons, images,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
-use loom_core::{Book, Language, NodeId};
+use loom_core::{Book, NodeId};
 use std::{io::Cursor, path::Path, sync::Arc};
+
+const CONTACT: &str = msg!("Contact##how to reach the author");
 
 /// What shops ask for.
 const COVER: [u32; 2] = [1600, 2560];
@@ -30,10 +38,11 @@ impl Details {
         let volume = cx.volume();
         let t = cx.theme;
         ui.spacing_mut().item_spacing.y = 5.0;
-        let title =
-            input(ui, cx, tr("Title"), tr("The name of the book"), |b, v| &mut b.volume_mut(v).info.title);
-        input(ui, cx, tr("Subtitle"), tr("A novel"), |b, v| &mut b.volume_mut(v).info.subtitle);
-        let author = input(ui, cx, tr("Author"), tr("As it stands on the cover"), |b, v| {
+        let title = input(ui, cx, msg!("Title##of a book"), tr("The name of the book"), |b, v| {
+            &mut b.volume_mut(v).info.title
+        });
+        input(ui, cx, msg!("Subtitle"), tr("A novel"), |b, v| &mut b.volume_mut(v).info.subtitle);
+        let author = input(ui, cx, msg!("Author"), tr("As it stands on the cover"), |b, v| {
             &mut b.volume_mut(v).info.author
         });
         for (place, r) in [(Place::Title, title), (Place::Author, author)] {
@@ -50,13 +59,17 @@ impl Details {
             r.scroll_to_me(Some(Align::Center));
         }
         widgets::section(ui, &t, tr("Language"));
-        language(ui, cx);
-        let hint = in_series(cx.book, volume).unwrap_or_else(|| tr("The Salt Road, book 2").into());
-        input(ui, cx, tr("Series"), &hint, |b, v| &mut b.volume_mut(v).info.series);
-        input(ui, cx, tr("Publisher"), tr("Empty if you publish it yourself"), |b, v| {
+        let mut language = cx.book.language;
+        if widgets::language_menu(ui, &t, &mut language) {
+            cx.edit("language", |b| b.language = language);
+        }
+        let hint = in_series(cx.book, volume)
+            .unwrap_or_else(|| tr("The Salt Road, book 2##example of a series").into());
+        input(ui, cx, msg!("Series##of books"), &hint, |b, v| &mut b.volume_mut(v).info.series);
+        input(ui, cx, msg!("Publisher"), tr("Empty if you publish it yourself"), |b, v| {
             &mut b.volume_mut(v).info.publisher
         });
-        input(ui, cx, tr("ISBN"), "978-…", |b, v| &mut b.volume_mut(v).info.isbn);
+        input(ui, cx, msg!("ISBN"), "978-…", |b, v| &mut b.volume_mut(v).info.isbn);
         match isbn(&cx.book.volume(volume).info.isbn) {
             Some(true) => note(ui, &t, icons::CIRCLE_CHECK, t.good, tr("The number is complete.")),
             Some(false) => note(
@@ -68,12 +81,12 @@ impl Details {
             ),
             None => {}
         }
-        widgets::section(ui, &t, tr("Contact"));
+        widgets::section(ui, &t, tr(CONTACT));
         let mut contact = cx.book.volume(volume).info.contact.clone();
         let hint = tr("Address, telephone and e-mail, for page one of the manuscript");
-        let r = widgets::area(ui, tr("Contact"), hint, &mut contact, 3);
+        let r = widgets::area(ui, tr(CONTACT), hint, &mut contact, 3);
         if r.changed() {
-            cx.edit_run(tr("Contact"), None, |b| b.volume_mut(volume).info.contact = contact);
+            cx.edit_run(CONTACT, None, |b| b.volume_mut(volume).info.contact = contact);
         }
         if r.lost_focus() {
             cx.history.end_run();
@@ -145,11 +158,9 @@ impl Details {
                         if fine { (icons::CIRCLE_CHECK, t.good) } else { (icons::CIRCLE_ALERT, t.accent) };
                     note(ui, &t, icon, color, &text);
                 } else {
-                    let [w, h] = COVER;
-                    let text = format!(
-                        "{} {w} × {h} {}",
-                        tr("For e-books and online shops. PNG or JPEG, best with"),
-                        tr("pixels.")
+                    let text = tr!(
+                        "For e-books and online shops. PNG or JPEG, best with {size} pixels.",
+                        size = by(COVER)
                     );
                     ui.label(widgets::text(text, 12.0, 400.0, t.muted));
                 }
@@ -165,10 +176,11 @@ impl Details {
 fn in_series(book: &Book, volume: NodeId) -> Option<String> {
     let at = book.volumes().iter().position(|v| *v == volume)?;
     let name = book.title.trim();
-    (book.is_series() && !name.is_empty()).then(|| format!("{name}, {} {}", tr("book"), at + 1))
+    let line = || tr!("{series}, book {n}##on the cover of a book", series = name, n = at + 1);
+    (book.is_series() && !name.is_empty()).then(|| within(book.language, line))
 }
 
-/// A heading and a one-line field below it.
+/// A heading and a one-line field below it. `name` is marked with `msg!`.
 fn input(
     ui: &mut Ui,
     cx: &mut Cx,
@@ -176,7 +188,7 @@ fn input(
     hint: &str,
     get: impl Fn(&mut Book, NodeId) -> &mut String,
 ) -> Response {
-    widgets::section(ui, &cx.theme, name);
+    widgets::section(ui, &cx.theme, tr(name));
     let volume = cx.volume();
     cx.field(ui, name, hint, |b| Some(get(b, volume))).expect("the book always has these texts")
 }
@@ -190,23 +202,10 @@ pub fn note(ui: &mut Ui, t: &Theme, icon: &str, color: Color32, text: &str) {
     });
 }
 
-fn language(ui: &mut Ui, cx: &mut Cx) {
-    let t = cx.theme;
-    let now = cx.book.language;
-    let r = widgets::dropdown(ui, &t, "", tr("Language"), now.native(), ui.available_width());
-    ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-    widgets::menu(&r, r.rect.width().min(220.0), |ui| {
-        for l in Language::ALL {
-            if widgets::menu_choice(ui, &t, "", l.native(), l == now).clicked() && l != now {
-                cx.edit("language", |b| b.language = l);
-            }
-        }
-    });
-}
-
 fn read_picture(path: &Path) -> Picture {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let bytes = std::fs::read(path).map_err(|e| format!("{} {e}", tr("The picture could not be read:")))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| tr!("The picture could not be read: {reason}", reason = e))?;
     let (bytes, mime) = images::prepare(bytes).ok_or_else(|| {
         String::from(tr("Only PNG and JPEG pictures can be used, and this file is neither or damaged."))
     })?;
@@ -238,15 +237,31 @@ fn dimensions(bytes: &[u8]) -> Option<[u32; 2]> {
 /// Whether a cover of this size is fine for an e-book, and what to say about it.
 fn judge(size: Option<[u32; 2]>) -> (bool, String) {
     let Some([w, h]) = size else { return (false, tr("This picture is damaged.").into()) };
-    let best = format!("{} × {} {}", COVER[0], COVER[1], tr("pixels"));
-    let now = format!("{w} × {h} {}.", tr("pixels"));
+    let (now, best) = (by([w, h]), by(COVER));
     if w >= h {
-        return (false, format!("{now} {} {best}.", tr("E-book covers stand upright, best with")));
+        return (
+            false,
+            tr!(
+                "{size} pixels. E-book covers stand upright, best with {best} pixels.",
+                size = now,
+                best = best
+            ),
+        );
     }
     if h < 1000 || w < 625 {
-        return (false, format!("{now} {} {best}.", tr("Shops will show it blurred; better are")));
+        return (
+            false,
+            tr!(
+                "{size} pixels. Shops will show it blurred; {best} pixels are better.",
+                size = now,
+                best = best
+            ),
+        );
     }
-    (true, format!("{now} {}", tr("Good for an e-book.")))
+    (true, tr!("{size} pixels. Good for an e-book.", size = now))
+}
+fn by([w, h]: Pixels) -> String {
+    format!("{w} × {h}")
 }
 
 /// Whether the check digit is right. `None` if there is no number.

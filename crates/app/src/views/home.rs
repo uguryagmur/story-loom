@@ -50,15 +50,20 @@ pub fn ui(ui: &mut Ui, t: &Theme, prefs: &Prefs, missing: &BTreeSet<PathBuf>) ->
 /// "Good evening, Defne"
 fn greeting(author: &str) -> String {
     let hour: u32 = clock::now().get(11..13).and_then(|h| h.parse().ok()).unwrap_or(12);
-    let hello = match hour {
-        5..12 => tr("Good morning"),
-        12..18 => tr("Good afternoon"),
-        18..23 => tr("Good evening"),
-        _ => tr("A quiet night to write"),
+    let Some(name) = author.split_whitespace().next() else {
+        return match hour {
+            5..12 => tr("Good morning"),
+            12..18 => tr("Good afternoon"),
+            18..23 => tr("Good evening"),
+            _ => tr("A quiet night to write"),
+        }
+        .into();
     };
-    match author.split_whitespace().next() {
-        Some(name) => format!("{hello}, {name}"),
-        None => hello.into(),
+    match hour {
+        5..12 => tr!("Good morning, {name}", name = name),
+        12..18 => tr!("Good afternoon, {name}", name = name),
+        18..23 => tr!("Good evening, {name}", name = name),
+        _ => tr!("A quiet night to write, {name}", name = name),
     }
 }
 
@@ -84,7 +89,7 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
     }
     ui.add_space(6.0);
     for (icon, label, what) in [
-        (icons::FOLDER_OPEN, tr("Open…"), Action::Pick),
+        (icons::FOLDER_OPEN, tr("Open…##a book"), Action::Pick),
         (icons::FILE_TEXT, tr("Start from a Word file…"), Action::New { import: true }),
         (icons::SPARKLES, tr("Try the sample book"), Action::Sample),
     ] {
@@ -96,7 +101,7 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
         let promise = format!("{}  {}", icons::SHIELD, tr("Never connects to the internet"));
         ui.label(widgets::text(promise, 12.0, 450.0, mix(BRAND_GREEN, Color32::WHITE, 0.5)));
         ui.add_space(6.0);
-        if brand_button(ui, icons::KEYBOARD, tr("Shortcuts"), false).clicked() {
+        if brand_button(ui, icons::KEYBOARD, tr("Shortcuts##keys"), false).clicked() {
             *action = Some(Action::Shortcuts);
         }
         if brand_button(ui, icons::SETTINGS, tr("Settings"), false).clicked() {
@@ -107,11 +112,16 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
 
 /// `main` has a gold frame. The one filled button of the screen is beside the last book.
 fn brand_button(ui: &mut Ui, icon: &str, label: &str, main: bool) -> Response {
-    let height = if main { 44.0 } else { 36.0 };
+    // Long words of some languages need a second line.
+    let color =
+        if main { mix(BRAND_GOLD, Color32::WHITE, 0.2) } else { mix(BRAND_GREEN, Color32::WHITE, 0.86) };
+    let words = widgets::text(label, 14.0, if main { 600.0 } else { 500.0 }, color);
+    let mode = Some(TextWrapMode::Wrap);
+    let words = WidgetText::from(words).into_galley(ui, mode, ui.available_width() - 52.0, TextStyle::Body);
+    let height = (if main { 44.0_f32 } else { 36.0 }).max(words.size().y + 14.0);
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let how = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     let light = mix(BRAND_GREEN, Color32::WHITE, 0.86);
-    let color = if main { mix(BRAND_GOLD, Color32::WHITE, 0.2) } else { light };
     ui.painter().rect_filled(rect, 10.0, mix(BRAND_GREEN, Color32::WHITE, how * 0.1));
     if main {
         let edge = Stroke::new(1.0, mix(BRAND_GREEN, BRAND_GOLD, 0.6 + how * 0.4));
@@ -124,8 +134,7 @@ fn brand_button(ui: &mut Ui, icon: &str, label: &str, main: bool) -> Response {
     let sign = if main { color } else { mix(BRAND_GREEN, BRAND_GOLD, 0.85) };
     let icon = widgets::line(ui, widgets::text(icon, 17.0, 400.0, sign), 30.0);
     widgets::paint_line(ui, rect.left() + 14.0, y, icon);
-    let label_line = widgets::text(label, 14.0, if main { 600.0 } else { 500.0 }, color);
-    widgets::paint_line(ui, rect.left() + 44.0, y, widgets::line(ui, label_line, rect.width() - 52.0));
+    widgets::paint_line(ui, rect.left() + 44.0, y, words);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     r.on_hover_cursor(CursorIcon::PointingHand)
 }

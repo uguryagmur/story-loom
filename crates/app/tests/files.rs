@@ -218,6 +218,10 @@ fn a_new_book_is_written_and_opens_again() {
     d.h.event(Event::Text("Kış: Güneşi?".into()));
     d.h.run_steps(3);
     d.type_in("Author", "Işıl Çağlar");
+    let menu =
+        |n: &AccessKitNode| n.role() == Role::Button && n.label().is_some_and(|l| l.contains("anguage"));
+    d.h.get(by().predicate(menu)).click();
+    d.h.run_steps(4);
     d.click("Türkçe");
     d.click("Story structure");
     d.click("Üç perde");
@@ -590,7 +594,7 @@ fn a_damaged_book_opens_from_an_earlier_version() {
     d.until_sees("This book is damaged");
     d.click("Earlier versions…");
     let label = d.backups().list(&uid)[0].created.clone();
-    let label = format!("Open {} {}", clock::spoken(&label), &label[11..]);
+    let label = format!("Open the version: {}, {}", clock::spoken(&label), &label[11..]);
     d.click(&label);
     d.until("the version is open", Desk::is_open);
     assert_eq!(d.text(), "whole");
@@ -613,7 +617,7 @@ fn an_earlier_version_never_replaces_the_open_book() {
     d.click("Safety");
     d.click("Earlier versions…");
     let created = d.backups().list(&uid)[0].created.clone();
-    d.click(&format!("Open {} {}", clock::spoken(&created), &created[11..]));
+    d.click(&format!("Open the version: {}, {}", clock::spoken(&created), &created[11..]));
     d.until("the version is open", |d| d.text() == "old");
     assert_eq!(text_of(&path), "old and new");
 }
@@ -737,7 +741,7 @@ fn the_list_shows_the_last_book_first_and_what_is_missing() {
     d.click("Open iki");
     d.until_sees("The file is not there");
     d.click("Earlier versions…");
-    assert!(d.h.query_all_by_label_contains("Open Today").next().is_none());
+    assert!(d.sees("Open the version"), "they are still there");
     d.click("Close");
     d.click("More: iki");
     d.click("Remove from the list");
@@ -785,6 +789,7 @@ fn a_new_language_changes_the_spelling() {
     assert!(d.session().speller.check("yağmur"));
     d.command(Key::Comma);
     d.click("This book");
+    d.click("Language");
     d.click("English (US)");
     assert_eq!(d.session().book.language, Language::EnglishUs);
     assert!(d.session().speller.check("rain") && !d.session().speller.check("yağmur"));

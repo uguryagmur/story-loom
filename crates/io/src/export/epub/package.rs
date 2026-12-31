@@ -1,4 +1,4 @@
-use super::super::{escape, title_of};
+use super::super::{escape, family_first, title_of};
 use super::{Epub, cover_file, file, image_file};
 use crate::SectionKind;
 use loom_core::NodeId;
@@ -18,7 +18,8 @@ impl Epub<'_> {
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id""#,
         );
-        _ = writeln!(o, " xml:lang=\"{}\">", self.lang.code);
+        let rtl = self.edition.language.rtl();
+        _ = writeln!(o, " xml:lang=\"{}\"{}>", self.code, if rtl { " dir=\"rtl\"" } else { "" });
         o.push_str("<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n");
         _ = writeln!(o, "<dc:identifier id=\"book-id\">{}</dc:identifier>", escape(&self.id()));
         if isbn.is_some() {
@@ -35,12 +36,14 @@ impl Epub<'_> {
         if !author.is_empty() {
             _ = writeln!(o, "<dc:creator id=\"author\">{}</dc:creator>", escape(author));
             o.push_str("<meta refines=\"#author\" property=\"role\" scheme=\"marc:relators\">aut</meta>\n");
-            if let Some((first, last)) = author.rsplit_once(char::is_whitespace) {
+            if let Some((first, last)) = author.rsplit_once(char::is_whitespace)
+                && !family_first(self.edition.language)
+            {
                 let sorted = format!("{last}, {}", first.trim_end());
                 _ = writeln!(o, "<meta refines=\"#author\" property=\"file-as\">{}</meta>", escape(&sorted));
             }
         }
-        _ = writeln!(o, "<dc:language>{}</dc:language>", self.lang.code);
+        _ = writeln!(o, "<dc:language>{}</dc:language>", self.code);
         if !info.publisher.trim().is_empty() {
             _ = writeln!(o, "<dc:publisher>{}</dc:publisher>", escape(info.publisher.trim()));
         }
@@ -89,7 +92,8 @@ impl Epub<'_> {
             let (file, mime) = (image_file(*id, image), mime(image.jpeg));
             _ = writeln!(o, "<item id=\"image-{}\" href=\"{file}\" media-type=\"{mime}\"/>", id.0);
         }
-        _ = write!(o, "</manifest>\n<spine toc=\"ncx\">\n{spine}</spine>\n</package>\n");
+        let direction = if rtl { " page-progression-direction=\"rtl\"" } else { "" };
+        _ = write!(o, "</manifest>\n<spine toc=\"ncx\"{direction}>\n{spine}</spine>\n</package>\n");
         o
     }
 
@@ -117,7 +121,7 @@ impl Epub<'_> {
             meta("accessibilityFeature", "alternativeText");
         }
         meta("accessibilityHazard", "none");
-        meta("accessibilitySummary", self.lang.access);
+        meta("accessibilitySummary", self.words.access);
     }
 
     /// The ISBN, or an identifier that stays the same for the life of the book.
@@ -186,7 +190,7 @@ impl Epub<'_> {
             }
             out.push_str("</ol>\n");
         }
-        let w = self.lang;
+        let w = self.words;
         let mut o = format!("<nav epub:type=\"toc\" role=\"doc-toc\" id=\"toc\">\n<h1>{}</h1>\n", w.contents);
         list(&mut o, &self.entries());
         o.push_str("</nav>\n<nav epub:type=\"landmarks\" hidden=\"hidden\">\n<ol>\n");
@@ -229,7 +233,7 @@ impl Epub<'_> {
 <docTitle><text>{}</text></docTitle>
 <navMap>
 "#,
-            self.lang.code,
+            self.code,
             escape(&self.id()),
             escape(title_of(&self.edition))
         );
@@ -258,14 +262,23 @@ fn isbn(s: &str) -> Option<String> {
     fits.then_some(digits)
 }
 
+/// What stands before the number of a book in its series, in the languages of the books.
+#[rustfmt::skip]
+const BOOK: [&str; 47] = [
+    "#", "Book", "book", "Kitap", "kitap", "Vol.", "Volume", "volume", "Cilt", "cilt", "Band", "Teil", "Buch",
+    "Tome", "tome", "Livre", "Libro", "libro", "Volumen", "Tomo", "tomo", "Livro", "livro", "Deel", "deel",
+    "Boek", "Tom", "tom", "Księga", "Kniha", "kniha", "Díl", "díl", "Volumul", "Cartea", "Bok", "bok", "Del", "Osa",
+    "Книга", "книга", "Том", "том", "Βιβλίο", "Buku", "Tập", "الكتاب",
+];
+
 /// "The Loom, Book 2" is number 2 of "The Loom"; "Area 51" is just a name.
 fn series(s: &str) -> (&str, Option<u32>) {
     let s = s.trim();
     let rest = s.trim_end_matches(|c: char| c.is_ascii_digit());
     let Ok(number) = s[rest.len()..].parse() else { return (s, None) };
     let mut name = rest.trim_end();
-    for mark in ["#", "Book", "book", "Kitap", "kitap", "Vol.", "Volume", "Cilt", "cilt"] {
-        name = name.strip_suffix(mark).unwrap_or(name);
+    if let Some(mark) = BOOK.iter().find(|mark| name.ends_with(**mark)) {
+        name = &name[..name.len() - mark.len()];
     }
     let marked = name.len() < rest.trim_end().len() || name.ends_with(',');
     let name = name.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ':' | '-' | '–' | '('));
@@ -291,6 +304,8 @@ mod tests {
         assert_eq!(series("The Loom, Book 2"), ("The Loom", Some(2)));
         assert_eq!(series("Gece Üçlemesi #3"), ("Gece Üçlemesi", Some(3)));
         assert_eq!(series("Gece, 3"), ("Gece", Some(3)));
+        assert_eq!(series("Der Webstuhl, Band 2"), ("Der Webstuhl", Some(2)));
+        assert_eq!(series("Станок, книга 4"), ("Станок", Some(4)));
         assert_eq!(series("Area 51"), ("Area 51", None));
         assert_eq!(series("Book 1"), ("Book 1", None));
         assert_eq!(series(""), ("", None));
