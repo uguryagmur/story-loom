@@ -141,6 +141,12 @@ fn what_belongs_to_a_language_is_right() {
         (Hindi, "जानेवाला, करनेवाले."),
         (Finnish, "Yht’äkkiä, vaa’an, esim. jne."),
         (Czech, "Např. atd. apod."),
+        (Italian, "Il sig. Rossi, il dott. Bianchi, l’avv. Verdi, ecc."),
+        (Dutch, "Dhr. en mevr. Jansen, mej. de Vries, bijv. enz."),
+        (Swedish, "Kl. sju, dr. Berg, nr. 5."),
+        (Romanian, "Dl. și dna. Pop, dr. Pop, nr. 5, str. Lungă, etc."),
+        (Indonesian, "Dll. dsb. tsb. dr."),
+        (Vietnamese, "Tr. 5, tp. Hồ Chí Minh."),
     ];
     for (lang, text) in right {
         let marked = found(&speller(lang), text, &[]);
@@ -167,6 +173,26 @@ fn what_belongs_to_a_language_is_right() {
     }
 }
 
+/// Old keyboards, other programs and careful hands write the same word with other characters.
+#[test]
+fn characters_that_only_look_different_make_no_mistakes() {
+    use Language::*;
+    for (lang, text) in [
+        (Romanian, "ŞTIU, ştiinţă, ţară, Ţara, Şcoala."),
+        (Dutch, "Ĳsberg, ĳs, tĳd, ĲS."),
+        (Arabic, "ٱلكتاب ٱلمدرسة"),
+        (Russian, "За\u{301}мок, замо\u{301}к."),
+        (French, "E\u{301}cole, mai\u{ad}son, a\u{300} l’e\u{301}cole."),
+        (Vietnamese, "Ho\u{300}a bi\u{300}nh."),
+        // Another script is not ours to judge.
+        (German, "Er sagte слово, λόγος und 言葉."),
+    ] {
+        assert_eq!(found(&speller(lang), text, &[]), [""; 0], "{lang:?}");
+    }
+    assert_eq!(found(&speller(Romanian), "ştinţă", &[]), ["ştinţă"]);
+    assert_eq!(found(&speller(Dutch), "ĳsbreg", &[]), ["ĳsbreg"]);
+}
+
 /// Names bend like other words, but no dictionary knows those of an author.
 #[test]
 fn names_of_the_book_take_endings() {
@@ -183,6 +209,7 @@ fn names_of_the_book_take_endings() {
         (Dutch, "Elaya", "Elaya’s Elaya's"),
         (French, "Elaya", "d’Elaya l'Elaya"),
         (Italian, "Elaya", "d’Elaya dell'Elaya"),
+        (Portuguese, "Elaya", "d’Elaya n'Elaya"),
         (Romanian, "Zorbek", "Zorbekul Zorbekului"),
         (Indonesian, "Elaya", "Elayanya"),
         (Korean, "엘라야 조르벡", "엘라야는 엘라야에게 조르벡이 조르벡을 조르벡에게는"),
@@ -221,6 +248,9 @@ fn a_damaged_file_is_refused() {
     let middle = bad.len() / 2;
     bad[middle] ^= 0xff;
     assert!(is_refused(&bad));
+    let broken = Speller::read(Language::Spanish, &bad);
+    assert!(broken.check("corazom") && broken.suggest("corazom", 5).is_empty());
+    assert_eq!(broken.memory(), 0);
 }
 
 #[test]

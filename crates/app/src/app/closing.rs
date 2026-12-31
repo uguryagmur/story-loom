@@ -128,17 +128,20 @@ impl App {
         Ok(())
     }
 
-    /// The program ends, whether the author closed the window or the system asks for it.
+    /// The program ends, whether the author closed the window or the system asks for it. Before the
+    /// book is on its way to the disk, nothing that breaks may stop this.
     pub fn exit(&mut self) {
-        self.settle();
+        if !survives(|| self.settle()) {
+            self.go_back_to_a_sound_book();
+        }
         let (keys, jobs) = std::mem::take(&mut self.jobs).into_iter().partition(|j: &Job| j.key);
         self.jobs = jobs;
         for job in keys {
             if let Some(Done::Key(result)) = job.finish() {
-                self.key_is_ready(result);
+                survives(|| self.key_is_ready(result));
             }
         }
-        self.remember();
+        survives(|| self.remember());
         let mut protect = self.new_key.as_ref().and_then(|_| self.encrypt_backups());
         if let Some(mut s) = self.session.take() {
             s.save_now();
@@ -162,11 +165,15 @@ impl App {
         }
     }
 
-    /// Something in the program is broken and it is about to end. The text is saved first. If the
-    /// book itself is broken, it goes back to the last change after which it was sound.
-    pub(super) fn save_after_a_crash(&mut self) {
+    /// Something in the program is broken and it is about to end. The text is saved first.
+    pub fn save_after_a_crash(&mut self) {
+        self.go_back_to_a_sound_book();
+        self.exit();
+    }
+    /// If the book itself is broken, it goes back to the last change after which it was sound.
+    fn go_back_to_a_sound_book(&mut self) {
         while let Some(s) = &mut self.session {
-            if catch_unwind(AssertUnwindSafe(|| s.book.check())).is_ok() {
+            if survives(|| s.book.check()) {
                 break;
             }
             s.revision += 1;
@@ -174,6 +181,9 @@ impl App {
                 self.session = None; // the file is better than this
             }
         }
-        self.exit();
     }
+}
+
+fn survives(work: impl FnOnce()) -> bool {
+    catch_unwind(AssertUnwindSafe(work)).is_ok()
 }

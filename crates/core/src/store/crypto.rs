@@ -12,6 +12,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
+use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
 pub const MAGIC: [u8; 8] = *b"LOOMLOCK";
@@ -86,14 +87,45 @@ impl Key {
         Ok(Self { cost, salt, check: field(&out[..], 32), secret })
     }
 
-    /// Whether this is the password the key was made from. As slow as [`Key::new`].
+    /// Whether this is the password the key was made from. As slow as [`Key::new`], and slower if
+    /// it is wrong and has accents.
     pub fn opens_with(&self, password: &str) -> bool {
-        Self::derive(password, self.salt, self.cost).is_ok_and(|k| k.secret == self.secret)
+        Self::find(password, self.salt, self.cost, |k| k.secret == self.secret).is_ok()
+    }
+
+    /// The key of the password, in whichever way of writing it that `fits`.
+    fn find(
+        password: &str,
+        salt: [u8; 16],
+        cost: Cost,
+        fits: impl Fn(&Self) -> bool,
+    ) -> Result<Self, StoreError> {
+        for password in spellings(password) {
+            let key = Self::derive(&password, salt, cost)?;
+            if fits(&key) {
+                return Ok(key);
+            }
+        }
+        Err(StoreError::WrongPassword)
     }
 
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new_from_slice(&self.secret).expect("the secret has 32 bytes")
     }
+}
+
+/// The password as it was typed, then with every accent joined to its letter and with every one
+/// apart, if that makes a difference. It looks the same, but a "ş" from a file name of macOS is
+/// two characters, and that of a keyboard is one.
+fn spellings(password: &str) -> impl Iterator<Item = Zeroizing<String>> {
+    // Neither form is longer than this, so growing leaves no copies in memory.
+    let empty = || Zeroizing::new(String::with_capacity(3 * password.len()));
+    let (mut typed, mut joined, mut apart) = (empty(), empty(), empty());
+    typed.push_str(password);
+    joined.extend(password.nfc());
+    apart.extend(password.nfd());
+    let others = [joined, apart].into_iter().filter(|other| **other != *password);
+    std::iter::once(typed).chain(others.collect::<Vec<_>>())
 }
 
 pub fn random<const N: usize>() -> io::Result<[u8; N]> {
@@ -145,10 +177,7 @@ pub fn open<'a>(bytes: &'a mut [u8], password: Option<&str>) -> Result<(&'a [u8]
     let number = |at| u32::from_le_bytes(field(head, at));
     let password = password.ok_or(StoreError::NeedsPassword)?;
     let cost = Cost { memory_kib: number(10), passes: number(14), lanes: number(18) };
-    let key = Key::derive(password, field(head, 22), cost)?;
-    if key.check != field(head, 38) {
-        return Err(StoreError::WrongPassword);
-    }
+    let key = Key::find(password, field(head, 22), cost, |key| key.check == field(head, 38))?;
     Ok((decrypt(bytes, &key)?, key))
 }
 

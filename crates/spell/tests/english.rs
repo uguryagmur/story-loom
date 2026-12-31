@@ -57,6 +57,19 @@ fn wrong_words() {
 }
 
 #[test]
+fn accents_and_hyphens_of_speech() {
+    let speller = Speller::new(EnglishUs);
+    // Accents apart from their letters, as macOS writes them, and those few people type.
+    let accents =
+        "cafe\u{301} voila\u{300} fe\u{302}te pin\u{303}ata nai\u{308}ve jalapeño rôle façade coöperate";
+    assert_eq!(wrong(&speller, accents), [""; 0]);
+    assert_eq!(wrong(&speller, "cafe\u{301}s jalapeñño"), ["jalapeñño"]);
+    // Somebody speaks slowly: the parts are no words, but the whole is one.
+    assert_eq!(wrong(&speller, "won-der-ful nev-er"), [""; 0]);
+    assert_eq!(wrong(&speller, "won-dre-ful"), ["won-dre-ful"]);
+}
+
+#[test]
 fn american_and_british() {
     let american = "color center traveling theater gray honor";
     let british = "colour centre travelling theatre honour";
