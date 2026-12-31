@@ -133,7 +133,10 @@ impl Snapshots {
 
     fn left(&mut self, ui: &mut Ui, cx: &mut Cx, versions: &[Arc<Snapshot>]) {
         let t = cx.theme;
-        ui.label(widgets::title(tr("Kept versions"), 21.0, t.text));
+        let name = |size| widgets::title(tr("Kept versions"), size, t.text);
+        // Rather smaller than in two lines.
+        let large = line(ui, name(21.0), f32::INFINITY).size().x <= ui.available_width();
+        ui.label(name(if large { 21.0 } else { 17.0 }));
         let why = tr("Keep your text as it is now before you change a lot, and compare or go back later.");
         ui.label(text(why, 12.5, 400.0, t.muted));
         ui.add_space(4.0);
@@ -173,12 +176,18 @@ impl Snapshots {
                 ui.painter().rect_filled(rect, 8.0, if on { t.selection } else { t.hover });
             }
             let holds = holds(v);
-            let below =
-                if v.name.is_empty() { holds } else { format!("{} · {holds}", clock::moment(&v.created)) };
             let room = rect.width() - 20.0;
+            let small = |s: &str, room| line(ui, text(s, 11.5, 450.0, t.muted), room);
+            let mut below = holds;
+            if !v.name.is_empty() {
+                let when = clock::moment(&v.created);
+                let both = format!("{when} · {below}");
+                // The date alone, if there is no room for more.
+                below = if small(&both, f32::INFINITY).size().x > room { when } else { both };
+            }
             let x = rect.left() + 10.0;
             paint_line(ui, x, rect.top() + 17.0, line(ui, text(title(v), 13.0, 600.0, t.text), room));
-            paint_line(ui, x, rect.top() + 35.0, line(ui, text(below, 11.5, 450.0, t.muted), room));
+            paint_line(ui, x, rect.top() + 35.0, small(&below, room));
         }
         r.widget_info(|| WidgetInfo::selected(Role::ListItem, true, on, title(v)));
         if r.clicked() || r.secondary_clicked() {

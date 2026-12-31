@@ -1,7 +1,7 @@
 //! A paragraph set in lines: where the cursor stands in it, what a click hits, and which parts of
 //! the lines belong to a range of the text.
 
-use super::grid::Grid;
+use super::{grid::Grid, shape::Run};
 use eframe::egui::{Galley, Rect};
 use loom_core::Para;
 use std::{ops::Range, sync::Arc};
@@ -89,6 +89,8 @@ pub struct Laid {
     /// Where the picture or the table is.
     pub image: Option<Rect>,
     pub grid: Option<Arc<Grid>>,
+    /// The words of a long paragraph as they were shaped.
+    pub runs: Vec<Arc<Run>>,
     /// The paragraph begins at the right side.
     pub rtl: bool,
     /// The window is mirrored. The letters stand as they are seen, but the screen counts from the

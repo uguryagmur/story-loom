@@ -403,3 +403,46 @@ fn hindi_moves_by_syllables() {
         assert!(laid.lines[0].stops.windows(2).all(|w| w[1].1 > w[0].1));
     });
 }
+
+/// A long paragraph is shaped in runs, and only the changed one again: that must not be seen.
+#[test]
+fn a_change_in_a_long_paragraph_moves_nothing_else() {
+    let hindi = "चाबी जितनी दिखती थी उससे भारी थी, और वह किसी ताले में नहीं लगी। क्योंकि यह वैसा ही था। ";
+    let arabic = "كان المفتاح أثقل مما يبدو، ولم يكن يناسب «شيئًا». جرّبته Ela في الباب عام 1987 ثم ضحكت. ";
+    fonts::fix(CJK);
+    let ui = move |ui: &mut Ui, frames: &mut u32| {
+        *frames += 1;
+        if *frames == 1 {
+            fonts::install(ui.ctx(), &[Language::Hindi, Language::Arabic]);
+            return ui.ctx().request_repaint();
+        }
+        for (language, text, word) in
+            [(Language::Hindi, hindi, "क्षण "), (Language::Arabic, arabic, "المنارة ")]
+        {
+            let look =
+                Look::new(Layout::Page, &justified(), Theme::of(ThemeKind::Light), language, 400.0, 1.0);
+            let lay = |para: &Para, before: &[_]| {
+                layout::lay_again(ui.ctx(), &look, &Arc::new(para.clone()), (true, 1), None, None, before)
+            };
+            let text = text.repeat(12);
+            let old = lay(&body(&text), &[]);
+            let middle = text[..text.len() / 2].rfind(' ').unwrap() + 1;
+            let new = body(&format!("{}{word}{}", &text[..middle], &text[middle..]));
+            let (again, fresh) = (lay(&new, &old.runs), lay(&new, &[]));
+            let kept = again.runs.iter().filter(|r| old.runs.iter().any(|o| Arc::ptr_eq(o, r))).count();
+            assert!(kept > 5 && kept + 3 > old.runs.len(), "{kept} of {}", old.runs.len());
+            assert!(!fresh.runs.iter().any(|r| old.runs.iter().any(|o| Arc::ptr_eq(o, r))));
+            assert_eq!(lines(&again), lines(&fresh));
+            let stops = |l: &Laid| l.lines.iter().flat_map(|l| l.stops.clone()).collect::<Vec<_>>();
+            assert_eq!(stops(&again), stops(&fresh));
+            let mesh = |l: &Laid| l.galley.as_ref().unwrap().rows[0].visuals.mesh.clone();
+            assert!(mesh(&again) == mesh(&fresh));
+
+            // Every letter stands inside of its line.
+            let (mesh, bottom) = (mesh(&again), again.height + 1.0);
+            assert!(mesh.vertices.iter().all(|v| (-6.0..406.0).contains(&v.pos.x) && v.pos.y < bottom));
+            assert!(mesh.indices.iter().all(|i| (*i as usize) < mesh.vertices.len()));
+        }
+    };
+    Harness::builder().allow_missing_glyphs().build_ui_state(ui, 0).run_steps(3);
+}

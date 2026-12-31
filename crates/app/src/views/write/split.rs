@@ -98,8 +98,9 @@ impl Split {
     fn pick(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row]) {
         let t = cx.theme;
         Frame::new().inner_margin(Margin::symmetric(14, 0)).show(ui, |ui| {
-            let hint = tr("Find a scene, character, place, note or image");
-            let search = widgets::search(ui, &t, tr("Find something to show"), hint, &mut self.query);
+            let short = tr("Find##opens the search");
+            let search = widgets::search(ui, &t, tr("Find something to show"), short, &mut self.query);
+            let search = search.on_hover_text(tr("Find a scene, character, place, note or image"));
             if std::mem::take(&mut self.fresh) {
                 search.request_focus();
             }

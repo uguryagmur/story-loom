@@ -126,6 +126,7 @@ fn today(cx: &Cx) -> Vec<Item> {
     out.push(Item { rank: 7, shown: Shown::Text(language.into()), hint: String::new() });
     let words = widgets::number(written);
     let mut said = tr!("Today {words}##how many words she wrote today", words = words);
+    let mut part = None;
     if let Some(goal) = cx.book.goals.daily_words.filter(|g| *g > 0) {
         let goal_text = widgets::number(goal as usize);
         said = tr!(
@@ -133,13 +134,14 @@ fn today(cx: &Cx) -> Vec<Item> {
             words = words,
             goal = goal_text
         );
-        let part = written as f32 / goal as f32;
-        out.push(Item { rank: 6, shown: Shown::Part(part), hint: String::new() });
+        part = Some(written as f32 / goal as f32);
     }
     let what = match cx.book.language.counts_characters() {
         true => tr("Characters written today##length of a text"),
         false => tr("Words written today"),
     };
     out.push(text(1, said, what.into()));
+    // Behind the words, as at the length of the book.
+    out.extend(part.map(|p| Item { rank: 6, shown: Shown::Part(p), hint: String::new() }));
     out
 }

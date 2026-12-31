@@ -10,7 +10,7 @@ use super::{
 use crate::{
     cx::Cx,
     i18n::{msg, tr},
-    icons,
+    icons, mirror,
     theme::mix,
     widgets,
 };
@@ -96,8 +96,13 @@ pub fn menu(ui: &mut Ui, cx: &Cx, table: &Table, (row, column): (usize, usize), 
     };
     item(ui, true, icons::ARROW_UP, tr("Insert row above"), Change::Row { below: false });
     item(ui, true, icons::ARROW_DOWN, tr("Insert row below"), Change::Row { below: true });
-    item(ui, true, icons::ARROW_LEFT, tr("Insert column to the left"), Change::Column { after: rtl });
-    item(ui, true, icons::ARROW_RIGHT, tr("Insert column to the right"), Change::Column { after: !rtl });
+    // These name real sides, but a mirrored window turns the arrows round.
+    let (left, right) = match mirror::on() {
+        true => (icons::ARROW_RIGHT, icons::ARROW_LEFT),
+        false => (icons::ARROW_LEFT, icons::ARROW_RIGHT),
+    };
+    item(ui, true, left, tr("Insert column to the left"), Change::Column { after: rtl });
+    item(ui, true, right, tr("Insert column to the right"), Change::Column { after: !rtl });
     widgets::menu_line(ui, t);
     item(ui, table.rows.len() > 1 && row < table.rows.len(), icons::X, tr("Delete row"), Change::RemoveRow);
     item(

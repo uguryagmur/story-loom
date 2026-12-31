@@ -967,6 +967,10 @@ fn memory() -> f32 {
     line.and_then(|n| n.parse::<f32>().ok()).unwrap_or_default() / 1024.0
 }
 
+const ARABIC: &str =
+    "كان المفتاح أثقل مما يبدو، ولم يكن يناسب «شيئًا». جرّبته Ela في الباب (الأمامي) عام 1987 ثم ضحكت.";
+const HINDI: &str = "चाबी जितनी दिखती थी उससे भारी थी, और वह किसी ताले में नहीं लगी। क्योंकि यह बिल्कुल वैसा ही था।";
+
 #[test]
 #[ignore = "timing: tools/test.py --speed"]
 fn speed_of_the_editor() {
@@ -977,14 +981,8 @@ fn speed_of_the_editor() {
 #[ignore = "timing: tools/test.py --speed"]
 fn speed_of_other_scripts() {
     for (language, text) in [
-        (
-            Language::Arabic,
-            "كان المفتاح أثقل مما يبدو، ولم يكن يناسب «شيئًا». جرّبته Ela في الباب (الأمامي) عام 1987 ثم ضحكت.",
-        ),
-        (
-            Language::Hindi,
-            "चाबी जितनी दिखती थी उससे भारी थी, और वह किसी ताले में नहीं लगी। क्योंकि यह बिल्कुल वैसा ही था।",
-        ),
+        (Language::Arabic, ARABIC),
+        (Language::Hindi, HINDI),
         (
             Language::Japanese,
             "海は青く、 空は高い。 「この本は、 どこの？」と、 父の声が 聞こえた。 小さな 島の 灯台に 行った。",
@@ -994,6 +992,33 @@ fn speed_of_other_scripts() {
         assert!(slow < 4.0, "{language:?}: {slow} ms");
     }
 }
+/// A paragraph that goes over several pages, as in a stream of thoughts.
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_in_a_long_paragraph() {
+    for (language, text, letters) in [
+        (Language::Turkish, LONG, ["ğ", "a", " ", "ş", "."]),
+        (Language::Arabic, ARABIC, ["ن", "ع", " ", "م", "."]),
+        (Language::Hindi, HINDI, ["क", "ि", " ", "म", "।"]),
+    ] {
+        let words = text.split(' ').cycle().take(600).collect::<Vec<_>>().join(" ");
+        let texts = vec![vec![Para::plain(words)].into()];
+        let mut h = open_on(OperatingSystem::Nix, language, texts);
+        let at = h.state().texts[0];
+        h.state_mut().editor.select(at, p(0, 0)..p(0, 0));
+        h.run_steps(5);
+        h.state_mut().times.clear();
+        for i in 0..100 {
+            h.event(Event::Text(letters[i % 5].into()));
+            h.step();
+        }
+        let times = &mut h.state_mut().times;
+        times.sort_by(f32::total_cmp);
+        println!("{language:?}: 600 words, half {:.2} ms, 99% {:.2}", times[50], times[98]);
+        assert!(times[50] < 4.0, "{language:?}: {} ms", times[50]);
+    }
+}
+
 /// Writes and scrolls in 150,000 words. The slowest of a hundred frames in milliseconds.
 fn speed(language: Language, words: &str) -> f32 {
     println!("{language:?}");

@@ -9,7 +9,7 @@ use super::{
     breaks::{can_break, can_stretch, is_space},
     grid::Grid,
     line::{Cell, Laid, Line},
-    shape::{Shaped, shape},
+    shape::{Run, Shaped, shape},
 };
 use crate::{
     bidi, fonts, i18n, mirror,
@@ -329,8 +329,7 @@ struct Strip {
     stretch: f32,
 }
 
-/// Sets a paragraph. `first` is the first one after a heading or break, which has no indent;
-/// `note` is the number of its first footnote. A picture or table stands above its caption.
+/// Sets a paragraph that was not set before, see [`lay_again`].
 pub fn lay(
     ctx: &Context,
     look: &Look,
@@ -339,6 +338,21 @@ pub fn lay(
     note: usize,
     image: Option<Vec2>,
     grid: Option<Arc<Grid>>,
+) -> Laid {
+    lay_again(ctx, look, para, (first, note), image, grid, &[])
+}
+
+/// Sets a paragraph. `first` is the first one after a heading or break, which has no indent;
+/// `note` is the number of its first footnote. A picture or table stands above its caption.
+/// `before` is what it was made of when it was set last, with the same look.
+pub fn lay_again(
+    ctx: &Context,
+    look: &Look,
+    para: &Arc<Para>,
+    (first, note): (bool, usize),
+    image: Option<Vec2>,
+    grid: Option<Arc<Grid>>,
+    before: &[Arc<Run>],
 ) -> Laid {
     let kind = para.kind;
     let line_height = look.line(kind);
@@ -358,6 +372,7 @@ pub fn lay(
             lines: vec![Line { y: 0.0, stops, cells: vec![] }],
             image,
             grid,
+            runs: vec![],
             rtl,
             turned: look.turned,
             width: look.width,
@@ -366,7 +381,7 @@ pub fn lay(
         };
     }
 
-    let mut shaped = shape(ctx, look, para, rtl, note);
+    let mut shaped = shape(ctx, look, para, rtl, note, before);
     let Shaped { chars, x, .. } = &shaped;
 
     let (left, right) = look.insets(kind, rtl);
@@ -442,6 +457,7 @@ pub fn lay(
     let set = Setting { look, shaped: &shaped, bytes, base: look.baseline(kind), rtl };
     let lines = strips.iter().map(|s| set.line(s, row.as_mut())).collect();
 
+    let runs = shaped.runs;
     let galley = shaped.galley.zip(row).map(|(galley, mut row)| {
         // Only coloured glyphs are looked at again when painting.
         if !row.glyphs.iter().any(|g| g.is_color) {
@@ -453,11 +469,13 @@ pub fn lay(
         mirror::done(Arc::make_mut(&mut galley.job));
         galley.rect = Rect::from_min_size(pos2(0.0, 0.0), row.size);
         galley.mesh_bounds = row.visuals.mesh_bounds;
+        let mesh = &row.visuals.mesh;
+        (galley.num_vertices, galley.num_indices) = (mesh.vertices.len(), mesh.indices.len());
         galley.rows = vec![PlacedRow { pos: pos2(0.0, 0.0), row: Arc::new(row), ends_with_newline: false }];
         Arc::new(galley)
     });
     let (turned, width) = (look.turned, look.width);
-    Laid { para: para.clone(), galley, lines, image, grid, rtl, turned, width, line_height, height }
+    Laid { para: para.clone(), galley, lines, image, grid, runs, rtl, turned, width, line_height, height }
 }
 
 /// Brings the letters from the endless line to their places.
