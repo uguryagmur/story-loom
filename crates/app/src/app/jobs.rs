@@ -3,19 +3,24 @@
 use super::names;
 use crate::{
     dialogs::password::Secret,
-    prefs::{Prefs, Recent},
+    i18n::tr,
+    prefs::{Prefs, Recent, file_name},
 };
 use eframe::egui::Context;
 use loom_core::{
     Book,
-    store::{Backups, BookFile, Key, StoreError},
+    store::{BookFile, Key, StoreError, uid_of},
 };
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, TryRecvError, channel},
     thread,
+    time::Duration,
 };
+
+/// How long opening a book waits for the disk of another one.
+const OTHER_DISK: Duration = Duration::from_secs(5);
 
 /// A book file to open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +64,8 @@ pub enum Done {
     Key(Result<Option<Key>, StoreError>),
     /// The backups of a book that got a password.
     Encrypted(Result<(), StoreError>),
+    /// Copies of a book with a password that open without it.
+    Readable(Vec<PathBuf>),
     /// Books of the list whose files are gone.
     Missing(BTreeSet<PathBuf>),
 }
@@ -70,6 +77,8 @@ pub struct Job {
     pub since: f64,
     /// Changes something on the disk: the program ends only when it is done.
     writes: bool,
+    /// Makes the key of a new password for the open book.
+    pub key: bool,
 }
 
 impl Job {
@@ -84,7 +93,7 @@ impl Job {
             _ = send.send(work());
             ctx.request_repaint();
         });
-        Self { result, waiting, since, writes: true }
+        Self { result, waiting, since, writes: true, key: false }
     }
     /// `Some(None)` if the job died.
     pub fn poll(&self) -> Option<Option<Done>> {
@@ -98,19 +107,26 @@ impl Job {
     pub fn harmless(self) -> Self {
         Self { writes: false, ..self }
     }
-    pub fn finish(self) {
-        if self.writes {
-            _ = self.result.recv();
-        }
+    pub fn for_key(self) -> Self {
+        Self { key: true, ..self }
+    }
+    pub fn finish(self) -> Option<Done> {
+        if self.writes { self.result.recv().ok() } else { None }
     }
 }
 
-pub fn open(source: Source, password: Option<Secret>) -> Done {
+/// `known` are the books of the list with their uids, the last one first.
+pub fn open(source: Source, password: Option<Secret>, known: Vec<(PathBuf, String)>) -> Done {
     let result = (|| {
-        let (file, mut book) = BookFile::open(&source.path, password.as_ref().map(|p| p.as_str()))?;
+        let (mut file, mut book) = BookFile::open(&source.path, password.as_ref().map(|p| p.as_str()))?;
         let copy = source.copy.is_some();
         let file = match &source.copy {
-            None => file,
+            None => {
+                if is_copy(&source.path, &book.uid, file.key.clone(), known) {
+                    file.part_from_original(&mut book);
+                }
+                file
+            }
             Some((folder, name)) => {
                 let key = file.key.clone();
                 drop(file);
@@ -124,6 +140,56 @@ pub fn open(source: Source, password: Option<Secret>) -> Done {
     Done::Opened(source, result)
 }
 
+/// Whether another file is the book with this uid: one that was open more recently, or at all.
+/// A disk that does not answer has none.
+fn is_copy(path: &Path, uid: &str, key: Option<Key>, known: Vec<(PathBuf, String)>) -> bool {
+    let same: Vec<PathBuf> = known.into_iter().filter(|(_, u)| u == uid).map(|(path, _)| path).collect();
+    if same.is_empty() {
+        return false;
+    }
+    let (send, answer) = channel();
+    let (path, uid) = (path.to_owned(), uid.to_owned());
+    thread::spawn(move || {
+        let own = path.canonicalize().ok();
+        let first = same.iter().find_map(|other| {
+            let real = other.canonicalize().ok()?;
+            if Some(&real) == own.as_ref() {
+                return Some(false);
+            }
+            match uid_of(&real, key.as_ref()) {
+                Ok(u) => (u == uid).then_some(true),
+                // It cannot be looked into, but this is what the list says about it.
+                Err(StoreError::NeedsPassword) => Some(true),
+                Err(_) => None,
+            }
+        });
+        _ = send.send(first == Some(true));
+    });
+    answer.recv_timeout(OTHER_DISK).unwrap_or(false)
+}
+
+/// Copies of the book at `path` that can be read without a password: beside it, and those of the
+/// list.
+pub fn readable_copies(path: &Path, uid: &str, listed: Vec<PathBuf>) -> Vec<PathBuf> {
+    let beside = path.parent().and_then(|p| p.read_dir().ok()).into_iter().flatten().flatten();
+    let beside = beside.map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "loom"));
+    let own = path.canonicalize().ok();
+    // These have uids of their own.
+    let name = file_name(path);
+    let ours = [tr("my version"), tr("version")].map(|word| format!("{name} ({word} "));
+    let mut seen = BTreeSet::new();
+    let copies = beside.chain(listed).filter(|p| {
+        let real = p.canonicalize().ok();
+        real.is_some() && real != own && seen.insert(real) && {
+            let uid_there = uid_of(p, None);
+            uid_there.is_ok_and(|u| u == uid || ours.iter().any(|o| file_name(p).starts_with(o)))
+        }
+    });
+    let mut copies: Vec<_> = copies.collect();
+    copies.sort();
+    copies
+}
+
 pub fn create(fresh: Fresh) -> Done {
     let Fresh { mut book, folder, password, import } = fresh;
     let key = password.map(|p| Key::new(p.as_str()));
@@ -132,44 +198,8 @@ pub fn create(fresh: Fresh) -> Done {
     Done::Created(file.map(|file| Box::new(Ready { file, book, import, copy: false })))
 }
 
-/// Keeps a book that cannot be saved in its place among its earlier versions.
-pub fn rescue(backups: &Backups, book: &Book, key: Option<Key>, now: &str) -> Result<PathBuf, StoreError> {
-    let folder = backups.dir.join(&book.uid);
-    std::fs::create_dir_all(&folder)?;
-    let mut at = now.parse::<jiff::civil::DateTime>().unwrap_or_else(|_| jiff::Zoned::now().datetime());
-    loop {
-        // The name that `Backups` gives its files.
-        let path = folder.join(at.strftime("%Y-%m-%dT%H-%M.loom").to_string());
-        if !path.exists() {
-            return BookFile::create(&path, &mut book.clone(), key, false).map(|_| path);
-        }
-        at = at.saturating_add(jiff::Span::new().minutes(1));
-    }
-}
-
 pub fn missing(prefs: &Prefs) -> impl FnOnce() -> Done + Send + 'static {
     let paths: Vec<PathBuf> = prefs.recent.iter().map(|r: &Recent| r.path.clone()).collect();
     let gone = |p: &Path| matches!(p.try_exists(), Ok(false));
     move || Done::Missing(paths.into_iter().filter(|p| gone(p)).collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use loom_core::Language;
-
-    #[test]
-    fn a_rescued_book_is_among_the_earlier_versions() {
-        let dir = tempfile::tempdir().unwrap();
-        let backups = Backups { dir: dir.path().join("backups") };
-        let mut book = Book::new("Kış", "", Language::Turkish);
-        book.uid = "abc".into();
-        for _ in 0..2 {
-            rescue(&backups, &book, None, "2027-01-31T18:20").unwrap();
-        }
-        let list = backups.list("abc");
-        let created: Vec<_> = list.iter().map(|b| b.created.as_str()).collect();
-        assert_eq!(created, ["2027-01-31T18:21", "2027-01-31T18:20"]);
-        assert_eq!(BookFile::open(&list[0].path, None).unwrap().1, book);
-    }
 }

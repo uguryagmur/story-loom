@@ -6,11 +6,12 @@ use super::{
     jobs::{self, Done, Fresh, Job, Ready, Source},
     names,
     prompts::{Answer, Prompt, explain},
+    versions,
 };
 use crate::{
     clock,
     cx::Command,
-    dialogs::{Dialog, Dialogs, import::Import, password::Request},
+    dialogs::{Dialog, Dialogs, import::Import},
     editor::place,
     i18n::tr,
     prefs::{Prefs, books_dir, data_dir, file_name},
@@ -124,6 +125,10 @@ impl App {
     // --- opening ---------------------------------------------------------------------------
 
     pub fn open(&mut self, ctx: &Context, path: PathBuf) {
+        if self.waiting() || self.leaving.is_some() {
+            self.next = Some(path);
+            return;
+        }
         let path = std::path::absolute(&path).unwrap_or(path);
         // The same file can have several names: through a link, or spelled another way.
         let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
@@ -140,7 +145,9 @@ impl App {
         password: Option<crate::dialogs::password::Secret>,
     ) {
         if !self.waiting() {
-            let job = Job::start(ctx, Some(tr("Opening the book…")), move || jobs::open(source, password));
+            let known = self.prefs.recent.iter().map(|r| (r.path.clone(), r.uid.clone())).collect();
+            let work = move || jobs::open(source, password, known);
+            let job = Job::start(ctx, Some(tr("Opening the book…")), work);
             self.jobs.push(job.harmless());
         }
     }
@@ -164,22 +171,24 @@ impl App {
             move || ctx.request_repaint()
         };
         let mut session = Session::open(book, file, self.places.backups(), notify);
-        if let Some(recent) = self.prefs.recent(&path) {
+        let mut kept = None;
+        if let Some(recent) = self.prefs.recent_mut(&path) {
             session.nav.view = recent.view;
             session.nav.node = recent.node.filter(|n| session.book.get(*n).is_some()).or(session.nav.node);
-            if recent.rescued {
-                let message = tr(
-                    "The last changes could not be saved in this file. Look under Settings, Safety, Earlier versions.",
-                );
-                self.say(ctx, message);
-            }
+            let rescued = std::mem::take(&mut recent.rescued);
+            kept = self.places.backups().and_then(|b| versions::kept(&b, &session.book.uid, &path, rescued));
         }
         self.session = Some(session);
         // Nothing of the last book may stay on the screen.
         (self.views, self.dialogs) = (Views::default(), Dialogs::default());
         place::forget(ctx);
         (self.prompt, self.undecided, self.new_key) = (None, false, None);
+        self.prompt = kept.map(|version| Prompt::Kept { path: path.clone(), version });
         self.remember();
+        // A crash may have come before all of them had the password.
+        if let Some(work) = self.encrypt_backups() {
+            self.jobs.push(Job::start(ctx, None, work));
+        }
         if copy {
             let name = file_name(&path);
             self.say(ctx, format!("{} “{name}”", tr("This is a separate copy:")));
@@ -194,9 +203,15 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// Keeps in the list of books what the first screen shows.
+    /// Keeps in the list of books what the first screen shows. Of a book with a password it
+    /// tells nothing, whatever file it is in.
     pub(super) fn remember(&mut self) {
         let Some(s) = &self.session else { return };
+        if s.key.is_some() {
+            for copy in self.prefs.recent.iter_mut().filter(|r| r.uid == s.book.uid) {
+                (copy.title, copy.author, copy.words, copy.colors) = Default::default();
+            }
+        }
         let Some(recent) = s.path.as_deref().and_then(|p| self.prefs.recent_mut(p)) else { return };
         names::describe(recent, s);
         recent.uid.clone_from(&s.book.uid);
@@ -214,7 +229,8 @@ impl App {
         if closing {
             self.settle();
         }
-        if closing && self.session.as_ref().is_some_and(|s| s.unsaved() && s.saver.is_some()) {
+        let unsaved = self.session.as_ref().is_some_and(|s| s.unsaved() && s.saver.is_some());
+        if closing && (unsaved || self.key_is_coming()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.leave(ctx, Then::Exit);
         }
@@ -282,11 +298,20 @@ impl App {
                 None => i += 1,
                 Some(done) => {
                     self.jobs.remove(i);
+                    // What waits for the end of it gets its turn.
+                    ctx.request_repaint();
                     match done {
                         Some(done) => self.finished(ctx, done),
                         None => self.say(ctx, tr("Something went wrong. Please try it again.")),
                     }
                 }
+            }
+        }
+        if self.prompt.is_none() && self.leaving.is_none() && !self.waiting() {
+            if !self.notices.is_empty() {
+                self.prompt = Some(self.notices.remove(0));
+            } else if let Some(path) = self.next.take() {
+                self.open(ctx, path);
             }
         }
         let Some(s) = &mut self.session else { return };
@@ -296,9 +321,9 @@ impl App {
         }
         if news.saved {
             self.undecided = false;
-            if self.new_key.is_some_and(|r| s.saved >= r) {
-                self.new_key = None;
-                self.password_is_saved(ctx);
+            if self.new_key.as_ref().is_some_and(|n| s.saved >= n.revision) {
+                let message = self.password_is_saved(ctx);
+                self.say(ctx, message);
             }
             self.remember();
             match self.prompt {
@@ -312,6 +337,16 @@ impl App {
         }
         if news.failed {
             self.save_failed();
+        }
+        if let Some(path) = self.session.as_ref().and_then(|s| s.path.clone()).filter(|_| news.was_gone) {
+            self.notices.push(Prompt::Files {
+                head: tr("The file of this book was gone"),
+                body: tr(
+                    "It was renamed, moved or deleted while the book was open. The book is safe: it is saved here now, and StoryLoom goes on with this file. If you have renamed or moved the old one, it does not get what you write from now on.",
+                ),
+                paths: vec![path],
+            });
+            ctx.request_repaint();
         }
         if news.no_backup {
             self.say(
@@ -366,10 +401,15 @@ impl App {
                 let ctx2 = ctx.clone();
                 let saver = Saver::new(file, self.places.backups(), move || ctx2.request_repaint());
                 s.move_to(path.clone(), saver, revision);
+                let password = self.new_key.as_ref().is_some_and(|n| revision >= n.revision);
                 self.prefs.opened(&path, clock::now());
                 (self.prompt, self.undecided) = (None, false);
                 self.remember();
-                self.say(ctx, format!("{} {}", tr("The book is now saved in"), names::spoken(&path)));
+                let mut message = format!("{} {}", tr("The book is now saved in"), names::spoken(&path));
+                if password {
+                    message = format!("{message}. {}", self.password_is_saved(ctx));
+                }
+                self.say(ctx, message);
             }
             Done::Moved(_, Err(e)) => self.prompt = Some(Prompt::NotSaved { error: Some(explain(&e).1) }),
             Done::SetAside(Ok(mine)) => {
@@ -390,65 +430,23 @@ impl App {
                 let body = format!(
                     "{} {}",
                     tr(
-                        "The book itself is protected, but some of its older backups can still be read without the password. Remove the password and set it again to try once more, or delete the old backups yourself; Settings, Safety shows where they are."
+                        "The book itself is protected, but some of its older backups can still be read without the password. StoryLoom tries again whenever the book is opened. You can also delete the old backups yourself; Settings, Safety shows where they are."
                     ),
                     explain(&e).1
                 );
                 let head = tr("Not all backups are protected").into();
-                self.prompt = Some(Prompt::Message { head, body });
+                self.notices.push(Prompt::Message { head, body });
             }
+            Done::Readable(paths) if paths.is_empty() => {}
+            Done::Readable(paths) => self.notices.push(Prompt::Files {
+                head: tr("Some copies can still be read"),
+                body: tr(
+                    "The book is protected now, but these files with the same book, or an earlier state of it, open without the password. StoryLoom does not touch them. Delete the ones you do not need any more.",
+                ),
+                paths,
+            }),
             Done::Missing(paths) => self.missing = paths,
         }
-    }
-
-    // --- password --------------------------------------------------------------------------
-
-    pub(super) fn change_password(&mut self, ctx: &Context, request: Request) {
-        let Some(s) = &self.session else { return };
-        let key = s.key.clone();
-        self.jobs.push(Job::start(ctx, None, move || Done::Key(request.key(key.as_ref()))));
-    }
-    fn key_is_ready(&mut self, result: Result<Option<loom_core::store::Key>, StoreError>) {
-        let Some(s) = &mut self.session else { return };
-        match result {
-            Ok(key) => {
-                self.new_key = Some(s.set_key(key));
-                if matches!(self.dialogs.open, Some(Dialog::Password(_))) {
-                    self.dialogs.open = None;
-                }
-                // The list must forget the title at once.
-                self.remember();
-            }
-            Err(e) => {
-                if let Some(Dialog::Password(d)) = &mut self.dialogs.open {
-                    d.waiting = false;
-                    d.error = Some(match e {
-                        StoreError::WrongPassword => tr("The old password is not right.").into(),
-                        e => explain(&e).1,
-                    });
-                }
-            }
-        }
-    }
-    /// The book is on disk with its new password: the backups may follow.
-    fn password_is_saved(&mut self, ctx: &Context) {
-        match self.encrypt_backups() {
-            Some(work) => {
-                self.jobs.push(Job::start(ctx, None, work));
-                self.say(ctx, tr("The book is protected with the new password."));
-            }
-            None if self.session.as_ref().is_some_and(|s| s.key.is_none()) => {
-                let message =
-                    tr("The password is removed. Earlier versions still open only with the old password.");
-                self.say(ctx, message);
-            }
-            None => self.say(ctx, tr("The book is protected with the new password.")),
-        }
-    }
-    pub(super) fn encrypt_backups(&self) -> Option<impl FnOnce() -> Done + Send + 'static> {
-        let s = self.session.as_ref()?;
-        let (backups, key, uid) = (self.places.backups()?, s.key.clone()?, s.book.uid.clone());
-        Some(move || Done::Encrypted(backups.encrypt_all(&uid, &key)))
     }
 
     // --- questions -------------------------------------------------------------------------
@@ -458,17 +456,29 @@ impl App {
         let facts = super::prompts::Facts {
             problem: self.session.as_ref().and_then(|s| s.problem.as_ref()),
             leaving: self.leaving.is_some(),
+            saving: self.session.as_ref().is_some_and(Session::is_saving),
+            new_password: self
+                .new_key
+                .as_ref()
+                .map(|_| self.session.as_ref().is_some_and(|s| s.key.is_some())),
             path: self.session.as_ref().and_then(|s| s.path.as_deref()),
             waiting: self.waiting(),
         };
         let answer = prompt.ui(ctx, t, &facts);
+        // "Keep mine" may have failed before she decided to decide later.
+        let undecided = matches!(prompt, Prompt::Changed { .. });
         if !matches!(answer, Answer::Close) {
             self.prompt = Some(prompt);
         }
         match answer {
             Answer::Stay => {}
             // Without an answer the book stays open.
-            Answer::Close => self.leaving = None,
+            Answer::Close => {
+                self.leaving = None;
+                if let Some(s) = self.session.as_ref().filter(|_| undecided) {
+                    s.discard_saves();
+                }
+            }
             Answer::Do(action) => {
                 (self.prompt, self.leaving) = (None, None);
                 self.act(ctx, action);
@@ -525,6 +535,8 @@ impl App {
     }
     fn set_mine_aside(&mut self, ctx: &Context) {
         let Some((s, path)) = self.session.as_ref().and_then(|s| Some((s, s.path.clone()?))) else { return };
+        // To keep hers may have been tried before. It must not happen behind her back now.
+        s.discard_saves();
         let (mut book, key) = (s.book.clone(), s.key.clone());
         book.uid.clear();
         let when = clock::now().replace('T', " ").replace(':', "");
@@ -546,7 +558,7 @@ impl App {
         if now - since < 1.0 {
             return ctx.request_repaint_after_secs((1.0 - (now - since)) as f32);
         }
-        let result = self.prefs.save(dir);
+        let result = self.prefs.save(dir, &self.stored);
         self.stored = Prefs::clone(&self.prefs);
         self.changed = None;
         if let Err(e) = result {

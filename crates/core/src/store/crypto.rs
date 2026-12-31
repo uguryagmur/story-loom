@@ -6,7 +6,12 @@
 use super::{StoreError, disk};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
-use std::{fmt, io};
+use std::{
+    fmt,
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
 use zeroize::Zeroizing;
 
 pub const MAGIC: [u8; 8] = *b"LOOMLOCK";
@@ -108,6 +113,13 @@ pub fn is_encrypted(bytes: &[u8]) -> bool {
     bytes.starts_with(&MAGIC)
 }
 
+/// Whether a file is an encrypted book, from its first bytes.
+pub fn has_password(path: &Path) -> io::Result<bool> {
+    let mut start = vec![];
+    File::open(path)?.take(MAGIC.len() as u64).read_to_end(&mut start)?;
+    Ok(is_encrypted(&start))
+}
+
 /// Encrypts `body` in place and returns the header that belongs before it.
 pub fn seal(key: &Key, body: &mut Vec<u8>) -> io::Result<[u8; HEADER]> {
     let mut head = Vec::with_capacity(HEADER);
@@ -129,29 +141,53 @@ pub fn seal(key: &Key, body: &mut Vec<u8>) -> io::Result<[u8; HEADER]> {
 
 /// Decrypts a whole file in place. Gives the archive inside and the key for saving.
 pub fn open<'a>(bytes: &'a mut [u8], password: Option<&str>) -> Result<(&'a [u8], Key), StoreError> {
-    let damaged = |what: &str| StoreError::Damaged(what.into());
-    if bytes.len() < HEADER + TAG {
-        return Err(damaged("the end is missing"));
-    }
-    let (head, body) = bytes.split_at_mut(HEADER);
+    let head = header(bytes)?;
     let number = |at| u32::from_le_bytes(field(head, at));
-    if u16::from_le_bytes(field(head, 8)) > VERSION {
-        return Err(StoreError::TooNew);
-    }
-    if disk::hash(&[&head[..CHECKED]]) != u64::from_le_bytes(field(head, CHECKED)) {
-        return Err(damaged("the start is broken"));
-    }
     let password = password.ok_or(StoreError::NeedsPassword)?;
     let cost = Cost { memory_kib: number(10), passes: number(14), lanes: number(18) };
     let key = Key::derive(password, field(head, 22), cost)?;
     if key.check != field(head, 38) {
         return Err(StoreError::WrongPassword);
     }
+    Ok((decrypt(bytes, &key)?, key))
+}
+
+/// Decrypts a file that was saved with this very key, such as a copy of the open book.
+pub fn open_with<'a>(bytes: &'a mut [u8], key: &Key) -> Result<&'a [u8], StoreError> {
+    let head = header(bytes)?;
+    if (key.salt, key.check) != (field(head, 22), field(head, 38)) {
+        return Err(StoreError::NeedsPassword);
+    }
+    decrypt(bytes, key)
+}
+
+fn damaged(what: &str) -> StoreError {
+    StoreError::Damaged(what.into())
+}
+
+/// The header, if this version can read it and it is whole.
+fn header(bytes: &[u8]) -> Result<&[u8], StoreError> {
+    if bytes.len() < HEADER + TAG {
+        return Err(damaged("the end is missing"));
+    }
+    let head = &bytes[..HEADER];
+    if u16::from_le_bytes(field(head, 8)) > VERSION {
+        return Err(StoreError::TooNew);
+    }
+    if disk::hash(&[&head[..CHECKED]]) != u64::from_le_bytes(field(head, CHECKED)) {
+        return Err(damaged("the start is broken"));
+    }
+    Ok(head)
+}
+
+/// The caller has checked the header.
+fn decrypt<'a>(bytes: &'a mut [u8], key: &Key) -> Result<&'a [u8], StoreError> {
+    let (head, body) = bytes.split_at_mut(HEADER);
     let nonce: [u8; 24] = field(head, NONCE);
     let (body, tag) = body.split_at_mut(body.len() - TAG);
     let tag: [u8; TAG] = field(tag, 0);
     key.cipher()
         .decrypt_inout_detached(&XNonce::from(nonce), head, (&mut *body).into(), &tag.into())
         .map_err(|_| damaged("its contents were changed or cut off"))?;
-    Ok((body, key))
+    Ok(body)
 }

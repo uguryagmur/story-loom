@@ -49,6 +49,14 @@ struct Loaded {
 struct FormatOnly {
     format: u64,
 }
+#[derive(Deserialize)]
+struct UidOnly {
+    book: BookUid,
+}
+#[derive(Deserialize)]
+struct BookUid {
+    uid: String,
+}
 
 /// What `Book` keeps to itself but has to be checked.
 #[derive(Deserialize)]
@@ -155,6 +163,15 @@ pub fn decode(bytes: &[u8]) -> Result<Book, StoreError> {
         asset.bytes = image.as_slice().into();
     }
     Ok(book)
+}
+
+/// The uid alone, much quicker than the whole book.
+pub fn uid(bytes: &[u8]) -> Result<String, StoreError> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| StoreError::NotABook)?;
+    let limit = MAX_JSON.min(bytes.len() as u64 * MAX_RATIO);
+    let json = unpack(&mut zip, "book.json", limit)?.ok_or(StoreError::NotABook)?;
+    let found = serde_json::from_slice::<UidOnly>(&json).map_err(|e| damaged(format!("book.json: {e}")))?;
+    Ok(found.book.uid)
 }
 
 /// `None` if the archive has no such file.

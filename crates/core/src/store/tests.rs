@@ -750,6 +750,68 @@ fn saving_over_stays_decided_when_newer_text_comes() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
+#[test]
+fn what_is_discarded_is_not_tried_again() {
+    let (dir, path, file) = new_file(None);
+    let theirs = format::encode(&retitled("Theirs")).unwrap();
+    fs::write(&path, &theirs).unwrap();
+    let blocked = disk::temp_path(&path);
+    fs::create_dir(&blocked).unwrap();
+    let (saver, ready) = saver(file, None);
+    saver.save_over(retitled("mine"), 1);
+    assert!(wait(&saver, &ready).result.is_err());
+    fs::remove_dir(&blocked).unwrap();
+    saver.discard();
+    saver.save(retitled("mine, later"), 2);
+    assert!(matches!(wait(&saver, &ready).result, Err(StoreError::ChangedOutside)), "not over theirs");
+    saver.discard();
+    saver.finish().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), *theirs);
+    assert!(only(dir.path(), &[path.file_name().unwrap().to_str().unwrap()]));
+}
+
+#[test]
+fn a_disk_that_does_not_answer_is_not_waited_for() {
+    let (_dir, _path, file) = new_file(None);
+    let (go_on, wait) = mpsc::channel::<()>();
+    let saver = Saver::new(file, None, move || _ = wait.recv());
+    saver.save(retitled("one"), 1);
+    while saver.poll().is_none() {
+        std::thread::yield_now();
+    }
+    let result = saver.finish_within(Duration::from_millis(50));
+    assert!(matches!(result, Err(StoreError::Io(e)) if e.kind() == ErrorKind::TimedOut));
+    drop(go_on);
+}
+
+#[test]
+fn a_file_that_has_gone_is_made_again_and_told_once() {
+    let (_dir, path, file) = new_file(None);
+    let (saver, ready) = saver(file, None);
+    fs::rename(&path, path.with_extension("moved")).unwrap();
+    for (revision, was_gone) in [(1, true), (2, false)] {
+        saver.save(retitled("mine"), revision);
+        let saved = wait(&saver, &ready);
+        assert!(saved.result.is_ok());
+        assert_eq!(saved.was_gone, was_gone);
+    }
+}
+
+#[test]
+fn the_uid_of_a_file_is_found_with_the_key_of_the_book() {
+    let (_dir, path, file) = new_file(Some(Key::cheap("p")));
+    let (key, uid) = (file.key.clone(), sample().uid);
+    assert_eq!(uid_of(&path, key.as_ref()).unwrap(), uid);
+    for other in [None, Some(Key::cheap("p"))] {
+        assert!(matches!(uid_of(&path, other.as_ref()), Err(StoreError::NeedsPassword)));
+    }
+    let (_dir, path, _file) = new_file(None);
+    assert_eq!(uid_of(&path, None).unwrap(), uid);
+    assert_eq!(uid_of(&path, key.as_ref()).unwrap(), uid);
+    fs::write(&path, "no book").unwrap();
+    assert!(uid_of(&path, None).is_err());
+}
+
 // --- backups -----------------------------------------------------------------------------
 
 fn backups(dir: &TempDir) -> (Backups, String) {
@@ -894,6 +956,68 @@ fn readable_backups_can_be_encrypted_later() {
     }
     assert_eq!(fs::read(folder.join("notes.txt")).unwrap(), b"mine");
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 5);
+}
+
+#[test]
+fn unsaved_changes_stay_for_good_and_keep_their_time() {
+    let (dir, path, _file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    let then = jiff::civil::date(2020, 5, 1).at(10, 0, 0, 0);
+    let kept = store.keep_unsaved(&retitled("kept"), None, then).unwrap();
+    let again = store.keep_unsaved(&retitled("kept, too"), None, then).unwrap();
+    fs::copy(&path, store.dir.join(&uid).join("2020-05-01T11-00.loom")).unwrap();
+    store.add(&uid, &path, jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0)).unwrap();
+    let list = store.list(&uid);
+    let seen: Vec<_> = list.iter().map(|b| (b.created.as_str(), b.unsaved)).collect();
+    // The regular copy of that day is the same as the book, so there was nothing to add.
+    assert_eq!(seen, [("2020-05-01T11:00", false), ("2020-05-01T10:01", true), ("2020-05-01T10:00", true)]);
+    fs::write(&path, format::encode(&retitled("New")).unwrap().as_slice()).unwrap();
+    store.add(&uid, &path, jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0)).unwrap();
+    assert!(kept.exists() && again.exists());
+
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    fs::File::options().write(true).open(&kept).unwrap().set_modified(time).unwrap();
+    store.encrypt_all(&uid, &Key::cheap("p")).unwrap();
+    assert_eq!(title(&kept, Some("p")), "kept");
+    assert_eq!(fs::metadata(&kept).unwrap().modified().unwrap(), time);
+}
+
+#[test]
+fn unsaved_changes_that_are_being_written_are_no_leftover() {
+    let (dir, path, _file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    let now = jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0);
+    let kept = fs::canonicalize(store.keep_unsaved(&retitled("kept"), None, now).unwrap()).unwrap();
+    let half = disk::temp_path(&kept);
+    fs::write(&half, "half").unwrap();
+    let lock = Lock::take(&kept).unwrap();
+    store.add(&uid, &path, now).unwrap();
+    assert!(half.exists());
+    drop(lock);
+    store.encrypt_all(&uid, &Key::cheap("p")).unwrap();
+    assert!(!half.exists());
+}
+
+/// Somebody looks at a version while all of them are encrypted: saving must not wait for that.
+#[test]
+fn a_new_backup_does_not_wait_for_the_encryption_of_the_old_ones() {
+    let (dir, path, _file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    let now = jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0);
+    store.add(&uid, &path, now).unwrap();
+    let read = BookFile::open(&store.list(&uid)[0].path, None).unwrap();
+    std::thread::scope(|scope| {
+        let work = scope.spawn(|| store.encrypt_all(&uid, &Key::cheap("p")));
+        std::thread::sleep(Duration::from_millis(100));
+        let start = std::time::Instant::now();
+        fs::write(&path, format::encode(&retitled("New")).unwrap().as_slice()).unwrap();
+        store.add(&uid, &path, now + jiff::Span::new().hours(1)).unwrap();
+        let took = start.elapsed();
+        drop(read);
+        work.join().unwrap().unwrap();
+        assert!(took < Duration::from_secs(3), "{took:?}");
+    });
+    assert_eq!(store.list(&uid).len(), 2);
 }
 
 #[test]

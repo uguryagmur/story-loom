@@ -143,8 +143,11 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
             let word = if books == 1 { tr("book") } else { tr("books") };
             quiet(ui, format!("{books} {word}"), t.muted);
         }
-        let word = if book.words == 1 { tr("word") } else { tr("words") };
-        quiet(ui, format!("{} {word}", widgets::number(book.words)), t.muted);
+        // Of a copy of a book with a password nothing is known.
+        if book.words > 0 || !book.title.is_empty() {
+            let word = if book.words == 1 { tr("word") } else { tr("words") };
+            quiet(ui, format!("{} {word}", widgets::number(book.words)), t.muted);
+        }
     }
     quiet(ui, when(&book.opened), t.muted);
     if book.rescued {
