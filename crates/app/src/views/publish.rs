@@ -48,7 +48,7 @@ impl Default for System {
         Self {
             save: Box::new(ask_where),
             open_picture: Box::new(ask_picture),
-            show_in_folder: Box::new(show),
+            show_in_folder: Box::new(|file| _ = crate::folder::show(file)),
         }
     }
 }
@@ -67,27 +67,6 @@ fn ask_where(format: Format, name: &str, folder: Option<&Path>) -> Option<PathBu
 fn ask_picture() -> Option<PathBuf> {
     let dialog = rfd::FileDialog::new().add_filter(tr("Images"), &["png", "jpg", "jpeg"]);
     dialog.set_title(tr("Choose a cover")).pick_file()
-}
-
-/// Opens the folder with the file manager of the system.
-fn show(file: &Path) {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(windows) {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
-    let mut command = std::process::Command::new(program);
-    if cfg!(target_os = "macos") {
-        command.arg("-R").arg(file);
-    } else {
-        command.arg(file.parent().unwrap_or(file));
-    }
-    if let Ok(mut child) = command.spawn() {
-        // Somebody has to wait for it, or it stays behind as a dead process.
-        std::thread::spawn(move || child.wait());
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

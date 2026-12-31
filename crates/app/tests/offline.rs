@@ -1,6 +1,7 @@
 //! StoryLoom cannot open an internet connection, even if some code in it tried to.
 //! Only addresses of this computer are used here.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
+#![allow(unsafe_code)]
 
 use std::{
     io::ErrorKind,
@@ -23,6 +24,33 @@ fn the_guard_refuses_the_internet_and_nothing_else() {
     refused(UdpSocket::bind("127.0.0.1:0").and_then(|s| s.send_to(b"?", here)).map(drop));
     // The desktop needs these for windows and file dialogs.
     UnixStream::pair().expect("local sockets still work");
+    #[cfg(target_os = "linux")]
+    no_way_around();
+}
+
+/// Sockets can be opened without the system call `socket` of 64-bit programs.
+#[cfg(target_os = "linux")]
+fn no_way_around() {
+    let error = |result: i64| (result, std::io::Error::last_os_error().raw_os_error());
+    let mut settings = [0_u8; 120];
+    // SAFETY: the kernel writes at most the 120 bytes of its io_uring_params.
+    let ring = error(unsafe { libc::syscall(libc::SYS_io_uring_setup, 1, settings.as_mut_ptr()) });
+    assert_eq!(ring, (-1, Some(libc::ENOSYS)));
+    #[cfg(target_arch = "x86_64")]
+    {
+        // SAFETY: opens a socket, or fails.
+        let x32 = error(unsafe { libc::syscall(0x4000_0000 | libc::SYS_socket, libc::AF_INET, 1, 0) });
+        assert_eq!(x32, (-1, Some(libc::EACCES)));
+        // Only where the kernel knows 32-bit programs; elsewhere the instruction ends the process.
+        if std::path::Path::new("/proc/sys/abi/vsyscall32").exists() {
+            let mut result = 20_i64; // getpid
+            // SAFETY: getpid takes nothing and changes nothing but the result.
+            unsafe {
+                std::arch::asm!("int 0x80", inout("rax") result, out("r8") _, out("r9") _, out("r10") _, out("r11") _);
+            }
+            assert_eq!(result as i32, -libc::EACCES);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]

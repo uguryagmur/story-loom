@@ -7,6 +7,7 @@
 # APPIMAGETOOL and APPIMAGE_RUNTIME name the two files of the AppImage project; without them
 # they are downloaded once, with fixed versions and checksums.
 set -euo pipefail
+shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
 out=$(realpath -m "${1:-target/packages}")
 target=$(rustc -vV | sed -n 's/^host: //p')
@@ -26,8 +27,11 @@ fetch() { # address, SHA-256 → path of the file
     if [ ! -f "$file" ]; then
         mkdir -p "$(dirname "$file")"
         curl --proto '=https' -sSfL --retry 3 -o "$file.new" "$1"
-        echo "$2  $file.new" | sha256sum --check --quiet >&2
         mv "$file.new" "$file"
+    fi
+    if ! echo "$2  $file" | sha256sum --check --quiet >&2; then
+        rm "$file"
+        return 1
     fi
     echo "$file"
 }
