@@ -23,6 +23,10 @@ impl Camera {
     pub fn jump_to(&mut self, (scale, offset): (f32, f32)) {
         *self = Self { scale, offset, goal: None };
     }
+    /// Changes the goal, or the place if it stands still.
+    pub fn shift_to(&mut self, to: (f32, f32)) {
+        if self.goal.is_some() { self.glide_to(to) } else { self.jump_to(to) }
+    }
     /// Moves towards the goal. Returns whether there is more to go.
     pub fn step(&mut self, dt: f32) -> bool {
         let Some((scale, offset)) = self.goal else { return false };
@@ -44,13 +48,14 @@ impl Camera {
 /// The left edges of all scenes and the end of the last one, in widths of an average scene.
 pub type Edges = Rc<[f32]>;
 
-/// With `by_length`, a scene takes as much room as it has words; short and empty ones keep
-/// enough to be seen.
-pub fn edges(story: &Story, by_length: bool) -> Edges {
+/// With `by_length` = 1, a scene takes as much room as it has words; short and empty ones keep
+/// enough to be seen. With 0 all are equal; anything between is on the way.
+pub fn edges(story: &Story, by_length: f32) -> Edges {
     let n = story.scenes.len();
     let words: u32 = story.scenes.iter().map(|s| s.words).sum();
     let mean = words as f32 / n.max(1) as f32;
-    let size = |words: u32| if by_length && mean > 0.0 { 0.3 + 0.7 * words as f32 / mean } else { 1.0 };
+    let long = |words: u32| if mean > 0.0 { 0.3 + 0.7 * words as f32 / mean } else { 1.0 };
+    let size = |words: u32| lerp(1.0..=long(words), by_length);
     let mut out = Vec::with_capacity(n + 1);
     let mut x = 0.0;
     out.push(x);
@@ -134,6 +139,28 @@ impl Axis {
     pub fn all(&self) -> (f32, f32) {
         (self.fit().min(MOST), 0.0)
     }
+    /// Whether a camera shows everything.
+    pub fn is_whole(&self, camera: (f32, f32)) -> bool {
+        camera.0 <= self.fit().min(MOST) * 1.001
+    }
+    /// Whether the scenes have the same places on both lines.
+    pub fn same_line(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.edges, &other.edges)
+    }
+    /// The part of the line on screen; the whole line runs from 0 to 1.
+    pub fn window(&self) -> Rangef {
+        let at = |x: f32| (x - self.x(0)) / (self.total() * self.scale);
+        Rangef::new(at(self.area.min).max(0.0), at(self.area.max).min(1.0))
+    }
+    /// The camera that shows a part of the line, given like [`Axis::window`].
+    pub fn framed(&self, window: Rangef) -> (f32, f32) {
+        let room = |at: f32| if at <= 0.0 || at >= 1.0 { MARGIN } else { 0.0 };
+        let span = self.area.span() - room(window.min) - room(window.max);
+        let scale = span / (window.span() * self.total()).max(0.01);
+        let left = MARGIN - room(window.min);
+        let to = self.moved((scale, 0.0));
+        (to.scale, to.keep(window.min * self.total() * to.scale + left))
+    }
     /// The camera that fills the screen with some scenes.
     pub fn close_up(&self, scenes: &Range<usize>) -> (f32, f32) {
         let (from, to) = (self.edges[scenes.start.min(self.len())], self.edges[scenes.end.min(self.len())]);
@@ -212,6 +239,18 @@ mod tests {
     }
 
     #[test]
+    fn a_part_of_the_line_becomes_the_window() {
+        let a = axis(300, (50.0, 4000.0));
+        let same = a.framed(a.window());
+        assert!((same.0 - 50.0).abs() < 0.01 && (same.1 - 4000.0).abs() < 1.0, "{same:?}");
+        let b = axis(300, a.framed(Rangef::new(0.0, 0.5)));
+        assert!((b.x(150) - b.area.max).abs() < 0.5 && b.offset == 0.0);
+        let c = axis(300, a.framed(Rangef::new(0.25, 0.5)));
+        assert!((c.window().min - 0.25).abs() < 1e-3 && (c.window().max - 0.5).abs() < 1e-3);
+        assert!(a.is_whole(a.framed(Rangef::new(0.0, 1.0))) && !a.is_whole((50.0, 0.0)));
+    }
+
+    #[test]
     fn long_scenes_take_more_room() {
         let scene = |words| loom_core::story::Stitch {
             id: loom_core::NodeId(words as u64),
@@ -221,11 +260,12 @@ mod tests {
         };
         let mut s = Story::default();
         s.scenes = vec![scene(0), scene(3000)];
-        let e = edges(&s, true);
+        let e = edges(&s, 1.0);
         assert!(e[1] >= 0.25 && e[2] - e[1] > 4.0 * e[1]);
-        assert_eq!(edges(&s, false)[..], [0.0, 1.0, 2.0]);
+        assert_eq!(edges(&s, 0.0)[..], [0.0, 1.0, 2.0]);
+        assert!(edges(&s, 0.5)[1] > e[1] && edges(&s, 0.5)[1] < 1.0, "glides");
         s.scenes[1].words = 0;
-        assert_eq!(edges(&s, true)[..], [0.0, 1.0, 2.0], "nothing written yet");
+        assert_eq!(edges(&s, 1.0)[..], [0.0, 1.0, 2.0], "nothing written yet");
     }
 
     #[test]

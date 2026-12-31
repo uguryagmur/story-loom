@@ -1,28 +1,46 @@
-//! The books of the series with their chapters and scenes: the ruler for everything below.
+//! The books of the series with their parts, chapters and scenes: the ruler for everything
+//! below.
 
 use crate::{
     cx::Cx,
     i18n::tr,
     icons, theme, tree,
-    views::loom::layer::{About, Detail, Layer, Stage, Target},
+    views::loom::{
+        card,
+        layer::{About, Detail, Layer, Stage, Target},
+    },
     widgets,
 };
 use eframe::egui::*;
 use loom_core::{
-    NodeId, Rgb,
+    NodeId, NodeKind, Rgb,
     story::{Story, Stretch},
 };
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
-const BOOK: f32 = 34.0;
-const CHAPTER: f32 = 24.0;
-const SCENE: f32 = 26.0;
 const GAP: f32 = 3.0;
+/// Height of a scene, and when there is room for its title.
+const SCENE: f32 = 26.0;
+const TITLED: f32 = 46.0;
+/// Chapters narrower than this are drawn as one band with numbers, like a ruler.
+const BAND: f32 = 4.0;
+/// A name is cut off only if this much of it can be read.
+const READABLE: f32 = 58.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    Books,
+    Parts,
+    Chapters,
+    Scenes,
+}
 
 struct Bar {
     stretch: Stretch,
     name: String,
     color: Rgb,
+    /// How the reader counts it. A book has one only in a series.
+    number: Option<usize>,
     /// How much of the goal is written.
     done: Option<f32>,
 }
@@ -30,7 +48,10 @@ struct Bar {
 #[derive(Default)]
 pub struct Books {
     books: Vec<Bar>,
+    parts: Vec<Bar>,
     chapters: Vec<Bar>,
+    /// Scenes are wide enough for their titles.
+    titled: bool,
 }
 
 /// The colour of a book: its own, or the next of the palette.
@@ -39,94 +60,218 @@ pub fn color_of(book: &loom_core::Book, volume: NodeId) -> Rgb {
     book.get_volume(volume).and_then(|v| v.color).unwrap_or(Rgb::nth(nth + 1))
 }
 
+/// The bars on screen.
+fn seen<'a>(bars: &'a [Bar], stage: &Stage) -> &'a [Bar] {
+    let from = bars.partition_point(|b| b.stretch.scenes.end <= stage.shown.start);
+    let to = bars.partition_point(|b| b.stretch.scenes.start < stage.shown.end);
+    &bars[from..to.max(from)]
+}
+
+/// Brightness of a stretch: full if any of its scenes is in focus. The others stay readable,
+/// because the ruler tells where one is.
+fn light(stage: &Stage, scenes: &Stretch) -> f32 {
+    scenes.scenes.clone().map(|i| stage.focus.scene(i)).fold(0.4, f32::max)
+}
+
 impl Books {
-    fn row(stage: &Stage, row: usize) -> Rangef {
-        let tops = [0.0, BOOK + GAP, BOOK + CHAPTER + 2.0 * GAP];
-        let top = stage.body.top() + tops[row];
-        Rangef::new(top, top + [BOOK, CHAPTER, SCENE][row])
+    /// The lines from top to bottom with their heights. Books without parts have no line for them.
+    fn lines(&self) -> impl Iterator<Item = (Line, f32)> {
+        let scene = if self.titled { TITLED } else { SCENE };
+        let all = [(Line::Books, 34.0), (Line::Parts, 20.0), (Line::Chapters, 23.0), (Line::Scenes, scene)];
+        let parts = !self.parts.is_empty();
+        all.into_iter().filter(move |l| parts || l.0 != Line::Parts)
     }
-    fn rect(stage: &Stage, stretch: &Stretch, row: usize) -> Rect {
-        Rect::from_x_y_ranges(stage.axis.cells(&stretch.scenes), Self::row(stage, row))
+    fn line(&self, stage: &Stage, line: Line) -> Rangef {
+        let mut top = stage.body.top();
+        for (l, height) in self.lines() {
+            if l == line {
+                return Rangef::new(top, top + height);
+            }
+            top += height + GAP;
+        }
+        Rangef::new(top, top)
+    }
+    fn rect(&self, stage: &Stage, stretch: &Stretch, line: Line) -> Rect {
+        Rect::from_x_y_ranges(stage.axis.cells(&stretch.scenes), self.line(stage, line))
     }
 
-    fn bar(&self, p: &Painter, stage: &Stage, bar: &Bar, row: usize) {
-        let gap = if row == 0 { 1.5 } else { 0.75 };
-        let rect = Self::rect(stage, &bar.stretch, row).shrink2(vec2(gap, 0.0));
-        if rect.width() < 0.5 {
-            return;
-        }
+    fn book(&self, p: &Painter, stage: &Stage, bar: &Bar) {
         let t = &stage.t;
+        let full = self.rect(stage, &bar.stretch, Line::Books);
+        let gap = if full.width() > 6.0 { 1.0 } else { 0.0 };
+        let rect = full.shrink2(vec2(gap, 0.0));
         let target = Some(Target::Node(bar.stretch.id));
-        let light = bar.stretch.scenes.clone().map(|i| stage.focus.scene(i)).fold(0.0, f32::max);
-        let strong = if row == 0 { 1.0 } else { 0.0 };
-        let mut fill =
-            theme::mix(t.wash(bar.color), t.tint(bar.color), strong * if t.dark() { 0.3 } else { 0.72 });
+        let light = light(stage, &bar.stretch);
+        let mut fill = theme::mix(t.wash(bar.color), t.tint(bar.color), if t.dark() { 0.48 } else { 0.8 });
         if stage.hovered == target {
-            fill = theme::mix(fill, t.tint(bar.color), 0.2);
+            fill = theme::mix(fill, t.tint(bar.color), 0.35);
         }
-        let radius = (rect.width() / 3.0).min(if row == 0 { 9.0 } else { 5.0 });
+        let radius = (rect.width() / 3.0).min(9.0);
         p.rect_filled(rect, radius, stage.dimmed(fill, light));
-        if let Some(done) = bar.done.filter(|_| rect.width() > 40.0) {
-            let line = Rect::from_min_max(
-                pos2(rect.left() + 9.0, rect.bottom() - 5.0),
-                rect.right_bottom() - vec2(9.0, 3.0),
-            );
-            p.rect_filled(line, 1.0, Color32::from_white_alpha(50));
-            p.rect_filled(line.with_max_x(line.left() + line.width() * done), 1.0, theme::BRAND_GOLD);
-        }
         if stage.selected == target {
             p.rect_stroke(rect, radius, Stroke::new(2.0, t.accent), StrokeKind::Inside);
         }
+        let ink = stage.dimmed(if t.dark() { t.text } else { t.raised }, light);
         // The name stays in sight while the bar reaches out of the window.
-        let seen = rect.intersect(stage.clip).shrink2(vec2(10.0, 0.0));
-        if seen.width() > 22.0 {
-            let on_book = if t.dark() { t.text } else { t.raised };
-            let name = if row == 0 {
-                widgets::title(&bar.name, 14.5, stage.dimmed(on_book, light))
-            } else {
-                widgets::text(&bar.name, 11.5, 500.0, stage.dimmed(t.tint(bar.color), light))
-            };
-            let line = p.layout_job(one_line(name, seen.width()));
-            let at = pos2(
-                seen.left(),
-                rect.center().y - line.size().y / 2.0 - if bar.done.is_some() { 2.0 } else { 0.0 },
+        let seen = rect.intersect(stage.clip);
+        let rise = if bar.done.is_some() && seen.width() > 40.0 { 2.0 } else { 0.0 };
+        let y = rect.center().y - rise;
+        if let Some(number) = bar.number.filter(|_| seen.width() < 30.0) {
+            // Too short for a name: the number tells which book this stretch is from.
+            if seen.width() >= 8.0 {
+                card::numeral(p, pos2(seen.center().x, y), number, 12.5, ink);
+            }
+            return;
+        }
+        // A smaller name, or one without the number before it, is better than half a name.
+        let (plain, signed) = (11.0, if bar.number.is_some() { 32.0 } else { 11.0 });
+        let fits = |(size, left): (f32, f32)| {
+            let name = card::line(p, widgets::title(&bar.name, size, ink), seen.width() - left - 9.0);
+            (left, name)
+        };
+        let mut tries = [(14.5, signed), (12.5, signed), (12.5, plain)].into_iter().map(fits);
+        let (left, name) = tries.find(|(_, name)| !name.elided).unwrap_or_else(|| fits((12.5, signed)));
+        if let Some(number) = bar.number.filter(|_| left == signed) {
+            let at = pos2(seen.left() + 17.0, y);
+            p.circle_stroke(at, 8.5, Stroke::new(1.0, ink.gamma_multiply(0.7)));
+            card::numeral(p, at, number, 11.5, ink);
+        }
+        if !name.elided || seen.width() - left > READABLE * 0.7 {
+            p.galley(pos2(seen.left() + left, y - name.size().y / 2.0), name, ink);
+        }
+        if let Some(done) = bar.done.filter(|_| seen.width() > 40.0) {
+            let line = Rect::from_min_max(
+                pos2(rect.left() + 10.0, rect.bottom() - 5.0),
+                rect.right_bottom() - vec2(10.0, 3.0),
             );
-            p.galley(at, line, t.text);
+            p.rect_filled(line, 1.0, stage.dimmed(Color32::from_white_alpha(56), light));
+            let gold = stage.dimmed(theme::BRAND_GOLD, light);
+            p.rect_filled(line.with_max_x(line.left() + line.width() * done), 1.0, gold);
+        }
+    }
+
+    /// Parts and chapters: with their name if it fits, otherwise with their number. Chapters
+    /// that are too narrow for that become a band with a number now and then.
+    fn row(&self, p: &Painter, stage: &Stage, bars: &[Bar], line: Line) {
+        let (t, y) = (&stage.t, self.line(stage, line));
+        let bars = seen(bars, stage);
+        let scenes: usize = bars.iter().map(|b| b.stretch.scenes.len()).sum();
+        let mean = scenes as f32 / bars.len().max(1) as f32 * stage.axis.scale;
+        let every = [1, 2, 5, 10, 20, 50, 100].into_iter().find(|n| *n as f32 * mean >= 24.0).unwrap_or(200);
+        let mut band: Option<(Rangef, Color32)> = None;
+        let mut signs = vec![];
+        for bar in bars {
+            let cell = stage.axis.cells(&bar.stretch.scenes);
+            let light = light(stage, &bar.stretch);
+            let ink = stage.dimmed(t.tint(bar.color), light);
+            let wash = if line == Line::Parts {
+                theme::mix(t.bg, t.tint(bar.color), if t.dark() { 0.34 } else { 0.3 })
+            } else {
+                t.wash(bar.color)
+            };
+            if cell.span() < BAND {
+                let fill = stage.dimmed(wash, light);
+                match &mut band {
+                    Some((x, c)) if *c == fill && cell.min - x.max < 0.5 => x.max = cell.max,
+                    _ => {
+                        if let Some((x, c)) = band.replace((cell, fill)) {
+                            p.rect_filled(Rect::from_x_y_ranges(x, y), 0.0, c);
+                        }
+                    }
+                }
+                if let Some(n) = bar.number.filter(|n| n.is_multiple_of(every)) {
+                    signs.push((cell, n, ink));
+                }
+                continue;
+            }
+            let rect = Rect::from_x_y_ranges(cell, y).shrink2(vec2(0.75, 0.0));
+            let target = Some(Target::Node(bar.stretch.id));
+            let radius = (rect.width() / 3.0).min(5.0);
+            let fill = if stage.hovered == target { theme::mix(wash, t.tint(bar.color), 0.2) } else { wash };
+            p.rect_filled(rect, radius, stage.dimmed(fill, light));
+            if stage.selected == target {
+                p.rect_stroke(rect, radius, Stroke::new(2.0, t.accent), StrokeKind::Inside);
+            }
+            let seen = rect.intersect(stage.clip).shrink2(vec2(7.0, 0.0));
+            if seen.width() > 16.0 {
+                let name = widgets::text(&bar.name, 11.5, 550.0, ink);
+                let name = card::line(p, name, seen.width());
+                if !name.elided || seen.width() > READABLE {
+                    p.galley(pos2(seen.left(), y.center() - name.size().y / 2.0), name, ink);
+                    continue;
+                }
+            }
+            if let Some(n) = bar.number.filter(|n| n.is_multiple_of(every) && rect.width() > 9.0) {
+                let at = pos2(rect.center().x, y.center());
+                p.text(at, Align2::CENTER_CENTER, n, FontId::proportional(11.0), ink);
+            }
+        }
+        if let Some((x, c)) = band {
+            p.rect_filled(Rect::from_x_y_ranges(x, y), 0.0, c);
+        }
+        for (cell, n, ink) in signs {
+            p.vline(cell.center(), y.max - 5.0..=y.max, Stroke::new(1.0, ink));
+            let at = pos2(cell.center(), y.min + 9.0);
+            p.text(at, Align2::CENTER_CENTER, n, FontId::proportional(10.0), ink);
         }
     }
 
     fn scenes(&self, p: &Painter, cx: &Cx, stage: &Stage) {
-        let (t, row) = (&stage.t, Self::row(stage, 2));
+        let (t, y) = (&stage.t, self.line(stage, Line::Scenes));
         for i in stage.shown.clone() {
             let s = &stage.story.scenes[i];
-            let gap = (stage.axis.scale * 0.08).min(1.5);
-            let rect = Rect::from_x_y_ranges(stage.axis.cells(&(i..i + 1)), row).shrink2(vec2(gap, 0.0));
+            let gap = (stage.axis.scale * 0.07).min(1.5);
+            let rect = Rect::from_x_y_ranges(stage.axis.cells(&(i..i + 1)), y).shrink2(vec2(gap, 0.0));
             let target = Some(Target::Node(s.id));
-            let fill = if stage.hovered == target { t.hover } else { t.raised };
-            p.rect_filled(rect, 5.0, stage.at_scene(fill, i));
-            let foot = rect.with_min_y(rect.bottom() - 3.0);
-            p.rect_filled(foot, 1.5, stage.at_scene(widgets::status_color(t, s.status), i));
-            let stroke =
-                if stage.selected == target { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.line) };
-            p.rect_stroke(rect, 5.0, stroke, StrokeKind::Inside);
-            if stage.detail == Detail::Titles {
+            let radius = (rect.width() / 4.0).min(6.0);
+            let (hovered, selected) = (stage.hovered == target, stage.selected == target);
+            let fill = if selected { theme::mix(t.raised, t.selection, 0.6) } else { t.raised };
+            p.rect_filled(rect, radius, stage.at_scene(fill, i));
+            let foot = Rect::from_x_y_ranges(
+                rect.x_range().shrink((rect.width() * 0.12).min(6.0)),
+                rect.bottom() - 5.0..=rect.bottom() - 2.5,
+            );
+            p.rect_filled(foot, 1.2, stage.at_scene(widgets::status_color(t, s.status), i));
+            let edge = match (selected, hovered) {
+                (true, _) => Stroke::new(2.0, t.accent),
+                (_, true) => Stroke::new(1.0, t.accent),
+                _ => Stroke::new(1.0, stage.at_scene(t.line, i)),
+            };
+            p.rect_stroke(rect, radius, edge, StrokeKind::Inside);
+            let seen = rect.intersect(stage.clip).shrink2(vec2(8.0, 0.0));
+            if self.titled && seen.width() > 24.0 {
                 let n = cx.book.node(s.id);
-                let title = if n.title.trim().is_empty() { tr("Untitled scene") } else { &n.title };
-                let color = stage.at_scene(t.text, i);
-                let line =
-                    p.layout_job(one_line(widgets::text(title, 11.5, 500.0, color), rect.width() - 12.0));
-                p.galley(pos2(rect.left() + 6.0, rect.center().y - line.size().y / 2.0 - 1.0), line, color);
+                let empty = n.title.trim().is_empty();
+                let ink = stage.at_scene(if empty { t.muted } else { t.text }, i);
+                let title = if empty { tr("Untitled scene") } else { &n.title };
+                let title = card::lines(p, widgets::text(title, 11.5, 550.0, ink), seen.width(), 2);
+                p.with_clip_rect(stage.clip.intersect(rect)).galley(
+                    pos2(seen.left(), rect.top() + 6.0),
+                    title,
+                    ink,
+                );
             }
         }
     }
-}
 
-fn one_line(text: RichText, width: f32) -> text::LayoutJob {
-    let style = Style::default();
-    let mut job = text::LayoutJob::default();
-    text.append_to(&mut job, &style, FontSelection::Default, Align::Center);
-    job.wrap = text::TextWrapping::truncate_at_width(width.max(1.0));
-    job
+    /// Too many to tell apart: one strip that shows how far along they are.
+    fn strip(&self, p: &Painter, stage: &Stage) {
+        let y = self.line(stage, Line::Scenes);
+        let row = Rangef::new(y.min + 5.0, y.max - 9.0);
+        let mut shape = Mesh::default();
+        let status = |i: usize| widgets::status_color(&stage.t, stage.story.scenes[i].status);
+        stage.runs(
+            |i| stage.at_scene(status(i), i),
+            |x, c| shape.add_colored_rect(Rect::from_x_y_ranges(x, row), c),
+        );
+        p.add(shape);
+        if let Some(Target::Node(id)) = stage.selected
+            && let Some(at) = stage.story.position(id)
+        {
+            let mark = Rect::from_center_size(pos2(stage.axis.middle(at), row.center()), vec2(5.0, 20.0));
+            p.rect(mark, 2.5, stage.t.accent, Stroke::new(1.0, stage.t.bg), StrokeKind::Outside);
+        }
+    }
 }
 
 impl Layer for Books {
@@ -139,16 +284,24 @@ impl Layer for Books {
         }
     }
     fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
-        let titles = tree::titles(cx.book);
+        let numbers: HashMap<NodeId, Option<usize>> = tree::rows(cx.book)
+            .iter()
+            .filter(|r| r.kind != NodeKind::Scene)
+            .map(|r| (r.id, r.number))
+            .collect();
+        let colors: Vec<Rgb> = cx.book.volumes().iter().map(|v| color_of(cx.book, *v)).collect();
         let bar = |stretch: &Stretch| {
-            let volume = cx.book.volume_of(stretch.id);
-            let name = titles.get(&stretch.id).map(|t| t.name.clone()).unwrap_or_default();
-            Bar { stretch: stretch.clone(), name, color: color_of(cx.book, volume), done: None }
+            let number = numbers.get(&stretch.id).copied().flatten();
+            let color = colors[story.scenes[stretch.scenes.start].book];
+            let name = tree::name(cx.book, stretch.id, number);
+            Bar { stretch: stretch.clone(), name, color, number, done: None }
         };
-        self.books = story.books.iter().map(bar).collect();
-        self.chapters = story.chapters.iter().map(bar).collect();
+        let bars = |list: &[Stretch]| list.iter().map(bar).collect::<Vec<_>>();
+        (self.books, self.parts, self.chapters) =
+            (bars(&story.books), bars(&story.parts), bars(&story.chapters));
         for bar in &mut self.books {
             let id = bar.stretch.id;
+            bar.number = cx.book.is_series().then(|| card::book_index(cx.book, id) + 1);
             // Of all its stretches the longest shows the goal.
             let stretches = || story.books.iter().filter(|b| b.id == id).map(|b| b.scenes.clone());
             let longest = stretches().max_by_key(ExactSizeIterator::len);
@@ -157,68 +310,47 @@ impl Layer for Books {
                 let goal = cx.book.node(id).word_goal.filter(|g| *g > 0);
                 bar.done = goal.map(|g| (written as f32 / g as f32).min(1.0));
             }
-            if bar.name.is_empty() {
-                bar.name = cx.book.name().into();
-            }
         }
     }
     fn height(&self) -> f32 {
-        if self.books.is_empty() { 0.0 } else { BOOK + CHAPTER + SCENE + 2.0 * GAP }
+        if self.books.is_empty() { 0.0 } else { self.lines().map(|l| l.1 + GAP).sum::<f32>() - GAP }
     }
     fn empty(&self) -> &'static str {
         tr("Add a scene to see your story here.")
     }
 
     fn head(&mut self, ui: &mut Ui, _: &mut Cx, stage: &Stage) {
-        for (row, name) in [tr("Books"), tr("Chapters"), tr("Scenes")].into_iter().enumerate() {
-            let y = Self::row(stage, row).center();
+        self.titled = stage.detail == Detail::Titles;
+        for (line, _) in self.lines() {
+            let name = match line {
+                Line::Books if self.books.iter().any(|b| b.number.is_some()) => tr("Books"),
+                Line::Books => tr("Book"),
+                Line::Parts => tr("Parts"),
+                Line::Chapters => tr("Chapters"),
+                Line::Scenes => tr("Scenes"),
+            };
+            let at = pos2(stage.head.left() + 16.0, self.line(stage, line).center());
             let font = FontId::proportional(12.0);
-            ui.painter().text(
-                pos2(stage.head.left() + 16.0, y),
-                Align2::LEFT_CENTER,
-                name,
-                font,
-                stage.t.muted,
-            );
+            ui.painter().text(at, Align2::LEFT_CENTER, name, font, stage.t.muted);
         }
     }
 
     fn paint(&self, p: &Painter, cx: &Cx, stage: &Stage) {
-        for (row, bars) in [&self.books, &self.chapters].into_iter().enumerate() {
-            for bar in bars.iter().filter(|b| stage.is_shown(&b.stretch.scenes)) {
-                self.bar(p, stage, bar, row);
-            }
-        }
-        if stage.detail >= Detail::Scenes {
-            return self.scenes(p, cx, stage);
-        }
-        // Too many to tell apart: one strip that shows how far along they are.
-        let row = Self::row(stage, 2).shrink(7.0);
-        let mut run: Option<(f32, Color32)> = None;
-        for i in stage.shown.clone() {
-            let color = stage.at_scene(widgets::status_color(&stage.t, stage.story.scenes[i].status), i);
-            match run {
-                Some((_, c)) if c == color => {}
-                _ => {
-                    if let Some((from, c)) = run {
-                        p.rect_filled(Rect::from_x_y_ranges(from..=stage.axis.x(i), row), 0.0, c);
-                    }
-                    run = Some((stage.axis.x(i), color));
-                }
-            }
-        }
-        if let Some((from, c)) = run {
-            p.rect_filled(Rect::from_x_y_ranges(from..=stage.axis.x(stage.shown.end), row), 0.0, c);
-        }
+        seen(&self.books, stage).iter().for_each(|bar| self.book(p, stage, bar));
+        self.row(p, stage, &self.parts, Line::Parts);
+        self.row(p, stage, &self.chapters, Line::Chapters);
+        if stage.detail >= Detail::Scenes { self.scenes(p, cx, stage) } else { self.strip(p, stage) }
     }
 
     fn hit(&self, _: &Cx, stage: &Stage, at: Pos2) -> Option<Target> {
-        let row = (0..3).find(|r| Self::row(stage, *r).contains(at.y))?;
+        let line = self.lines().map(|l| l.0).find(|l| self.line(stage, *l).contains(at.y))?;
         let scene = stage.axis.at(at.x)?;
-        let id = match row {
-            0 => Story::around(&stage.story.books, scene)?.id,
-            1 => Story::around(&stage.story.chapters, scene)?.id,
-            _ => stage.story.scenes[scene].id,
+        let story = stage.story;
+        let id = match line {
+            Line::Books => Story::around(&story.books, scene)?.id,
+            Line::Parts => Story::around(&story.parts, scene)?.id,
+            Line::Chapters => Story::around(&story.chapters, scene)?.id,
+            Line::Scenes => story.scenes[scene].id,
         };
         Some(Target::Node(id))
     }
@@ -226,10 +358,39 @@ impl Layer for Books {
     fn place(&self, stage: &Stage, target: Target) -> Option<Rect> {
         let Target::Node(id) = target else { return None };
         if let Some(i) = stage.story.position(id) {
-            return Some(Self::rect(stage, &Stretch { id, scenes: i..i + 1 }, 2));
+            return Some(self.rect(stage, &Stretch { id, scenes: i..i + 1 }, Line::Scenes));
         }
-        let rows = [&self.books, &self.chapters].into_iter().enumerate();
-        let mut bars = rows.flat_map(|(row, bars)| bars.iter().map(move |b| (row, b)));
-        bars.find(|(_, b)| b.stretch.id == id).map(|(row, b)| Self::rect(stage, &b.stretch, row))
+        let lines =
+            [(&self.books, Line::Books), (&self.parts, Line::Parts), (&self.chapters, Line::Chapters)];
+        lines.into_iter().find_map(|(bars, line)| {
+            // Of several stretches the longest: there is the name.
+            let mine = bars.iter().filter(|b| b.stretch.id == id);
+            mine.max_by_key(|b| b.stretch.scenes.len()).map(|b| self.rect(stage, &b.stretch, line))
+        })
+    }
+
+    fn named(&self, cx: &Cx, stage: &Stage, say: &mut dyn FnMut(Target, Rect, &str)) {
+        let lines =
+            [(&self.books, Line::Books), (&self.parts, Line::Parts), (&self.chapters, Line::Chapters)];
+        for (bars, line) in lines {
+            for bar in seen(bars, stage) {
+                let rect = self.rect(stage, &bar.stretch, line);
+                if rect.width() > 14.0 {
+                    say(Target::Node(bar.stretch.id), rect, &bar.name);
+                }
+            }
+        }
+        if stage.detail >= Detail::Scenes {
+            for i in stage.shown.clone() {
+                let id = stage.story.scenes[i].id;
+                let title = &cx.book.node(id).title;
+                let title = if title.trim().is_empty() { tr("Untitled scene") } else { title };
+                say(
+                    Target::Node(id),
+                    self.rect(stage, &Stretch { id, scenes: i..i + 1 }, Line::Scenes),
+                    title,
+                );
+            }
+        }
     }
 }
