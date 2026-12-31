@@ -55,6 +55,7 @@ impl Outline {
         }
         self.tab(ui, cx, desk, &shown);
 
+        self.columns.fit(ui, cx.book.language);
         let places = self.columns.places();
         let width = places.last().map_or(0.0, |p| p.left + p.width);
         let view = Rect::from_min_max(area.min + vec2(0.0, HEAD), area.max - vec2(0.0, FOOT));

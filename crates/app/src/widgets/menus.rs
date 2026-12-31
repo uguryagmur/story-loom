@@ -14,6 +14,19 @@ pub(super) enum Sign<'a> {
 pub fn keys(ctx: &Context, shortcut: &KeyboardShortcut) -> String {
     let key = mirror::on_the_key(shortcut.logical_key);
     let keys = ctx.format_shortcut(&KeyboardShortcut::new(shortcut.modifiers, key));
+    // The name of an arrow would be English in every language.
+    let arrow = match key {
+        Key::ArrowLeft => "←",
+        Key::ArrowRight => "→",
+        Key::ArrowUp => "↑",
+        Key::ArrowDown => "↓",
+        _ => "",
+    };
+    let before = keys.strip_suffix(key.name()).or_else(|| keys.strip_suffix(key.symbol_or_name()));
+    let keys = match before {
+        Some(before) if !arrow.is_empty() => format!("{before}{arrow}"),
+        _ => keys,
+    };
     if mirror::on() { format!("\u{2066}{keys}\u{2069}") } else { keys }
 }
 pub(super) fn list_row(
@@ -110,4 +123,19 @@ pub fn dropdown(ui: &mut Ui, t: &Theme, icon: &str, name: &str, label: &str, wid
     let arrow = pos2(rect.right() - 13.0, rect.center().y);
     ui.painter().text(arrow, Align2::CENTER_CENTER, icons::CHEVRON_DOWN, FontId::proportional(12.0), t.faint);
     named(r, name).on_hover_text(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrows_are_written_as_signs() {
+        let ctx = Context::default();
+        let said = |modifiers, key| keys(&ctx, &KeyboardShortcut::new(modifiers, key));
+        assert_eq!(said(Modifiers::NONE, Key::ArrowRight), "→");
+        assert!(said(Modifiers::ALT, Key::ArrowUp).ends_with('↑'));
+        assert!(!said(Modifiers::ALT, Key::ArrowUp).contains("Up"));
+        assert_eq!(said(Modifiers::NONE, Key::F2), "F2");
+    }
 }

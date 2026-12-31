@@ -4,7 +4,8 @@
 use super::{LoomView, card, layer::Target};
 use crate::{
     cx::Cx,
-    i18n::{count, tr},
+    filter_bar::dropdown_width,
+    i18n::{count, fill, tr},
     icons,
     theme::Theme,
     tree, widgets,
@@ -171,7 +172,7 @@ impl LoomView {
             } else {
                 count!(all, "{on} of {n} book", "{on} of {n} books", on = on)
             };
-            let width = room.min(134.0);
+            let width = dropdown_width(ui, &label, room);
             let button = widgets::dropdown(ui, &t, icons::LIBRARY, tr("Books to show"), &label, width);
             Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0).show(
                 |ui| {
@@ -232,7 +233,7 @@ impl LoomView {
         ui.spacing_mut().item_spacing.x = 6.0;
         if let Some((label, color)) = self.selected.and_then(|target| self.what(cx, story, target)) {
             let sign = |p: &Painter, at: Pos2| _ = p.circle_filled(at, 4.5, color.unwrap_or(t.accent));
-            if pill(&mut ui, &t, sign, &label, tr("Let go##of what is selected")).clicked() {
+            if pill(&mut ui, &t, sign, &label, None, tr("Let go##of what is selected")).clicked() {
                 self.selected = None;
             }
         }
@@ -240,15 +241,16 @@ impl LoomView {
             p.text(at, Align2::CENTER_CENTER, icons::EYE_OFF, FontId::proportional(13.0), t.muted);
         };
         if !self.hidden.is_empty() {
-            let label = count!(self.hidden.len(), "{n} book hidden", "{n} books hidden");
-            if pill(&mut ui, &t, off, &label, tr("Show all books")).clicked() {
+            let (n, label) =
+                (self.hidden.len(), count!(self.hidden.len(), "{n} book hidden", "{n} books hidden"));
+            if pill(&mut ui, &t, off, &label, Some(n), tr("Show all books")).clicked() {
                 self.hidden.clear();
             }
         }
         let layers = self.rows.iter().skip(1).filter(|r| !Self::shows(cx.prefs, &*r.layer)).count();
         if layers > 0 {
             let label = count!(layers, "{n} layer hidden", "{n} layers hidden");
-            if pill(&mut ui, &t, off, &label, tr("Show all layers")).clicked() {
+            if pill(&mut ui, &t, off, &label, Some(layers), tr("Show all layers")).clicked() {
                 cx.prefs.loom.hidden.clear();
             }
         }
@@ -259,7 +261,7 @@ impl LoomView {
         let t = &cx.theme;
         let scenes = |name: &str, n: usize| {
             let name = if name.trim().is_empty() { tr("Without a name") } else { name };
-            format!("{name} · {}", count!(n, "{n} scene", "{n} scenes"))
+            fill("{name} · {scenes}", &[("name", &name), ("scenes", &count!(n, "{n} scene", "{n} scenes"))])
         };
         Some(match target {
             Target::Node(id) => {
@@ -283,7 +285,7 @@ impl LoomView {
             Target::Link(id) => {
                 let link = cx.book.links.iter().find(|l| l.id == id)?;
                 let [from, to] = [link.from, link.to].map(|s| card::scene_name(cx.book, s));
-                (format!("{from}  →  {to}"), None)
+                (fill("{from}  →  {to}", &[("from", &from), ("to", &to)]), None)
             }
         })
     }
@@ -305,7 +307,7 @@ fn order(ui: &mut Ui, cx: &mut Cx, wide: bool) {
     let label = orders.iter().find(|o| o.0 == now).map_or("", |o| o.2);
     let words = widgets::line(ui, widgets::text(label, 13.0, 500.0, t.text), f32::INFINITY).size().x;
     let most = if ui.available_width() > 400.0 { 180.0 } else { 126.0 };
-    let width = (words + 36.0).clamp(100.0, most);
+    let width = (words + 36.0).min(most);
     let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, width);
     widgets::menu(&button, 160.0, |ui| {
         for (order, _, label) in orders.into_iter().rev() {
@@ -368,10 +370,24 @@ fn book_switch(ui: &mut Ui, t: &Theme, number: usize, b: &BookSwitch, most: f32)
     r
 }
 
-/// A sign with a cross. `action` names what a click on it does.
-fn pill(ui: &mut Ui, t: &Theme, sign: impl FnOnce(&Painter, Pos2), label: &str, action: &str) -> Response {
+/// A sign with a cross. `action` names what a click on it does. With a `number`, that is all it
+/// says in little room.
+fn pill(
+    ui: &mut Ui,
+    t: &Theme,
+    sign: impl FnOnce(&Painter, Pos2),
+    label: &str,
+    number: Option<usize>,
+    action: &str,
+) -> Response {
     let room = (ui.available_width() - 62.0).clamp(20.0, 260.0);
-    let line = widgets::line(ui, widgets::text(label, 12.5, 550.0, t.text), room);
+    let line = |s: &str| widgets::line(ui, widgets::text(s, 12.5, 550.0, t.text), room);
+    let (mut line, short) = (line(label), number.map(|n| line(&widgets::number(n))));
+    let mut hint = action.to_owned();
+    if let Some(short) = short.filter(|_| line.elided) {
+        line = short;
+        hint = format!("{label}\n{action}");
+    }
     let (rect, r) = ui.allocate_exact_size(vec2(line.size().x + 54.0, 28.0), Sense::click());
     let fill = if r.hovered() { t.hover } else { t.raised };
     ui.painter().add(t.shadow(10).as_shape(rect, 14.0));
@@ -382,5 +398,5 @@ fn pill(ui: &mut Ui, t: &Theme, sign: impl FnOnce(&Painter, Pos2), label: &str, 
     let (at, ink) = (pos2(rect.right() - 15.0, rect.center().y), if r.hovered() { t.text } else { t.muted });
     ui.painter().text(at, Align2::CENTER_CENTER, icons::X, FontId::proportional(13.0), ink);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{action}: {label}")));
-    r.on_hover_text(action)
+    r.on_hover_text(hint)
 }

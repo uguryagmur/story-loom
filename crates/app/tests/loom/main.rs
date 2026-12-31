@@ -3,7 +3,9 @@
 mod characters;
 mod common;
 mod first_minute;
+mod languages;
 mod links;
+mod look;
 mod notes;
 mod pictures;
 mod places;

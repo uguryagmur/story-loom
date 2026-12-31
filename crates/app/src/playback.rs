@@ -2,7 +2,7 @@
 
 use crate::{
     cx::{Cx, Playhead},
-    filter_bar::dropdown_width,
+    filter_bar::{DROPDOWN_ICON, dropdown_width},
     i18n::tr,
     icons,
     theme::mix,
@@ -394,9 +394,6 @@ fn name(ui: &mut Ui, cx: &mut Cx) {
     }
 }
 
-/// What the icon of a dropdown takes.
-const ICON: f32 = 22.0;
-
 /// Story or reading order: both side by side, or a menu when there is little room.
 fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
     let (t, mut order) = (cx.theme, cx.nav.playhead.order);
@@ -412,7 +409,7 @@ fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
         return changed.inner.then_some(order);
     }
     let label = orders.iter().find(|o| o.0 == order).map_or("", |o| o.2);
-    let width = dropdown_width(ui, label, 190.0) - ICON;
+    let width = dropdown_width(ui, label, 190.0) - DROPDOWN_ICON;
     let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, width);
     let mut picked = None;
     widgets::menu(&button, 160.0, |ui| {
@@ -427,8 +424,11 @@ fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
 
 fn slider(ui: &mut Ui, cx: &mut Cx, line: &Line) {
     let (t, count) = (cx.theme, line.shown.len());
-    // Leaves room for the button beside it and the name of the scene.
-    let width = ((ui.available_width() - 40.0) * 0.55).clamp(80.0, 380.0);
+    // Leaves room for the button beside it and the name of the scene, or of the whole.
+    let name = [tr("The whole story"), tr("The whole book")]
+        .map(|s| widgets::line(ui, widgets::text(s, 13.5, 600.0, t.text), f32::INFINITY).size().x);
+    let room = ui.available_width() - 40.0;
+    let width = (room * 0.55).min(room - name[0].max(name[1]) - 12.0).clamp(80.0, 380.0);
     let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
     let last = count.saturating_sub(1);
     let track = Rect::from_center_size(rect.center(), vec2(width - 16.0, 4.0));
@@ -491,7 +491,8 @@ fn follow_menu(ui: &mut Ui, cx: &mut Cx, most: f32) {
     people.sort_by(|a, b| lang::compare(cx.book.language, &a.1, &b.1));
     let now = cx.nav.playhead.follow.and_then(|f| people.iter().find(|p| p.0 == f)).map(|p| p.1.clone());
     let label = now.as_deref().unwrap_or(tr("Everyone##instead of following one character"));
-    let width = dropdown_width(ui, label, most);
+    // A long name is shortened, the word for all is not.
+    let width = dropdown_width(ui, label, if now.is_none() { 220.0 } else { most });
     let button = widgets::dropdown(ui, &t, icons::ROUTE, tr("Follow a character"), label, width);
     widgets::menu(&button, 200.0, |ui| {
         if widgets::menu_choice(ui, &t, "", tr("Everyone##instead of following one character"), now.is_none())

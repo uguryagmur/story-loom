@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::{number, tr},
+    i18n::{fill, number, tr},
     playback,
     theme::mix,
     views::publish::books::spine,
@@ -96,7 +96,9 @@ fn beat_labels(ui: &Ui, book: &Book, wide: f32, drag: Option<Drag>) -> Vec<Label
         .map(|(i, b)| {
             let name = if b.name.trim().is_empty() { tr("Without a name") } else { &b.name };
             let (at, name) = match drag {
-                Some(Drag::Beat { index, at }) if index == i => (at, format!("{name} · {}", percent(at))),
+                Some(Drag::Beat { index, at }) if index == i => {
+                    (at, fill("{name} · {part}", &[("name", &name), ("part", &percent(at))]))
+                }
                 _ => (b.at, name.into()),
             };
             // The colour is not known here; it comes with painting.

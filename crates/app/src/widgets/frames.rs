@@ -27,8 +27,9 @@ pub fn empty(
         ui.add_space(6.0);
         ui.label(title(head, 21.0, t.text));
         ui.scope(|ui| {
-            ui.set_max_width(ui.available_width().min(420.0));
-            ui.label(text(body, 14.0, 400.0, t.muted));
+            let body = text(body, 14.0, 400.0, t.muted);
+            ui.set_max_width(balanced(ui, &body, ui.available_width().min(420.0)));
+            ui.label(body);
         });
         if let Some((icon, label)) = action {
             ui.add_space(8.0);
@@ -36,6 +37,23 @@ pub fn empty(
         }
     });
     clicked
+}
+/// The least width in which a text needs no more lines than in `most`: so its last line is not
+/// a single word.
+fn balanced(ui: &Ui, text: &RichText, most: f32) -> f32 {
+    let lines = |width: f32| {
+        let text = WidgetText::from(text.clone());
+        text.into_galley(ui, Some(TextWrapMode::Wrap), width, TextStyle::Body).rows.len()
+    };
+    let (wanted, mut low, mut high) = (lines(most), most * 0.5, most);
+    if wanted < 2 {
+        return most;
+    }
+    for _ in 0..5 {
+        let middle = ((low + high) / 2.0).round();
+        if lines(middle) > wanted { low = middle } else { high = middle }
+    }
+    high
 }
 /// The widths of dialogs: for a few fields or a list, and for lists with something beside them.
 pub const DIALOG: f32 = 560.0;
@@ -95,4 +113,28 @@ pub fn split(ui: &mut Ui, t: &Theme, name: &str, ratio: &mut f32, min: f32) -> [
     let r = r.on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
     r.widget_info(|| WidgetInfo::labeled(Role::Splitter, true, name));
     [all.with_max_x(bar.left()), all.with_min_x(bar.right())]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_as_narrow_as_its_lines_allow() {
+        let rows = |ui: &Ui, text: &RichText, width| {
+            let text = WidgetText::from(text.clone());
+            text.into_galley(ui, Some(TextWrapMode::Wrap), width, TextStyle::Body).rows.len()
+        };
+        let body = RichText::new("Every scene is a card. Add one, and move the cards until it works.");
+        let mut out = Context::default().run_ui(RawInput::default(), |ui| {
+            let whole = body.clone();
+            let most = (100..2000).map(|w| w as f32).find(|w| rows(ui, &whole, *w) == 1).unwrap() - 5.0;
+            assert_eq!(rows(ui, &body, most), 2);
+            let width = balanced(ui, &body, most);
+            assert!(width < most * 0.7, "{width} of {most}");
+            assert_eq!(rows(ui, &body, width), 2);
+            assert_eq!(balanced(ui, &RichText::new("Short"), 420.0), 420.0);
+        });
+        out.textures_delta.clear();
+    }
 }

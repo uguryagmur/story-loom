@@ -7,7 +7,7 @@ use storyloom::{
     app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind, views::loom::layer::Target,
 };
 
-pub type Ui = Harness<'static, Option<App>>;
+pub use super::look::Ui;
 
 /// Making it takes a while, copying it does not.
 pub fn huge() -> Book {
