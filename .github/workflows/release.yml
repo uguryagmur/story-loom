@@ -1,0 +1,213 @@
+# Releases (docs/releasing.md). A push to the branch `release` whose version in Cargo.toml has no
+# release yet tests every system, makes and starts its packages, and publishes those that passed,
+# with their checksums in SHA256SUMS. Run again (by hand, or with "Re-run failed jobs"), it adds
+# what is still missing. Started by hand it rehearses: the packages are at the bottom of the page
+# of the run, to try them. Their names carry no version, so that the website can link to
+# releases/latest/download/NAME.
+name: Release
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: do everything but publish
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# A release never waits behind a rehearsal, nor is a waiting one replaced by it.
+concurrency:
+  group: ${{ (github.ref != 'refs/heads/release' || inputs.dry_run) && format('rehearsal-{0}', github.ref) || 'release' }}
+  cancel-in-progress: false
+
+env:
+  # Anything but a push to `release` or an explicit order only rehearses.
+  DRY_RUN: ${{ (github.ref != 'refs/heads/release' || inputs.dry_run) && '1' || '' }}
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: What is to be built
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      # The commit of this run, not the branch's tip: "Re-run" of an old run would else publish
+      # old code under a newer version number.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/release/plan.sh | tee -a "$GITHUB_OUTPUT"
+
+  # What is the same on every system: nothing is published without it.
+  checks:
+    name: Checks
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.commit }}
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, target: aarch64-apple-darwin }
+          - { arch: x86_64, target: x86_64-apple-darwin }
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
+      - name: Tests
+        # Once: they run on the processor of this machine.
+        if: matrix.arch == 'arm64'
+        run: python3 tools/test.py
+      - run: packaging/macos/package.sh ${{ matrix.arch }} packages
+      - name: Double click on a book, with the app from the image
+        run: |
+          hdiutil attach -nobrowse packages/*.dmg
+          packaging/macos/smoke.sh /Volumes/StoryLoom/StoryLoom.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-${{ matrix.arch }}
+          path: packages/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Keep the line ends of the files
+        run: git config --global core.autocrlf false
+      - *checkout
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Tests
+        run: python tools/test.py
+      - run: packaging\windows\package.ps1 packages
+        shell: pwsh
+      - name: Double click on a book, with the program from the zip
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item packages\*.zip) "$env:RUNNER_TEMP\unpacked"
+          packaging\windows\smoke.ps1 (Get-ChildItem -Recurse "$env:RUNNER_TEMP\unpacked" StoryLoom.exe).FullName
+      - name: Install, double click on a book, remove
+        shell: pwsh
+        run: packaging\windows\smoke-setup.ps1 (Get-Item packages\*-setup.exe).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: packages/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    # The oldest system the program runs on: it needs at least this version of the C library.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - *checkout
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: A screen in memory
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb xauth x11-xkb-utils libegl1 libgl1 libgl1-mesa-dri \
+            libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2
+      - name: Tests
+        run: python3 tools/test.py
+      - run: packaging/linux/package.sh packages
+      - name: Start the AppImage, the .tar.gz and the .deb with a book
+        run: |
+          tar -xf packages/*.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/StoryLoom-linux-x86_64/install.sh"
+          sudo apt-get install -qy ./packages/*.deb
+          xvfb-run -a -s "-screen 0 1280x820x24" \
+            packaging/linux/smoke.sh packages/*.AppImage ~/.local/bin/storyloom /usr/bin/storyloom
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: packages/*
+          if-no-files-found: error
+
+  # Whichever system passed goes in; the notes name the rest. publish.sh refuses a first release
+  # that lacks one.
+  publish:
+    name: Publish
+    needs: [plan, checks, macos, windows, linux]
+    if: >-
+      !cancelled() && needs.checks.result == 'success' &&
+      (needs.macos.result == 'success' || needs.windows.result == 'success' || needs.linux.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write # for the attestation
+      attestations: write
+    steps:
+      # The tip of the branch: a repair of these scripts or of the notes counts at once.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          LINUX: ${{ needs.linux.result }}
+        run: |
+          # Of the Mac's two packages one may have passed alone.
+          [ "$MACOS" = success ] || rm -f packages/StoryLoom-macos-*
+          [ "$WINDOWS" = success ] || rm -f packages/StoryLoom-windows-*
+          [ "$LINUX" = success ] || rm -f packages/StoryLoom-linux-*
+          .github/release/publish.sh "$VERSION" "$COMMIT" packages
+      # Says which run built a file. Never in the way of a release.
+      - name: Attest
+        if: env.DRY_RUN == ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/StoryLoom-*

@@ -1,7 +1,7 @@
 # Installs StoryLoom without questions, opens a book with the command that a double click on a
 # .loom file runs, and removes it again.
 #
-#     packaging\windows\smoke-setup.ps1 <StoryLoom-…-windows-setup.exe>
+#     packaging\windows\smoke-setup.ps1 <StoryLoom-windows-x64-setup.exe>
 param([Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference = "Stop"
 $quiet = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"

@@ -1,0 +1,60 @@
+# Once a month: when main has something new and its tests are green, opens a pull request into
+# `release`. Merging it releases (release.yml). It uses only the token of the workflow; the
+# repository must allow Actions to open pull requests (docs/releasing.md).
+name: Monthly release pull request
+
+on:
+  schedule:
+    - cron: "17 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: only say what the pull request would hold
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  propose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      # Everything, with the tags, and with the right to push the branch `monthly-release`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Propose
+        shell: bash # stops at the first failure, in a pipe too
+        run: |
+          git rev-parse -q --verify origin/release >/dev/null ||
+            { echo "::notice::there is no release branch yet (docs/releasing.md)"; exit 0; }
+          .github/release/green.sh "$(git rev-parse origin/main)" ||
+            { echo "::warning::main is not green, so nothing is proposed"; exit 0; }
+          git config user.name "StoryLoom release"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          code=0
+          version=$(.github/release/prepare.sh | tail -n 1) || code=$?
+          [ "$code" = 3 ] && exit 0
+          [ "$code" = 0 ] || exit "$code"
+          git log --oneline -n 50 origin/release..HEAD
+          git diff origin/release -- CHANGELOG.md
+          if [ "$DRY_RUN" = true ]; then
+            echo "DRY RUN: would propose $version"; exit 0
+          fi
+          # An open pull request holds the notes as the owner has put them: it is left as it is.
+          if [ -n "$(gh pr list --head monthly-release --base release --json number --jq '.[].number')" ]; then
+            echo "::notice::the pull request is still open; merge or close it first"; exit 0
+          fi
+          git push -f origin monthly-release
+          gh pr create --head monthly-release --base release --title "Release StoryLoom $version" \
+            --body "Merging this releases version $version. First check the section in CHANGELOG.md: it becomes the release notes, so put it into plain words (edit the file on the branch monthly-release)."

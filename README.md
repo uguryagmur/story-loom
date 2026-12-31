@@ -8,7 +8,15 @@ StoryLoom is a quiet desktop studio for novelists, for macOS, Windows and Linux.
 
 ## Install
 
-Downloads will be on the [releases page](https://github.com/uguryagmur/story-loom/releases). The first release is in preparation; until then, build it from source.
+**Download it from the [website](https://storyloom.uguryagmur.com/#download)** or the [releases page](https://github.com/uguryagmur/story-loom/releases/latest).
+
+| System | File | First start |
+|---|---|---|
+| **Mac**, macOS 11 or later | `StoryLoom-macos-arm64.dmg` for an Apple chip, `StoryLoom-macos-x86_64.dmg` for Intel; drag StoryLoom into Applications | macOS says that it cannot check StoryLoom: close the message, then **Open Anyway** in System Settings, Privacy & Security |
+| **Windows** 10 or 11, 64-bit | `StoryLoom-windows-x64-setup.exe`, or `StoryLoom-windows-x64.zip` to run it without installing | “Windows protected your PC”: **More info**, then **Run anyway** |
+| **Linux** x86_64 from 2024 on (glibc 2.39) | `.deb` for Ubuntu, Debian and Mint; `.tar.gz` with `install.sh`, or `.AppImage`, for all others | |
+
+The warnings come because the files are not signed with a paid certificate. StoryLoom never connects to the internet, so it does not tell you about new versions: your version is in the settings, and [CHANGELOG.md](CHANGELOG.md) says what is new. Install the new one over the old; your books stay as they are.
 
 ## Build
 

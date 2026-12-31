@@ -1,5 +1,6 @@
 # Builds StoryLoom for Windows: an installer that also connects .loom files, and a .zip with
-# the program, which runs from any folder. Needs Inno Setup 6.3 or later.
+# the program, which runs from any folder. The website links to their names, so they have no
+# version. Needs Inno Setup 6.3 or later.
 #
 #     packaging\windows\package.ps1 [folder]     the folder is target\packages if none is given
 param([string]$Out = "target\packages")
@@ -26,7 +27,7 @@ New-Item -ItemType Directory $files | Out-Null
 Copy-Item $program "$files\StoryLoom.exe"
 Copy-Item -Recurse assets\dictionaries "$files\dictionaries"
 python packaging\licences.py "$files\Licences" $target
-Compress-Archive -Force -Path $files -DestinationPath "$Out\StoryLoom-$version-windows.zip"
+Compress-Archive -Force -Path $files -DestinationPath "$Out\StoryLoom-windows-x64.zip"
 
 $inno = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")
 $iscc = $inno | Where-Object { Test-Path $_ } | Select-Object -First 1
