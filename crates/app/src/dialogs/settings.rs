@@ -122,7 +122,7 @@ impl Settings {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 ui.vertical(|ui| {
-                    ui.set_width(150.0);
+                    ui.set_width(self.wide(ui));
                     ui.spacing_mut().item_spacing.y = 2.0;
                     self.pages(
                         ui,
@@ -156,6 +156,14 @@ impl Settings {
     }
 
     /// `series` is none without a book, otherwise whether it is a series.
+    /// The list is as wide as its longest name.
+    fn wide(&self, ui: &Ui) -> f32 {
+        let names =
+            [tr("Appearance"), tr("Writing"), tr("This book"), tr("This series"), tr("Safety"), tr("About")];
+        let wide = |s| widgets::line(ui, widgets::text(s, 13.5, 600.0, Color32::PLACEHOLDER), 220.0).size().x;
+        names.into_iter().map(|s| wide(s) + 60.0).fold(150.0, f32::max)
+    }
+
     fn pages(&mut self, ui: &mut Ui, t: &Theme, series: Option<bool>) {
         let project = if series == Some(true) { tr("This series") } else { tr("This book") };
         let pages = [
@@ -516,7 +524,7 @@ fn safety(ui: &mut Ui, t: &Theme, on: &mut On, shell: &Shell) {
                     on.command(Command::Say(tr!("The folder could not be opened: {reason}", reason = e)));
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(Label::new(widgets::text(names::spoken(path), 13.0, 500.0, t.text)).truncate())
+                    ui.add(Label::new(widgets::text(super::file(path), 13.0, 500.0, t.text)).truncate())
                         .on_hover_text(path.display().to_string());
                 });
             });

@@ -17,6 +17,9 @@ use storyloom::{
     views::{Views, loom::layer::Target},
 };
 
+#[path = "dialogs/fit.rs"]
+mod fit;
+
 struct Desk {
     session: Session,
     prefs: Prefs,
@@ -266,16 +269,25 @@ fn go(h: &mut Ui, scene: NodeId) {
     h.run_steps(30);
 }
 
-/// The fonts for these come from the operating system.
-const NO_FONT: [Language; 3] = [Language::Chinese, Language::Japanese, Language::Korean];
-
+/// Every text has room in the smallest window, in every language.
 fn in_languages(part: usize) {
-    let all = Language::ALL.into_iter().filter(|l| !NO_FONT.contains(l));
-    for language in all.skip(part).step_by(4) {
+    // Those of a system would differ from one computer to the next.
+    storyloom::fonts::fix(include_bytes!("../../../assets/test-fonts/cjk.otf"));
+    for language in Language::ALL.into_iter().skip(part).step_by(4) {
         i18n::set(language);
-        let mut h = open(vec2(1100.0, 720.0), ThemeKind::Light);
+        let mut h = open(vec2(820.0, 560.0), ThemeKind::Light);
         let mut stations = 0;
-        tour(&mut h, |_, _| stations += 1);
+        tour(&mut h, |h, name| {
+            stations += 1;
+            // The loom looks after its own texts, and matches are cut to one line.
+            if !name.starts_with("loom") && !name.starts_with("find") {
+                fit::check(
+                    &h.output().shapes,
+                    &[tr("The whole story"), tr("Everyone##instead of following one character")],
+                    &format!("{language:?}, {name}"),
+                );
+            }
+        });
         assert_eq!(stations, 34);
         assert_eq!(i18n::language(), language, "nothing leaves another language behind");
     }
@@ -296,6 +308,24 @@ fn every_language_can_be_shown_3() {
 #[test]
 fn every_language_can_be_shown_4() {
     in_languages(3);
+}
+
+#[test]
+fn the_buttons_of_a_question_stay_in_sight_in_a_low_window() {
+    i18n::set(Language::German);
+    let size = vec2(820.0, 400.0);
+    let mut h = open(size, ThemeKind::Light);
+    show(&mut h, BEHIND, Some(Dialog::Password(Password::new(true))));
+    let cancel = h.get_by_role_and_label(Role::Button, tr("Cancel")).rect();
+    assert!(cancel.bottom() < size.y - 20.0 && cancel.height() > 28.0, "{cancel:?}");
+    // The mouse, not an action: a field below must not get the click.
+    for pressed in [true, false] {
+        let button = PointerButton::Primary;
+        h.event(Event::PointerMoved(cancel.center()));
+        h.event(Event::PointerButton { pos: cancel.center(), button, pressed, modifiers: Modifiers::NONE });
+        h.run_steps(2);
+    }
+    assert!(h.state().dialogs.open.is_none());
 }
 
 #[test]
@@ -344,13 +374,16 @@ fn letters_go_to_a_language() {
     assert_eq!(s.book.language, now);
 }
 
-/// `SHOTS=themes` or `SHOTS=stretched` (or both) writes target/shots/words-*.png.
+/// `SHOTS=themes`, `SHOTS=small` or `SHOTS=stretched` (or several) writes target/shots/words-*.png, and with
+/// `MENUS=de,ar` target/shots/<code>/words-*.png in these languages.
 #[test]
 #[ignore = "writes pictures instead of checking anything"]
 fn pictures() {
-    let wanted = std::env::var("SHOTS").unwrap_or("themes,stretched".into());
+    let wanted = std::env::var("SHOTS").unwrap_or("themes,small,stretched".into());
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
-    std::fs::create_dir_all(&dir).unwrap();
+    let menus = std::env::var("MENUS").unwrap_or("en".into());
+    let menus: Vec<_> =
+        Language::ALL.into_iter().filter(|l| menus.split(',').any(|m| m == l.code())).collect();
     let (normal, small) = (vec2(1280.0, 800.0), vec2(820.0, 560.0));
     let mut kinds = vec![];
     if wanted.contains("themes") {
@@ -358,19 +391,33 @@ fn pictures() {
         kinds.push(("dark", ThemeKind::Dark, normal, false));
         kinds.push(("parchment", ThemeKind::Parchment, normal, false));
     }
+    if wanted.contains("small") {
+        kinds.push(("small", ThemeKind::Light, small, false));
+    }
     if wanted.contains("stretched") {
         kinds.push(("long", ThemeKind::Light, normal, true));
         kinds.push(("long-small", ThemeKind::Light, small, true));
     }
     std::thread::scope(|s| {
         for (kind, theme, size, long) in kinds {
-            let dir = &dir;
+            let (dir, menus) = (&dir, &menus);
             s.spawn(move || {
-                i18n::stretch(long);
-                let mut h = open(size, theme);
-                tour(&mut h, |h, name| {
-                    h.render().unwrap().save(dir.join(format!("words-{name}-{kind}.png"))).unwrap();
-                });
+                storyloom::fonts::fix(include_bytes!("../../../assets/test-fonts/cjk.otf"));
+                for language in menus {
+                    // English stands in the folder itself.
+                    let dir = if menus.len() == 1 && language.code() == "en" {
+                        dir
+                    } else {
+                        &dir.join(language.code())
+                    };
+                    std::fs::create_dir_all(dir).unwrap();
+                    i18n::set(*language);
+                    i18n::stretch(long);
+                    let mut h = open(size, theme);
+                    tour(&mut h, |h, name| {
+                        h.render().unwrap().save(dir.join(format!("words-{name}-{kind}.png"))).unwrap();
+                    });
+                }
             });
         }
     });

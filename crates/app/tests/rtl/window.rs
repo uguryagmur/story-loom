@@ -170,6 +170,36 @@ fn a_dialog_is_mirrored_and_used() {
     assert!(h.query_by_label(tr("Light##theme")).is_none());
 }
 
+/// "loom.كتاب" would be the name of another file.
+#[test]
+fn a_file_is_read_from_left_to_right() {
+    use eframe::egui::Shape;
+    let mut h = open(Language::Arabic, Book::default(), View::Write);
+    h.state_mut().as_mut().unwrap().session = None;
+    h.run_steps(4);
+    press(&mut h, Modifiers::COMMAND, Key::N);
+    h.run_steps(12);
+    fn lines(shape: &Shape, out: &mut Vec<String>) {
+        match shape {
+            Shape::Vec(all) => all.iter().for_each(|s| lines(s, out)),
+            Shape::Text(t) => {
+                for row in &t.galley.rows {
+                    let mut glyphs: Vec<_> = row.glyphs.iter().map(|g| (g.pos.x, g.chr)).collect();
+                    glyphs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    out.push(glyphs.into_iter().map(|g| g.1).collect());
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut all = vec![];
+    h.output().shapes.iter().for_each(|s| lines(&s.shape, &mut all));
+    let file: Vec<_> = all.iter().filter(|l| l.contains("StoryLoom") && l.contains("loom")).collect();
+    let [file] = file[..] else { panic!("{all:?}") };
+    let place = |part: &str| file.find(part).unwrap_or_else(|| panic!("{part} in {file}"));
+    assert!(place("StoryLoom") < place(".loom"), "{file}");
+}
+
 #[test]
 fn arrow_keys_go_where_they_point() {
     let mut h = open(Language::Arabic, sample::book(), View::Board);

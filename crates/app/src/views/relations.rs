@@ -292,19 +292,26 @@ impl RelationsView {
     /// The legend and the way through the story.
     fn story(&mut self, ui: &mut Ui, cx: &mut Cx) -> Moment {
         let t = cx.theme;
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let options = [(false, "", tr("Hide##verb")), (true, "", tr("Fade##verb"))];
-                widgets::segmented(ui, &t, &mut self.fade, &options);
-                let label = tr("Who and what is not there##before the switch Hide or Fade");
-                let label = widgets::text(label, 12.0, 450.0, t.muted);
-                let wide = widgets::line(ui, label.clone(), f32::INFINITY).size().x + 24.0;
-                if ui.available_width() > kinds::legend_width(ui) + wide {
-                    ui.label(label);
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    kinds::legend(ui, &t, &mut self.hidden)
-                });
+        // The legend gets a second row where the switch beside it leaves too little room.
+        let options = [(false, "", tr("Hide##verb")), (true, "", tr("Fade##verb"))];
+        let switch: f32 = options
+            .iter()
+            .map(|o| {
+                widgets::line(ui, widgets::text(o.2, 12.5, 600.0, t.text), f32::INFINITY).size().x + 28.0
+            })
+            .sum();
+        let rows = if kinds::two_rows(ui, ui.available_width() - switch - 16.0) { 2.0 } else { 1.0 };
+        let size = vec2(ui.available_width(), rows * kinds::LEGEND_ROW);
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            widgets::segmented(ui, &t, &mut self.fade, &options);
+            let label = tr("Who and what is not there##before the switch Hide or Fade");
+            let label = widgets::text(label, 12.0, 450.0, t.muted);
+            let wide = widgets::line(ui, label.clone(), f32::INFINITY).size().x + 24.0;
+            if ui.available_width() > kinds::legend_width(ui) + wide {
+                ui.label(label);
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                kinds::legend(ui, &t, &mut self.hidden)
             });
         });
         playback::bar(ui, cx)

@@ -335,7 +335,7 @@ impl Tables {
                     ui.label(widgets::text(tr("Scenes go into"), 13.0, 450.0, t.muted));
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(Label::new(widgets::text(words, 13.5, 600.0, t.text)).truncate());
+                    ui.add(Label::new(widgets::text(words, 13.5, 600.0, t.text)).wrap());
                 });
             });
         });

@@ -151,11 +151,12 @@ fn scene_name(book: &Book, id: NodeId) -> &str {
     if title.is_empty() { tr("Untitled scene") } else { title }
 }
 
-fn figure(ui: &mut Ui, t: &Theme, number: usize, what: &str) {
+fn figure(ui: &mut Ui, t: &Theme, number: usize, what: &str, room: f32) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add(Label::new(widgets::title(widgets::number(number), 22.0, t.text)).extend());
-        ui.add(Label::new(widgets::text(what, 11.5, 450.0, t.muted)).extend());
+        ui.set_max_width(room);
+        ui.label(widgets::text(what, 11.5, 450.0, t.muted));
     });
 }
 
@@ -168,24 +169,34 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
         return;
     }
     let pov = story.seen.iter().filter(|s| s.pov).count();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 26.0;
-        let (scenes, words) = (story.seen.len(), story.words);
-        figure(
-            ui,
-            &t,
-            scenes,
-            &count!(scenes, "scene##below a large number", "scenes##below a large number"),
+    let (scenes, words) = (story.seen.len(), story.words);
+    let mut figures =
+        vec![(scenes, count!(scenes, "scene##below a large number", "scenes##below a large number"))];
+    if pov > 0 {
+        let what = count!(
+            pov,
+            "as point of view##below a large number of scenes",
+            "as point of view##below a large number of scenes"
         );
-        if pov > 0 {
-            let what = count!(
-                pov,
-                "as point of view##below a large number of scenes",
-                "as point of view##below a large number of scenes"
-            );
-            figure(ui, &t, pov, &what);
+        figures.push((pov, what));
+    }
+    figures.push((words, volume::unit(cx.book.language, words)));
+    let wide = |s: RichText| widgets::line(ui, s, f32::INFINITY).size().x.ceil() + 1.0;
+    let label = |s: &str| wide(widgets::text(s, 11.5, 450.0, t.muted));
+    let number = |n| wide(widgets::title(widgets::number(n), 22.0, t.text));
+    let (count, room) = (figures.len() as f32, ui.available_width());
+    let full: f32 = figures.iter().map(|f| label(&f.1).max(number(f.0))).sum();
+    // Long words go into a second line where there is no room for all, but are never broken.
+    let words = |s: &str| s.split_whitespace().map(label).fold(0.0, f32::max);
+    let least: Vec<f32> = figures.iter().map(|f| words(&f.1).max(number(f.0))).collect();
+    let tight = full + 26.0 * (count - 1.0) > room;
+    let gap = if tight { 14.0 } else { 26.0 };
+    let spare = ((room - gap * (count - 1.0) - least.iter().sum::<f32>()) / count).max(0.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for ((number, what), least) in figures.iter().zip(least) {
+            figure(ui, &t, *number, what, if tight { least + spare } else { f32::INFINITY });
         }
-        figure(ui, &t, words, &volume::unit(cx.book.language, words));
     });
     ui.add_space(4.0);
     strip(ui, cx, story, color);

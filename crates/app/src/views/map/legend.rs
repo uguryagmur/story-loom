@@ -19,6 +19,12 @@ pub fn journey_color(cx: &Cx, t: &Theme, who: Option<SheetId>) -> Color32 {
     who.and_then(|id| cx.book.sheets.get(&id)).map_or(t.muted, |s| t.tint(s.color))
 }
 
+/// The room the panel needs for the name of the journey that is always there.
+pub fn width(ui: &Ui, t: &Theme) -> f32 {
+    let name = widgets::text(tr("The whole story"), 13.0, 600.0, t.text);
+    widgets::line(ui, name, 200.0).size().x + 110.0
+}
+
 impl MapView {
     /// The journeys the author wants to see while she follows nobody.
     pub(super) fn chosen(&self) -> BTreeSet<Option<SheetId>> {

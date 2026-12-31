@@ -79,7 +79,7 @@ impl MapView {
         let mut ink = Ink::default();
         for (i, (name, pos, color)) in stops.into_iter().enumerate() {
             ink.medal(p, &paper, at(pos), paper.tint(loom_core::Rgb::nth(color)), 1.0, false);
-            let name = widgets::line(ui, widgets::title(name, 14.0, paper.ink), 160.0);
+            let name = widgets::line(ui, widgets::title(name, 14.0, paper.ink), 220.0);
             // The last name stands above its pin, away from the way that leads there.
             let below = if i == 3 { -PLACE - 4.0 - name.size().y } else { PLACE + 2.0 };
             let left = at(pos).x - name.size().x / 2.0;

@@ -76,14 +76,17 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
     if room.height() > 60.0 {
         threads::warp(&ui.painter().with_clip_rect(ui.clip_rect().intersect(side)), room);
     }
-    ui.spacing_mut().item_spacing.y = 4.0;
-    ui.add_space(8.0);
-    logo::mark(ui, 92.0, BRAND_GREEN);
-    ui.add_space(12.0);
-    let name = RichText::new("StoryLoom").font(FontId::new(34.0, serif())).color(BRAND_GOLD);
+    // In a low window the buttons need the room, above all where their words take two lines.
+    let low = side.height() < 640.0;
+    let (mark, size, gap) = if low { (56.0, 28.0, 10.0) } else { (92.0, 34.0, 28.0) };
+    ui.spacing_mut().item_spacing.y = if low { 2.0 } else { 4.0 };
+    ui.add_space(if low { 0.0 } else { 8.0 });
+    logo::mark(ui, mark, BRAND_GREEN);
+    ui.add_space(if low { 4.0 } else { 12.0 });
+    let name = RichText::new("StoryLoom").font(FontId::new(size, serif())).color(BRAND_GOLD);
     ui.label(name.variation(b"wght", 500.0));
     ui.label(widgets::text(tr("Every thread of your story"), 14.0, 400.0, soft));
-    ui.add_space(28.0);
+    ui.add_space(gap);
     if brand_button(ui, icons::FEATHER, tr("New book"), true).clicked() {
         *action = Some(Action::New { import: false });
     }
@@ -98,8 +101,7 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
         }
     }
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-        let promise = format!("{}  {}", icons::SHIELD, tr("Never connects to the internet"));
-        ui.label(widgets::text(promise, 12.0, 450.0, mix(BRAND_GREEN, Color32::WHITE, 0.5)));
+        promise(ui);
         ui.add_space(6.0);
         if brand_button(ui, icons::KEYBOARD, tr("Shortcuts##keys"), false).clicked() {
             *action = Some(Action::Shortcuts);
@@ -108,6 +110,21 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
             *action = Some(Action::Settings);
         }
     });
+}
+
+/// A second line of words starts below the first one, not below the sign.
+fn promise(ui: &mut Ui) {
+    const SIGN: f32 = 18.0;
+    let words = tr("Never connects to the internet");
+    let look = |s: &str| widgets::text(s, 12.0, 450.0, mix(BRAND_GREEN, Color32::WHITE, 0.5));
+    let room = ui.available_width();
+    let galley = WidgetText::from(look(words));
+    let galley = galley.into_galley(ui, Some(TextWrapMode::Wrap), room - SIGN, TextStyle::Body);
+    let (rect, r) = ui.allocate_exact_size(vec2(room, galley.size().y), Sense::hover());
+    let sign = widgets::line(ui, look(icons::SHIELD), SIGN);
+    ui.painter().galley(rect.min, sign, Color32::PLACEHOLDER);
+    ui.painter().galley(rect.min + vec2(SIGN, 0.0), galley, Color32::PLACEHOLDER);
+    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
 }
 
 /// `main` has a gold frame. The one filled button of the screen is beside the last book.

@@ -173,7 +173,7 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                     ui.label(text(forecast, 14.0, 450.0, t.muted));
                 }
                 ui.add_space(14.0);
-                ui.columns(3, |ui| {
+                {
                     let today = written(&f.today);
                     let value = number(today);
                     let characters = f.language.counts_characters();
@@ -194,21 +194,22 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                     let series = cx.book.is_series();
                     let head =
                         if series { tr("Today, all books") } else { tr("Today##above a number of words") };
-                    figure(&mut ui[0], cx, head, &value, &note, f.daily.is_some());
+                    let written_today = (head, value, note, f.daily.is_some());
                     let note = if f.streak == 0 {
                         tr("start whenever you like##above it stands “0 days”")
                     } else {
                         tr("of writing##above it stands “3 days”")
                     };
                     let days = count!(f.streak, "{n} day", "{n} days");
-                    figure(&mut ui[1], cx, tr("In a row##above “3 days of writing”"), &days, note, false);
+                    let row = (tr("In a row##above “3 days of writing”"), days, note.into(), false);
                     let note = match f.today.minutes {
                         0 if series => tr("with this series##above it stands how long").into(),
                         0 => tr("with this book##above it stands how long").into(),
                         m => tr!("{time} of it today", time = duration(m.into())),
                     };
-                    figure(&mut ui[2], cx, tr("Time spent"), &duration(f.minutes), &note, false);
-                });
+                    let time = (tr("Time spent"), duration(f.minutes), note, false);
+                    figures(ui, cx, &[written_today, row, time]);
+                }
             });
         });
     });
@@ -233,14 +234,43 @@ fn left(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.with_layout(Layout::top_down(Align::Min), add);
 }
 
-/// `ring` marks the figure that the inner ring shows.
-fn figure(ui: &mut Ui, cx: &Cx, head: &str, value: &str, note: &str, ring: bool) {
+/// What stands above a number, the number, and what stands below it; `true` for the one that the
+/// inner ring shows.
+type Figure = (&'static str, String, String, bool);
+
+/// Side by side and equally wide, unless one of them needs the room of the others.
+fn figures(ui: &mut Ui, cx: &Cx, all: &[Figure]) {
+    let t = cx.theme;
+    let wide = |s: RichText| widgets::line(ui, s, f32::INFINITY).size().x;
+    let need = |f: &Figure| {
+        let head = wide(text(f.0, 12.0, 600.0, t.muted)) + if f.3 { 26.0 } else { 0.0 };
+        let word = f.2.split_whitespace().map(|w| wide(text(w, 12.0, 450.0, t.muted))).fold(60.0, f32::max);
+        head.max(wide(widgets::title(&f.1, 21.0, t.text))).max(word)
+    };
+    let needs: Vec<f32> = all.iter().map(need).collect();
+    let gap = ui.spacing().item_spacing.x;
+    let room = ui.available_width() - gap * (all.len() - 1) as f32;
+    let (share, sum) = (room / all.len() as f32, needs.iter().sum::<f32>());
+    let even = needs.iter().all(|n| *n <= share);
+    ui.horizontal_top(|ui| {
+        for (f, need) in all.iter().zip(needs) {
+            let size = vec2(if even { share } else { room * need / sum }, 0.0);
+            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                ui.set_width(size.x);
+                figure(ui, cx, f);
+            });
+        }
+    });
+}
+
+fn figure(ui: &mut Ui, cx: &Cx, (head, value, note, ring): &Figure) {
+    let ring = *ring;
     let t = cx.theme;
     ui.spacing_mut().item_spacing.y = 3.0;
     ui.horizontal(|ui| {
         ui.scope(|ui| {
             ui.set_max_width(ui.available_width() - if ring { 18.0 } else { 0.0 });
-            ui.add(Label::new(text(head, 12.0, 600.0, t.muted)).truncate());
+            ui.add(Label::new(text(*head, 12.0, 600.0, t.muted)).truncate());
         });
         if ring {
             let (sign, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());

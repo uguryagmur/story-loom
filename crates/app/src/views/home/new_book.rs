@@ -2,7 +2,7 @@
 
 use crate::{
     app::{Answer, Fresh, names},
-    dialogs::{buttons, password::NewPassword, question},
+    dialogs::{self, buttons, password::NewPassword, question},
     i18n::{tr, tr_in},
     icons,
     theme::Theme,
@@ -179,7 +179,7 @@ impl NewBook {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let path = names::free_path(&self.folder, &self.file_name());
-                    let line = format!("{}  {}", icons::FOLDER, names::spoken(&path));
+                    let line = format!("{}  {}", icons::FOLDER, dialogs::file(&path));
                     ui.add(Label::new(widgets::text(line, 13.0, 450.0, t.muted)).truncate())
                         .on_hover_text(path.display().to_string());
                 });

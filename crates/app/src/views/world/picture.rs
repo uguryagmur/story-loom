@@ -144,6 +144,17 @@ pub fn icon(kind: SheetKind) -> &'static str {
 }
 
 /// The large picture of a page: click to add or change it, or drop a file anywhere.
+/// Words of one or more lines, each in the middle: they are painted from the middle on.
+pub fn centred(ui: &Ui, text: RichText, width: f32) -> Arc<Galley> {
+    let mut job = WidgetText::from(text)
+        .into_layout_job(ui.style(), FontSelection::Default, Align::Center)
+        .as_ref()
+        .clone();
+    job.halign = Align::Center;
+    job.wrap = epaint::text::TextWrapping::wrap_at_width(width);
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
 pub fn large(ui: &mut Ui, cx: &mut Cx, pictures: &mut Pictures, id: SheetId, size: Vec2) {
     let t = cx.theme;
     let Some(sheet) = cx.book.sheets.get(&id).cloned() else { return };
@@ -168,13 +179,13 @@ pub fn large(ui: &mut Ui, cx: &mut Cx, pictures: &mut Pictures, id: SheetId, siz
         let strong = dropping || r.hovered() || r.has_focus() || has;
         let color = if strong { t.text } else { t.muted };
         let line = widgets::text(format!("{icon}  {words}"), 12.0, 500.0, color);
-        let line = widgets::line(ui, line, rect.width() - 32.0);
-        let pill =
-            Rect::from_center_size(rect.center_bottom() - vec2(0.0, 24.0), line.size() + vec2(20.0, 10.0));
+        let line = centred(ui, line, rect.width() - 28.0);
+        let size = line.size() + vec2(20.0, 10.0);
+        let pill = Rect::from_center_size(rect.center_bottom() - vec2(0.0, 11.0 + size.y / 2.0), size);
         if strong {
-            ui.painter().rect_filled(pill, pill.height() / 2.0, t.raised);
+            ui.painter().rect_filled(pill, 13.0, t.raised);
         }
-        widgets::paint_line(ui, pill.left() + 10.0, pill.center().y, line);
+        ui.painter().galley(pill.center_top() + vec2(0.0, 5.0), line, color);
     }
 
     let r = r.on_hover_cursor(CursorIcon::PointingHand);
