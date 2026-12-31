@@ -1,14 +1,122 @@
 //! Snapshots: named earlier versions of scenes inside the book.
 
-use crate::{Book, NodeId, SnapshotId};
+use crate::{Book, NodeId, NodeKind, Snapshot, SnapshotId};
+use std::sync::Arc;
 
 pub fn take(book: &mut Book, name: &str, now: &str, scenes: &[NodeId]) -> SnapshotId {
-    _ = (name, now, scenes);
-    book.new_id()
+    let id = book.new_id();
+    let copy = |s: &NodeId| {
+        let n = book.get(*s).filter(|n| n.kind == NodeKind::Scene)?;
+        Some((*s, n.title.clone(), n.text.clone()))
+    };
+    let scenes = scenes.iter().filter_map(copy).collect();
+    book.snapshots.push(Arc::new(Snapshot { id, name: name.into(), created: now.into(), scenes }));
+    id
 }
 /// Puts one scene, or all scenes of the snapshot, back. Scenes that no longer exist are
 /// added again at the end of the book. Returns the restored scenes.
+///
+/// A scene from the trash comes back with all its details. One that was deleted for good
+/// gets a new id, in the snapshots too.
 pub fn restore(book: &mut Book, id: SnapshotId, only: Option<NodeId>) -> Vec<NodeId> {
-    _ = (book, id, only);
-    vec![]
+    let Some(snapshot) = book.snapshots.iter().find(|s| s.id == id).cloned() else { return vec![] };
+    let mut out = vec![];
+    for (old, title, text) in snapshot.scenes.iter().filter(|s| only.is_none_or(|o| o == s.0)) {
+        let mut scene = *old;
+        if book.get(scene).is_none() {
+            scene = book.add_node(None, usize::MAX, NodeKind::Scene, title).expect("the root takes scenes");
+            rename(book, *old, scene);
+        } else if !book.story_order().contains(&scene) {
+            book.move_node(scene, None, usize::MAX).expect("the root takes scenes");
+        }
+        let now = book.node(scene);
+        if now.title != *title || now.text != *text {
+            let node = book.node_mut(scene);
+            (node.title, node.text) = (title.clone(), text.clone());
+        }
+        out.push(scene);
+    }
+    out
+}
+pub fn remove(book: &mut Book, id: SnapshotId) {
+    book.snapshots.retain(|s| s.id != id);
+}
+
+fn rename(book: &mut Book, old: NodeId, new: NodeId) {
+    for s in book.snapshots.iter_mut().filter(|s| s.scenes.iter().any(|s| s.0 == old)) {
+        Arc::make_mut(s).scenes.iter_mut().filter(|s| s.0 == old).for_each(|s| s.0 = new);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Language, Status};
+
+    fn book() -> (Book, NodeId, NodeId) {
+        let mut b = Book::new("", "", Language::Turkish);
+        let (chapter, first) = (b.roots()[0], b.scenes()[0]);
+        let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "İki").unwrap();
+        b.node_mut(first).text = "ilk\nmetin".into();
+        b.node_mut(second).text = "ikinci".into();
+        (b, first, second)
+    }
+
+    #[test]
+    fn taking_shares_the_paragraphs() {
+        let (mut b, first, second) = book();
+        let chapter = b.roots()[0];
+        let id = take(&mut b, "Taslak", "2027-01-31T18:20", &[first, second, chapter, NodeId(999)]);
+        let s = &b.snapshots[0];
+        assert_eq!((s.id, s.name.as_str(), s.created.as_str()), (id, "Taslak", "2027-01-31T18:20"));
+        assert_eq!(s.scenes.iter().map(|s| s.0).collect::<Vec<_>>(), [first, second]);
+        assert!(Arc::ptr_eq(&s.scenes[0].2.paras()[1], &b.node(first).text.paras()[1]));
+    }
+
+    #[test]
+    fn restoring_keeps_everything_else() {
+        let (mut b, first, second) = book();
+        let id = take(&mut b, "", "", &[first, second]);
+        let n = b.node_mut(first);
+        (n.title, n.text, n.status) = ("Yeni".into(), "yeni".into(), Status::Done);
+        b.node_mut(second).text = "başka".into();
+
+        assert_eq!(restore(&mut b, id, Some(first)), [first]);
+        let n = b.node(first);
+        assert_eq!((n.title.as_str(), n.text.plain().as_str(), n.status), ("", "ilk\nmetin", Status::Done));
+        assert_eq!(b.node(second).text.plain(), "başka");
+        assert_eq!(restore(&mut b, id, None), [first, second]);
+        assert_eq!(b.node(second).text.plain(), "ikinci");
+        assert!(restore(&mut b, id, Some(NodeId(999))).is_empty());
+        b.check();
+    }
+
+    #[test]
+    fn deleted_scenes_come_back_at_the_end() {
+        let (mut b, first, second) = book();
+        let id = take(&mut b, "", "", &[first, second]);
+        b.node_mut(first).status = Status::Revised;
+        b.trash_node(first);
+        assert_eq!(restore(&mut b, id, Some(first)), [first]);
+        assert_eq!((b.scenes(), b.node(first).status), (vec![second, first], Status::Revised));
+        b.check();
+
+        b.trash_node(second);
+        b.empty_trash();
+        let back = restore(&mut b, id, Some(second))[0];
+        assert_eq!((b.node(back).title.as_str(), b.node(back).text.plain().as_str()), ("İki", "ikinci"));
+        assert_eq!(b.scenes(), [first, back]);
+        assert_eq!(restore(&mut b, id, None), [first, back], "a second time adds nothing");
+        assert_eq!(b.scenes().len(), 2);
+        b.check();
+    }
+
+    #[test]
+    fn removing() {
+        let (mut b, first, _) = book();
+        let (one, two) = (take(&mut b, "1", "", &[first]), take(&mut b, "2", "", &[first]));
+        remove(&mut b, one);
+        assert_eq!(b.snapshots.iter().map(|s| s.id).collect::<Vec<_>>(), [two]);
+        assert!(restore(&mut b, one, None).is_empty());
+    }
 }
