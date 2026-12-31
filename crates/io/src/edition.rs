@@ -50,15 +50,16 @@ pub struct Edition {
 }
 
 impl Edition {
-    /// Leaves out the trash, everything marked `exclude`, and empty pages.
+    /// Leaves out the trash, everything marked `exclude`, empty pages, and empty lines and
+    /// breaks at the start and end of a scene or page.
     /// Scenes outside any chapter form a chapter without a heading.
     pub fn of(book: &Book) -> Self {
         let tr = book.language == Language::Turkish;
         let word = |en: &'static str, turkish: &'static str| if tr { turkish } else { en };
         let mut sections = vec![];
         let mut page = |kind, title: &str, text: &Text| {
-            if !text.is_empty() {
-                let paras = text.paras().to_vec();
+            let paras = trimmed(text).to_vec();
+            if !paras.is_empty() {
                 sections.push(Section { kind, number: String::new(), title: title.into(), paras });
             }
         };
@@ -100,6 +101,10 @@ impl Edition {
                     fresh = true;
                 }
                 NodeKind::Scene => {
+                    let paras = trimmed(&n.text);
+                    if paras.is_empty() {
+                        continue;
+                    }
                     let in_chapter = depth > 0
                         && sections.last().is_some_and(|s| s.kind == SectionKind::Chapter)
                         && book.parent(id).is_some_and(|p| book.node(p).kind == NodeKind::Chapter);
@@ -111,21 +116,18 @@ impl Edition {
                         sections.push(blank(SectionKind::Chapter));
                         fresh = true;
                     }
-                    if n.text.is_empty() {
-                        continue;
-                    }
                     let section = sections.last_mut().expect("a chapter was just added");
                     if !fresh {
                         section.paras.push(Arc::new(Para::of(ParaKind::SceneBreak, "")));
                     }
-                    section.paras.extend(n.text.paras().iter().cloned());
+                    section.paras.extend(paras.iter().cloned());
                     fresh = false;
                 }
             }
         }
         let mut page = |kind, title: &str, text: &Text| {
-            if !text.is_empty() {
-                let paras = text.paras().to_vec();
+            let paras = trimmed(text).to_vec();
+            if !paras.is_empty() {
                 sections.push(Section { kind, number: String::new(), title: title.into(), paras });
             }
         };
@@ -133,6 +135,15 @@ impl Edition {
         page(SectionKind::AboutAuthor, word("About the Author", "Yazar Hakkında"), &m.about_author);
         Self { language: book.language, sections }
     }
+}
+
+/// The paragraphs without empty lines and breaks at both ends.
+fn trimmed(text: &Text) -> &[Arc<Para>] {
+    let blank = |p: &Arc<Para>| p.kind == ParaKind::SceneBreak || (!p.is_block() && p.text.trim().is_empty());
+    let paras = text.paras();
+    let start = paras.iter().position(|p| !blank(p)).unwrap_or(paras.len());
+    let end = paras.iter().rposition(|p| !blank(p)).map_or(start, |i| i + 1);
+    &paras[start..end]
 }
 
 #[cfg(test)]
@@ -182,5 +193,26 @@ mod tests {
         b.node_mut(s).text = "Hidden".into();
         b.node_mut(c).exclude = true;
         assert!(Edition::of(&b).sections.iter().all(|s| s.paras.is_empty()));
+    }
+
+    #[test]
+    fn empty_lines_around_a_scene_and_empty_scenes_leave_no_trace() {
+        let mut b = Book::new("", "", Language::EnglishUs);
+        let (c, s) = (b.roots()[0], b.scenes()[0]);
+        let mut text = Text::from("\nOne.\n\nTwo.\n \n");
+        text.replace(text.end()..text.end(), &vec![Para::of(ParaKind::SceneBreak, "")].into());
+        b.node_mut(s).text = text;
+        let s2 = b.add_node(Some(c), 1, NodeKind::Scene, "").unwrap();
+        b.node_mut(s2).text = "\n\n".into();
+        let s3 = b.add_node(Some(c), 2, NodeKind::Scene, "").unwrap();
+        b.node_mut(s3).text = "Three.".into();
+        b.add_node(None, 1, NodeKind::Scene, "").unwrap();
+        b.matter.dedication = " \n".into();
+
+        let e = Edition::of(&b);
+        assert_eq!(e.sections.len(), 3, "title, contents and one chapter");
+        let got: Vec<_> = e.sections[2].paras.iter().map(|p| (p.kind, p.text.as_str())).collect();
+        use ParaKind::*;
+        assert_eq!(got, [(Body, "One."), (Body, ""), (Body, "Two."), (SceneBreak, ""), (Body, "Three.")]);
     }
 }
