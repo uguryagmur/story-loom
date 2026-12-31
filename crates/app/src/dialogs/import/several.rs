@@ -1,7 +1,7 @@
 //! Several manuscripts at once: every file becomes a book of the series.
 
 use super::{
-    Added, footer,
+    Added, footer, main_button,
     manuscript::{Plan, is_empty},
     read::Found,
 };
@@ -142,7 +142,7 @@ impl Several {
         footer(ui, |ui| {
             ui.add_enabled_ui(books > 0, |ui| {
                 let label = format!("{} {}", tr("Import"), super::count(books, tr("book"), tr("books")));
-                if widgets::primary(ui, &t, icons::IMPORT, &label).clicked() {
+                if main_button(ui, &t, icons::IMPORT, &label).clicked() {
                     out = Some(true);
                 }
             });

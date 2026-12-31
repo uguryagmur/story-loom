@@ -1,6 +1,6 @@
 //! What the tables of an Excel workbook mean, shown over the tables themselves.
 
-use super::{Added, count, footer};
+use super::{Added, count, footer, main_button};
 use crate::{
     cx::Cx,
     i18n::tr,
@@ -164,7 +164,7 @@ impl Tables {
         let mut out = None;
         footer(ui, |ui| {
             ui.add_enabled_ui(ready, |ui| {
-                if widgets::primary(ui, &t, icons::IMPORT, tr("Import")).clicked() {
+                if main_button(ui, &t, icons::IMPORT, tr("Import")).clicked() {
                     out = Some(true);
                 }
             });

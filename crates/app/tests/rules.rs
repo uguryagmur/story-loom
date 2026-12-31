@@ -104,13 +104,12 @@ fn texts_go_through_tr() {
 #[test]
 fn files_stay_small() {
     /// Older files that are still too long. Shorten them, never add one.
-    const LONG: [&str; 6] = [
+    const LONG: [&str; 5] = [
         "core/src/templates.rs",
         "io/src/import/docx.rs",
         "io/src/export/pdf/layout.rs",
         "io/src/import/split.rs",
         "core/src/book.rs",
-        "app/src/widgets.rs",
     ];
     let mut files = vec![];
     CRATES.iter().for_each(|c| sources(&root().join(c).join("src"), &mut files));

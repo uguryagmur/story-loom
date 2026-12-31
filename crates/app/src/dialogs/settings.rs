@@ -62,6 +62,8 @@ pub struct Settings {
     page: Page,
     /// The licence that is shown on the last page.
     licence: Option<usize>,
+    /// The list of pages has had the keyboard.
+    opened: bool,
 }
 
 const LICENCES: [(&str, &str); 7] = [
@@ -84,7 +86,7 @@ impl Settings {
     pub fn ui(&mut self, ctx: &Context, on: &mut On, shell: &Shell) -> bool {
         let t = Theme::of(on.prefs().theme);
         let mut stays = true;
-        let shown = question(ctx, "settings", 740.0, |ui| {
+        let shown = question(ctx, "settings", widgets::WIDE_DIALOG, |ui| {
             ui.horizontal(|ui| {
                 ui.label(widgets::title(tr("Settings"), 22.0, t.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -132,18 +134,34 @@ impl Settings {
     /// `series` is none without a book, otherwise whether it is a series.
     fn pages(&mut self, ui: &mut Ui, t: &Theme, series: Option<bool>) {
         let project = if series == Some(true) { tr("This series") } else { tr("This book") };
-        for (page, icon, name) in [
+        let pages = [
             (Page::Appearance, icons::PALETTE, tr("Appearance")),
             (Page::Writing, icons::TYPE, tr("Writing")),
             (Page::Book, icons::BOOK_OPEN, project),
             (Page::Safety, icons::SHIELD, tr("Safety")),
             (Page::About, icons::INFO, tr("About")),
-        ] {
-            if (page != Page::Book || series.is_some())
-                && widgets::menu_choice(ui, t, icon, name, self.page == page).clicked()
-            {
-                (self.page, self.licence) = (page, None);
+        ];
+        let pages = pages.into_iter().filter(|p| p.0 != Page::Book || series.is_some());
+        let rows: Vec<_> = pages
+            .map(|(page, icon, name)| (page, widgets::menu_choice(ui, t, icon, name, self.page == page)))
+            .collect();
+        let mut go = rows.iter().position(|(_, r)| r.clicked());
+        if let Some(at) = rows.iter().position(|(_, r)| r.has_focus()) {
+            // The arrows go through the pages; Tab leads into the open one.
+            let arrows = EventFilter { vertical_arrows: true, ..EventFilter::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(rows[at].1.id, arrows));
+            let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+            if up != down {
+                go = Some(if down { (at + 1).min(rows.len() - 1) } else { at.saturating_sub(1) });
             }
+        }
+        if let Some((page, r)) = go.map(|i| &rows[i]) {
+            (self.page, self.licence) = (*page, None);
+            r.request_focus();
+        } else if !std::mem::replace(&mut self.opened, true)
+            && let Some((_, r)) = rows.iter().find(|(page, _)| *page == self.page)
+        {
+            r.request_focus();
         }
     }
 
@@ -479,4 +497,35 @@ fn safety(ui: &mut Ui, t: &Theme, on: &mut On, shell: &Shell) {
         "A backup on the same computer does not help when the computer is lost. Copy your book to a memory stick now and then.",
     );
     ui.label(widgets::text(format!("{}  {tip}", icons::HARD_DRIVE), 12.5, 450.0, t.muted));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn arrows_go_through_the_pages() {
+        let t = Theme::of(crate::theme::ThemeKind::Light);
+        let mut ready = false;
+        let show = move |ui: &mut Ui, s: &mut Settings| {
+            if std::mem::replace(&mut ready, true) {
+                s.pages(ui, &t, None);
+            } else {
+                crate::theme::install_fonts(ui.ctx());
+            }
+        };
+        let mut h = Harness::new_ui_state(show, Settings::default());
+        h.run_steps(3);
+        let press = |h: &mut Harness<Settings>, key| {
+            h.key_press(key);
+            h.run_steps(3);
+            h.state().page as u8
+        };
+        assert!(h.get_by_label("Appearance").is_focused());
+        assert_eq!(press(&mut h, Key::ArrowUp), Page::Appearance as u8);
+        assert_eq!(press(&mut h, Key::ArrowDown), Page::Writing as u8);
+        assert_eq!(press(&mut h, Key::ArrowDown), Page::Safety as u8, "there is no book");
+        assert!(h.get_by_label("Safety").is_focused());
+    }
 }

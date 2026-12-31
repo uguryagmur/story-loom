@@ -3,6 +3,7 @@
 mod cards;
 mod logo;
 pub mod new_book;
+mod threads;
 
 use crate::{
     app::Action,
@@ -65,6 +66,11 @@ fn greeting(author: &str) -> String {
 
 fn brand(ui: &mut Ui, action: &mut Option<Action>) {
     let soft = mix(BRAND_GREEN, Color32::WHITE, 0.66);
+    let side = ui.max_rect().expand2(vec2(24.0, 0.0));
+    let room = side.with_min_y(side.top() + 400.0).with_max_y(side.bottom() - 116.0);
+    if room.height() > 60.0 {
+        threads::warp(&ui.painter().with_clip_rect(ui.clip_rect().intersect(side)), room);
+    }
     ui.spacing_mut().item_spacing.y = 4.0;
     ui.add_space(8.0);
     logo::mark(ui, 92.0, BRAND_GREEN);
@@ -99,17 +105,18 @@ fn brand(ui: &mut Ui, action: &mut Option<Action>) {
     });
 }
 
+/// `main` has a gold frame. The one filled button of the screen is beside the last book.
 fn brand_button(ui: &mut Ui, icon: &str, label: &str, main: bool) -> Response {
     let height = if main { 44.0 } else { 36.0 };
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let how = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     let light = mix(BRAND_GREEN, Color32::WHITE, 0.86);
-    let (fill, color) = if main {
-        (mix(BRAND_GOLD, Color32::WHITE, how * 0.22), BRAND_GREEN)
-    } else {
-        (mix(BRAND_GREEN, Color32::WHITE, how * 0.1), light)
-    };
-    ui.painter().rect_filled(rect, 10.0, fill);
+    let color = if main { mix(BRAND_GOLD, Color32::WHITE, 0.2) } else { light };
+    ui.painter().rect_filled(rect, 10.0, mix(BRAND_GREEN, Color32::WHITE, how * 0.1));
+    if main {
+        let edge = Stroke::new(1.0, mix(BRAND_GREEN, BRAND_GOLD, 0.6 + how * 0.4));
+        ui.painter().rect_stroke(rect, 10.0, edge, StrokeKind::Inside);
+    }
     if r.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), 12.0, Stroke::new(1.5, light), StrokeKind::Inside);
     }
@@ -173,4 +180,41 @@ fn blank_page(ui: &mut Ui, t: &Theme) {
     let top = paper.top() + 40.0;
     p.hline(paper.left() + 18.0..=paper.left() + 62.0, top, Stroke::new(2.0, t.line));
     p.vline(paper.left() + 67.0, top - 8.0..=top + 7.0, Stroke::new(1.8, t.accent));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{prefs::Recent, theme::ThemeKind};
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn a_full_shelf_opens_every_book() {
+        clock::fix("2027-03-04T09:30");
+        let recent = (0..20).map(|i| Recent {
+            path: format!("/{i}.loom").into(),
+            title: format!("Kitap {i}"),
+            colors: (0..i % 8).map(loom_core::Rgb::nth).collect(),
+            ..Recent::default()
+        });
+        let prefs = Prefs { recent: recent.collect(), ..Prefs::default() };
+        let t = Theme::of(ThemeKind::Light);
+        let mut ready = false;
+        let mut h = Harness::builder().with_size(vec2(820.0, 560.0)).build_ui_state(
+            move |ui, chosen: &mut Option<PathBuf>| {
+                if !std::mem::replace(&mut ready, true) {
+                    crate::theme::install_fonts(ui.ctx());
+                } else if let Some(Action::Open(path)) = self::ui(ui, &t, &prefs, &BTreeSet::new()) {
+                    *chosen = Some(path);
+                }
+            },
+            None,
+        );
+        h.run_steps(4);
+        h.get_by_label("Open Kitap 19").scroll_to_me();
+        h.run_steps(20);
+        h.get_by_label("Open Kitap 19").click();
+        h.run_steps(4);
+        assert_eq!(h.state().as_deref(), Some(std::path::Path::new("/19.loom")));
+    }
 }

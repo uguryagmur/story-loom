@@ -18,6 +18,9 @@ use loom_core::{NodeId, NodeKind, Status};
 pub const NEW_SCENE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 pub const NEW_CHAPTER: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N);
+/// Also with the arrows up and down.
+const EARLIER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
+const LATER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Enter);
 const RENAME: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F2);
 
@@ -117,6 +120,27 @@ impl Desk {
             || pressed(KeyboardShortcut::new(Modifiers::COMMAND, Key::Backspace))
         {
             self.trash(cx, rows, id);
+        }
+    }
+
+    /// Moves the selection past what is beside it on screen. Before the plain arrows, which
+    /// would take the keys, too.
+    pub fn move_keys(&mut self, ui: &Ui, cx: &mut Cx, rows: &[Row]) {
+        if covered(ui) || self.edit.is_some() || !ui.memory(|m| m.has_focus(list_id())) {
+            return;
+        }
+        let Some(id) = cx.nav.node else { return };
+        let alt = |key| ui.input_mut(|i| i.consume_key(Modifiers::ALT, key));
+        let (left, up) = (alt(Key::ArrowLeft), alt(Key::ArrowUp));
+        let (right, down) = (alt(Key::ArrowRight), alt(Key::ArrowDown));
+        if left || up || right || down {
+            self.step(cx, rows, id, left || up);
+        }
+    }
+    fn step(&mut self, cx: &mut Cx, rows: &[Row], id: NodeId, earlier: bool) {
+        if let Some((parent, index)) = beside(rows, id, earlier) {
+            self.move_to(cx, id, parent, index);
+            self.reveal = true;
         }
     }
 
@@ -227,6 +251,17 @@ impl Desk {
         {
             (cx.nav.node, self.fresh) = (Some(new), Some(new));
         }
+        let rows = tree::rows(cx.book);
+        for (icon, name, keys, earlier) in [
+            (icons::ARROW_LEFT, tr("Move earlier"), EARLIER, true),
+            (icons::ARROW_RIGHT, tr("Move later"), LATER, false),
+        ] {
+            if beside(&rows, r.id, earlier).is_some()
+                && widgets::menu_item(ui, &t, icon, name, Some(keys)).clicked()
+            {
+                self.step(cx, &rows, r.id, earlier);
+            }
+        }
         if widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Move to trash")).clicked() {
             let rows = tree::rows(cx.book);
             self.trash(cx, &rows, r.id);
@@ -255,6 +290,30 @@ impl Desk {
             ctx.request_repaint();
         }
         Some((id, p, !down))
+    }
+}
+
+/// The place one step earlier or later: past the neighbour of the same kind, or into the
+/// chapter or part next to its own.
+fn beside(rows: &[Row], id: NodeId, earlier: bool) -> Option<(Option<NodeId>, usize)> {
+    let at = tree::find(rows, id)?;
+    let row = &rows[at];
+    let same = |r: &&Row| r.kind == row.kind && r.parent == row.parent;
+    let end = tree::branch(rows, at).end;
+    let next = if earlier { rows[..at].iter().rfind(same) } else { rows[end..].iter().find(same) };
+    if let Some(next) = next {
+        return Some((row.parent, if earlier { next.index } else { next.index + 1 }));
+    }
+    let home = match row.kind {
+        NodeKind::Scene => NodeKind::Chapter,
+        NodeKind::Chapter => NodeKind::Part,
+        _ => return None,
+    };
+    let around = |r: &&Row| r.kind == home && Some(r.id) != row.parent;
+    if earlier {
+        rows[..at].iter().rfind(around).map(|r| (Some(r.id), usize::MAX))
+    } else {
+        rows[end..].iter().find(around).map(|r| (Some(r.id), 0))
     }
 }
 

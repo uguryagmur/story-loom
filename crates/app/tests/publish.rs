@@ -126,6 +126,18 @@ fn pictures() {
         shot(&mut h, &format!("publish-1-word-{suffix}"));
         pick(&mut h, Role::RadioButton, "Print book (PDF)");
         shot(&mut h, &format!("publish-2-pdf-{suffix}"));
+        for design in ["Modern", "Romantic"] {
+            pick(&mut h, Role::RadioButton, design);
+            shot(&mut h, &format!("publish-2-{design}-{suffix}"));
+        }
+        click(&mut h, "The first pages of your book");
+        shot(&mut h, &format!("publish-2-large-{suffix}"));
+        h.key_press(eframe::egui::Key::Escape);
+        h.run_steps(8);
+        for format in ["Word document for reading", "E-book (EPUB)", "Print book (PDF)"] {
+            pick(&mut h, Role::RadioButton, format);
+            shot(&mut h, &format!("publish-2-{}-{suffix}", &format[..4]));
+        }
         click(&mut h, "Save PDF…");
         wait_for(&mut h, "Show in folder");
         pick(&mut h, Role::Tab, "Pages around the story");
@@ -199,6 +211,50 @@ fn a_print_book_with_the_chosen_page_and_theme() {
     click(&mut h, "Show in folder");
     assert_eq!(*log.borrow(), ["Kış - Işık-Gölge.pdf", path.to_str().unwrap()]);
     assert_eq!(h.state().session.revision, 0, "exporting changes nothing in the book");
+}
+
+#[test]
+fn the_first_pages_are_turned_and_enlarged() {
+    let mut h = open(sample::book());
+    for format in ["Word manuscript for agents and editors", "Word document for reading", "E-book (EPUB)"] {
+        pick(&mut h, Role::RadioButton, format);
+        h.get_by_label("The first pages of your book");
+    }
+    pick(&mut h, Role::RadioButton, "Print book (PDF)");
+    let shown = |h: &Ui| h.query_all_by_label("The first pages of your book").count();
+    let right = h.get_by_label("The first pages of your book").rect().right();
+    pick(&mut h, Role::Button, "Page size");
+    click(&mut h, "5 × 8 in");
+    assert_eq!(h.get_by_label("The first pages of your book").rect().right(), right);
+    click(&mut h, "Earlier pages");
+    click(&mut h, "Later pages");
+    click(&mut h, "The first pages of your book");
+    assert_eq!(shown(&h), 2, "a large window with the same pages");
+    h.key_press(eframe::egui::Key::Escape);
+    h.run_steps(8);
+    assert_eq!(shown(&h), 1);
+    pick(&mut h, Role::RadioButton, "Plain text");
+    assert_eq!(shown(&h), 0);
+}
+
+#[test]
+fn unusual_books_have_pages_too() {
+    let mut b = sample::book();
+    let ids = b.scenes();
+    b.node_mut(ids[0]).text = "Uzunbirkelimeışığında".repeat(4000).as_str().into();
+    b.node_mut(ids[1]).text = "Çok uzun bir paragraf. ".repeat(20_000).as_str().into();
+    let chapter = b.parent(ids[0]).unwrap();
+    b.node_mut(chapter).title = "Çok uzun bir bölüm başlığı ".repeat(30);
+    b.volume_mut(b.first()).info.author = String::new();
+    let mut h = open(b);
+    for format in ["Word manuscript for agents and editors", "E-book (EPUB)", "Print book (PDF)"] {
+        pick(&mut h, Role::RadioButton, format);
+        h.get_by_label("The first pages of your book");
+    }
+    for theme in ["Modern", "Romantic"] {
+        pick(&mut h, Role::RadioButton, theme);
+        pick(&mut h, Role::RadioButton, "Large print");
+    }
 }
 
 /// Chooses a book with the picker.

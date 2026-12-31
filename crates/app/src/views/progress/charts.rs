@@ -1,6 +1,6 @@
 //! The pictures of the progress screen, drawn in the colours of the theme.
 
-use super::facts::{Share, Volume, WEEKS, duration, written};
+use super::facts::{Share, Volume, duration, written};
 use crate::{
     clock,
     i18n::tr,
@@ -12,17 +12,19 @@ use eframe::egui::*;
 use loom_core::{Day, NodeId, Status};
 use std::f32::consts::TAU;
 
-/// A ring that closes when the goal is reached.
-pub fn ring(ui: &mut Ui, t: &Theme, part: Option<f32>, size: f32) {
+/// A ring that closes when the goal is reached, with the goal of the day as a finer one inside.
+pub fn ring(ui: &mut Ui, t: &Theme, part: Option<f32>, today: Option<f32>, size: f32) {
     let (rect, r) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let percent = part.map(|p| (p * 100.0).floor() as usize);
     let name = percent.map_or(tr("No goal yet").into(), |p| format!("{p} % {}", tr("of the goal")));
     r.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-    let (center, radius, thick) = (rect.center(), size / 2.0 - 7.0, 11.0);
-    ui.painter().circle_stroke(center, radius, Stroke::new(thick, t.hover));
-    let shown = ui.ctx().animate_value_with_time(r.id, part.unwrap_or(0.0).min(1.0), 0.5);
-    if shown > 0.0 {
-        let color = if shown >= 1.0 { t.good } else { t.accent };
+    let center = rect.center();
+    let arc = |radius: f32, thick: f32, part: f32, id: Id, color: Color32| {
+        ui.painter().circle_stroke(center, radius, Stroke::new(thick, mix(t.raised, t.line, 0.6)));
+        let shown = ui.ctx().animate_value_with_time(id, part.min(1.0), 0.5);
+        if shown <= 0.0 {
+            return;
+        }
         let at = |a: f32| center + radius * Vec2::angled(a * TAU - TAU / 4.0);
         let steps = (shown * 120.0).ceil().max(1.0);
         let points = (0..=steps as usize).map(|i| at(shown * i as f32 / steps)).collect();
@@ -30,9 +32,14 @@ pub fn ring(ui: &mut Ui, t: &Theme, part: Option<f32>, size: f32) {
         for end in [at(0.0), at(shown)] {
             ui.painter().circle_filled(end, thick / 2.0, color);
         }
+    };
+    let whole = part.unwrap_or(0.0);
+    arc(size / 2.0 - 7.0, 11.0, whole, r.id, if whole >= 1.0 { t.good } else { t.accent });
+    if let Some(today) = today {
+        arc(size / 2.0 - 20.0, 5.0, today, r.id.with("today"), t.good);
     }
     let middle = |y: f32, s: RichText| {
-        let l = line(ui, s, size - 40.0);
+        let l = line(ui, s, size - 56.0);
         paint_line(ui, center.x - l.size().x / 2.0, center.y + y, l);
     };
     match percent {
@@ -173,7 +180,7 @@ pub fn books(ui: &mut Ui, t: &Theme, items: &[Volume]) -> Option<NodeId> {
 }
 
 /// A tooltip whose first line stands out.
-fn tip(r: &Response, t: &Theme, lines: &[String]) {
+pub fn tip(r: &Response, t: &Theme, lines: &[String]) {
     Tooltip::for_widget(r).at_pointer().show(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
         for (i, l) in lines.iter().enumerate() {
@@ -201,80 +208,6 @@ pub fn day_tip(date: &str, day: &Day) -> Vec<String> {
         out.push(duration(day.minutes.into()));
     }
     out
-}
-
-/// How dark a day is, 0 to 4. The daily goal, or the best day, is the darkest.
-fn level(day: &Day, full: usize) -> usize {
-    if day.added == 0 {
-        return 0;
-    }
-    (written(day) * 4 / full.max(1)).clamp(1, 4)
-}
-fn shade(t: &Theme, level: usize) -> Color32 {
-    if level == 0 {
-        return mix(t.raised, t.line, if t.dark() { 0.75 } else { 0.55 });
-    }
-    mix(t.raised, t.good, [0.3, 0.52, 0.76, 1.0][level - 1])
-}
-
-/// A year of days, one column per week; `days` start on a Monday.
-pub fn year(ui: &mut Ui, t: &Theme, days: &[(String, Day)], goal: Option<usize>) {
-    const LEFT: f32 = 34.0;
-    const TOP: f32 = 20.0;
-    let width = ui.available_width();
-    let step = ((width - LEFT) / WEEKS as f32).clamp(11.0, 20.0);
-    // The latest weeks, if there is no room for all.
-    let weeks = (((width - LEFT) / step) as usize).clamp(1, WEEKS);
-    let all = days.len().div_ceil(7);
-    let days = &days[7 * all.saturating_sub(weeks)..];
-    let (rect, r) = ui.allocate_exact_size(vec2(width, TOP + step * 7.0), Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("Calendar of writing days")));
-    if ui.is_rect_visible(rect) {
-        let best = || days.iter().map(|d| written(&d.1)).max().unwrap_or(0);
-        let full = goal.unwrap_or_else(best);
-        let origin = rect.min + vec2(LEFT, TOP);
-        for (i, name) in [(0, tr("Mon")), (2, tr("Wed")), (4, tr("Fri"))] {
-            let l = line(ui, text(name, 11.0, 450.0, t.faint), LEFT);
-            paint_line(ui, rect.left(), origin.y + step * (i as f32 + 0.5), l);
-        }
-        let pointer = r.hover_pos().map(|p| (p - origin) / step).filter(|p| p.x >= 0.0 && p.y >= 0.0);
-        let over = pointer.map(|p| p.x as usize * 7 + (p.y as usize).min(6)).filter(|i| *i < days.len());
-        let mut free = 0.0;
-        let round = if step < 14.0 { 2.0 } else { 3.0 };
-        for (i, (date, day)) in days.iter().enumerate() {
-            let min = origin + step * vec2((i / 7) as f32, (i % 7) as f32);
-            let cell = Rect::from_min_size(min, Vec2::splat(step - 3.0));
-            ui.painter().rect_filled(cell, round, shade(t, level(day, full)));
-            if over == Some(i) {
-                ui.painter().rect_stroke(cell, round, Stroke::new(1.5, t.accent), StrokeKind::Outside);
-            } else if i + 1 == days.len() {
-                ui.painter().rect_stroke(cell, round, Stroke::new(1.2, t.text), StrokeKind::Inside);
-            }
-            // The name of a month above its first full week.
-            if i % 7 == 0 && date.get(8..).is_some_and(|d| d <= "07") && min.x >= free {
-                let month =
-                    clock::spoken(date).split(' ').nth(1).unwrap_or("").chars().take(3).collect::<String>();
-                let l = line(ui, text(month, 11.0, 450.0, t.muted), 40.0);
-                if min.x + l.size().x <= rect.right() {
-                    free = paint_line(ui, min.x, rect.top() + 8.0, l) + 8.0;
-                }
-            }
-        }
-        if let Some(i) = over {
-            tip(&r, t, &day_tip(&days[i].0, &days[i].1));
-        }
-    }
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add_space(LEFT - 4.0);
-        ui.label(text(tr("Less"), 11.5, 450.0, t.muted));
-        for level in 0..=4 {
-            let (cell, _) = ui.allocate_exact_size(Vec2::splat(11.0), Sense::hover());
-            ui.painter().rect_filled(cell, 3.0, shade(t, level));
-        }
-        let more = if goal.is_some() { tr("Goal reached") } else { tr("More") };
-        ui.label(text(more, 11.5, 450.0, t.muted));
-    });
 }
 
 /// Height of [`shares`] with so many rows.
@@ -329,14 +262,6 @@ fn bar(ui: &mut Ui, t: &Theme, name: &str, color: Color32, count: usize, all: us
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_writing_day_has_a_colour() {
-        let day = |net, added| Day { net, added, minutes: 0 };
-        let levels = [day(0, 0), day(-50, 40), day(100, 100), day(250, 300), day(499, 499), day(900, 900)];
-        assert_eq!(levels.map(|d| level(&d, 500)), [0, 1, 1, 2, 3, 4]);
-        assert_eq!(level(&day(0, 5), 0), 1);
-    }
 
     #[test]
     fn tooltips_tell_about_the_day() {

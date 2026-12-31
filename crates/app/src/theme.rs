@@ -1,6 +1,8 @@
 //! Colours, fonts and the look of every standard widget.
 
-use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Shadow, Stroke, Visuals, epaint, vec2};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontFamily, FontId, Rgba, Shadow, Stroke, Visuals, epaint, vec2,
+};
 use loom_core::{Highlight, Rgb};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -61,16 +63,16 @@ impl Theme {
                 hover: c(0xEFECE2),
                 line: c(0xE1DCCF),
                 text: c(0x1D2A24),
-                muted: c(0x5F6B64),
-                faint: c(0x8C958F),
-                accent: c(0x94701C),
+                muted: c(0x4F5B54),
+                faint: c(0x616B65),
+                accent: c(0x826216),
                 fill: c(0x1B4D3B),
                 on_fill: c(0xF5E6BE),
                 selection: c(0xEADDB4),
                 page: c(0xFFFEFB),
                 ink: c(0x22302A),
                 danger: c(0xA83F32),
-                good: c(0x2F7D5B),
+                good: c(0x2B7655),
             },
             ThemeKind::Dark => Self {
                 kind,
@@ -80,8 +82,8 @@ impl Theme {
                 hover: c(0x21332A),
                 line: c(0x283A31),
                 text: c(0xE9E5D8),
-                muted: c(0xA2ADA4),
-                faint: c(0x74827A),
+                muted: c(0xAEB8B0),
+                faint: c(0x909D94),
                 accent: c(0xDDBB6B),
                 fill: c(0xD4AF5A),
                 on_fill: c(0x10231B),
@@ -99,16 +101,16 @@ impl Theme {
                 hover: c(0xE9DDBF),
                 line: c(0xD3C5A2),
                 text: c(0x382C1C),
-                muted: c(0x6C5C41),
-                faint: c(0x94835F),
-                accent: c(0x7F5B10),
+                muted: c(0x5C4D34),
+                faint: c(0x6E5E3E),
+                accent: c(0x7A570E),
                 fill: c(0x24503F),
                 on_fill: c(0xF5E6BE),
                 selection: c(0xDDC98F),
                 page: c(0xF7F0DE),
                 ink: c(0x3A2E1E),
                 danger: c(0x9A3A2A),
-                good: c(0x3A7355),
+                good: c(0x33694D),
             },
         }
     }
@@ -116,15 +118,21 @@ impl Theme {
     pub fn dark(&self) -> bool {
         self.kind == ThemeKind::Dark
     }
-    /// A label, plotline or character colour, adjusted to stay readable as text here.
+    /// A label, plotline or character colour, adjusted to stay readable as text here: on every
+    /// ground of the theme and on its own [`wash`](Self::wash).
     pub fn tint(&self, c: Rgb) -> Color32 {
         let [r, g, b] = c.0;
         let c = Color32::from_rgb(r, g, b);
-        if self.dark() { mix(c, Color32::WHITE, 0.25) } else { mix(c, Color32::BLACK, 0.18) }
+        if self.dark() {
+            lighten(mix(c, Color32::WHITE, 0.25), 0.36)
+        } else {
+            let most = if self.kind == ThemeKind::Parchment { 0.108 } else { 0.135 };
+            darken(mix(c, Color32::BLACK, 0.18), most)
+        }
     }
     /// The same colour as a soft background.
     pub fn wash(&self, c: Rgb) -> Color32 {
-        mix(self.raised, self.tint(c), if self.dark() { 0.22 } else { 0.16 })
+        mix(self.raised, self.tint(c), if self.dark() { 0.16 } else { 0.14 })
     }
     pub fn highlight(&self, h: Highlight) -> Color32 {
         let c = match h {
@@ -220,6 +228,32 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
+/// How bright a colour is to the eye, 0 to 1.
+fn luminance(c: Rgba) -> f32 {
+    0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+}
+/// The same hue, at most as bright as `most`.
+fn darken(c: Color32, most: f32) -> Color32 {
+    let light = Rgba::from(c);
+    let now = luminance(light);
+    if now <= most {
+        return c;
+    }
+    let part = most / now;
+    Rgba::from_rgb(light.r() * part, light.g() * part, light.b() * part).into()
+}
+/// Closer to white, until it is at least as bright as `least`.
+fn lighten(c: Color32, least: f32) -> Color32 {
+    let light = Rgba::from(c);
+    let now = luminance(light);
+    if now >= least {
+        return c;
+    }
+    let part = (least - now) / (1.0 - now);
+    let up = |v: f32| v + (1.0 - v) * part;
+    Rgba::from_rgb(up(light.r()), up(light.g()), up(light.b())).into()
+}
+
 /// Literata: titles and manuscript text.
 pub fn serif() -> FontFamily {
     FontFamily::Name("serif".into())
@@ -252,4 +286,88 @@ pub fn install_fonts(ctx: &egui::Context) {
         d.families.insert(family, fonts.map(String::from).to_vec());
     }
     ctx.set_fonts(d);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What WCAG asks for: small text, and large text or icons.
+    const TEXT: f32 = 4.5;
+    const SIGN: f32 = 3.0;
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (a, b) = (luminance(a.into()), luminance(b.into()));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+    fn themes() -> [Theme; 3] {
+        [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment].map(Theme::of)
+    }
+    fn grounds(t: &Theme) -> [(&'static str, Color32); 5] {
+        [("bg", t.bg), ("panel", t.panel), ("raised", t.raised), ("hover", t.hover), ("page", t.page)]
+    }
+
+    #[track_caller]
+    fn check(t: &Theme, what: &str, front: Color32, back: Color32, least: f32) {
+        let now = contrast(front, back);
+        assert!(now >= least, "{:?}: {what} has {now:.2} and needs {least}", t.kind);
+    }
+
+    #[test]
+    fn contrast_is_measured_like_wcag() {
+        assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
+        assert!((contrast(c(0x767676), Color32::WHITE) - 4.54).abs() < 0.01);
+    }
+
+    #[test]
+    fn every_text_is_readable_on_every_ground() {
+        for t in themes() {
+            let inks = [
+                ("text", t.text),
+                ("ink", t.ink),
+                ("muted", t.muted),
+                ("faint", t.faint),
+                ("accent", t.accent),
+                ("danger", t.danger),
+                ("good", t.good),
+            ];
+            for (name, ink) in inks {
+                for (ground, back) in grounds(&t) {
+                    check(&t, &format!("{name} on {ground}"), ink, back, TEXT);
+                }
+                check(&t, &format!("{name} on the selection"), ink, t.selection, SIGN);
+            }
+            check(&t, "text on the selection", t.text, t.selection, TEXT);
+            check(&t, "muted on the selection", t.muted, t.selection, TEXT);
+            check(&t, "a main button", t.on_fill, t.fill, TEXT);
+            check(&t, "a dangerous button", t.raised, t.danger, TEXT);
+            for h in [Highlight::Yellow, Highlight::Green, Highlight::Blue, Highlight::Pink] {
+                check(&t, &format!("{h:?}"), t.ink, t.highlight(h), TEXT);
+            }
+        }
+    }
+
+    #[test]
+    fn colours_of_the_author_are_readable_everywhere() {
+        // Her own colours may be anything.
+        let odd = [[255, 238, 0], [0, 255, 102], [16, 16, 16], [0, 0, 255], [255, 255, 255], [0, 0, 0]];
+        for t in themes() {
+            for color in Rgb::PALETTE.into_iter().chain(odd.map(Rgb)) {
+                let (tint, wash) = (t.tint(color), t.wash(color));
+                for (ground, back) in grounds(&t) {
+                    check(&t, &format!("{color:?} on {ground}"), tint, back, TEXT);
+                }
+                check(&t, &format!("{color:?} on its wash"), tint, wash, TEXT);
+                check(&t, &format!("text on the wash of {color:?}"), t.text, wash, TEXT);
+                check(&t, &format!("muted on the wash of {color:?}"), t.muted, wash, TEXT);
+            }
+        }
+    }
+
+    #[test]
+    fn the_green_side_is_readable() {
+        let t = Theme::of(ThemeKind::Light);
+        check(&t, "gold on green", BRAND_GOLD, BRAND_GREEN, TEXT);
+        check(&t, "sage on green", BRAND_SAGE, BRAND_GREEN, TEXT);
+    }
 }

@@ -102,9 +102,9 @@ impl Import {
     pub fn ui(&mut self, ctx: &Context, cx: &mut Cx) -> bool {
         self.receive(ctx, cx);
         let width = match &self.step {
-            Step::Manuscript(_) | Step::Several(_) => 760.0,
+            Step::Manuscript(_) | Step::Several(_) => widgets::WIDE_DIALOG,
             Step::Tables(_) => 940.0,
-            _ => 540.0,
+            _ => widgets::DIALOG,
         };
         let height = (ctx.content_rect().height() - 90.0).min(620.0);
         let mut escape = ctx.input(|i| i.key_pressed(Key::Escape));
@@ -236,10 +236,23 @@ impl Import {
 
 /// The buttons at the bottom, from right to left.
 fn footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), FOOTER), Flow::right_to_left(Align::Max), |ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        add(ui);
-    });
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), FOOTER),
+        Flow::right_to_left(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            add(ui);
+        },
+    );
+}
+
+/// The main button of a step. Return presses it as long as nothing else has the keyboard.
+fn main_button(ui: &mut Ui, t: &Theme, icon: &str, label: &str) -> Response {
+    let r = widgets::primary(ui, t, icon, label);
+    if r.enabled() && ui.memory(|m| m.focused().is_none()) {
+        r.request_focus();
+    }
+    r
 }
 
 /// Returns whether she wants to choose a file, and whether the dialog stays open.
@@ -276,7 +289,7 @@ fn choose(ui: &mut Ui, t: &Theme, file: &str, why: Option<&str>) -> (bool, bool)
         let words = if over { tr("Let go to read it") } else { tr("Drop a file here, or") };
         ui.label(widgets::text(words, 13.5, 450.0, t.muted));
         ui.add_space(2.0);
-        chosen = widgets::primary(ui, t, icons::FOLDER_OPEN, tr("Choose a file…")).clicked();
+        chosen = main_button(ui, t, icons::FOLDER_OPEN, tr("Choose a file…")).clicked();
     });
     ui.add_space(8.0);
     ui.columns(2, |ui| {
@@ -328,7 +341,7 @@ fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
     footer(ui, |ui| {
         let manuscript = added.words > 0 || (added.scenes == 0 && added.chapters > 0);
         if let Some(id) = added.first_node.filter(|_| manuscript) {
-            if widgets::primary(ui, &t, icons::PEN_LINE, tr("Go to the text")).clicked() {
+            if main_button(ui, &t, icons::PEN_LINE, tr("Go to the text")).clicked() {
                 cx.commands.push(Command::Write(id));
                 stays = false;
             }
@@ -336,14 +349,14 @@ fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
             let look =
                 if added.characters > 0 { tr("Look at the characters") } else { tr("Look at the sheets") };
             if let Some(id) = added.first_sheet
-                && widgets::primary(ui, &t, icons::USERS, look).clicked()
+                && main_button(ui, &t, icons::USERS, look).clicked()
             {
                 cx.commands.push(Command::OpenSheet(id));
                 stays = false;
             }
             if let Some(id) = added.first_node {
                 let sheets = added.first_sheet.is_some();
-                let button = if sheets { widgets::secondary } else { widgets::primary };
+                let button = if sheets { widgets::secondary } else { main_button };
                 if button(ui, &t, icons::CHART_GANTT, tr("See the plot")).clicked() {
                     (cx.nav.node, cx.nav.view) = (Some(id), View::Timeline);
                     stays = false;
@@ -353,7 +366,7 @@ fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
         if widgets::secondary(ui, &t, "", tr("Close")).clicked() {
             stays = false;
         }
-        ui.with_layout(Flow::left_to_right(Align::Max), |ui| {
+        ui.with_layout(Flow::left_to_right(Align::Center), |ui| {
             if widgets::quiet(ui, &t, icons::UNDO_2, tr("Take it back")).clicked() {
                 cx.commands.push(Command::Undo);
                 stays = false;

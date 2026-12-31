@@ -244,6 +244,69 @@ fn arrows_walk_over_the_cards() {
 }
 
 #[test]
+fn alt_and_arrows_move_the_card_also_into_the_next_chapter() {
+    let mut h = open(sample::book());
+    let before = book(&h).clone();
+    let (first, second) = (scenes(&before, 0).len(), scenes(&before, 1).len());
+    let id = before.scenes()[0];
+    click(&mut h, &before.node(id).title);
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(book(&h).scenes()[1], id);
+    assert_eq!(selected(&h), id);
+    press(&mut h, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(book(&h).scenes(), before.scenes());
+    for _ in 0..first {
+        press(&mut h, Modifiers::ALT, Key::ArrowDown);
+    }
+    assert_eq!((scenes(book(&h), 0).len(), scenes(book(&h), 1).len()), (first - 1, second + 1));
+    assert_eq!(scenes(book(&h), 1)[0], before.node(id).title);
+    undo(&mut h);
+    assert_eq!(scenes(book(&h), 0).len(), first, "one undo per step");
+
+    let last = scenes(book(&h), 0).last().unwrap().to_string();
+    h.get_by_role_and_label(Role::ListItem, &last).click_secondary();
+    settle(&mut h);
+    h.get_by_role_and_label(Role::MenuItem, "Move earlier").click();
+    settle(&mut h);
+    assert_eq!(book(&h).scenes(), before.scenes(), "the menu does the same");
+    book(&h).check();
+}
+
+#[test]
+fn neighbours_make_room_for_a_card() {
+    let mut h = open(sample::book());
+    let titles: Vec<String> = scenes(book(&h), 0).iter().map(|s| s.to_string()).collect();
+    let (first, second) = (card(&h, &titles[0]), card(&h, &titles[1]));
+    let from = card(&h, "An offer").center();
+    let between = pos2((first.right() + second.left()) / 2.0, first.center().y);
+    carry(&mut h, from, between);
+    h.run_steps(20);
+    assert!(card(&h, &titles[0]).right() < first.right() - 8.0);
+    assert!(card(&h, &titles[1]).left() > second.left() + 8.0);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    mouse(&mut h, between, false);
+    h.run_steps(20);
+    assert_eq!(card(&h, &titles[0]), first, "and stand still again");
+}
+
+#[test]
+fn the_chapter_on_screen_leads_to_the_others() {
+    let mut h = open(big_book());
+    h.event(Event::PointerMoved(pos2(700.0, 500.0)));
+    h.event(wheel(vec2(0.0, -400.0)));
+    settle(&mut h);
+    click(&mut h, "Go to a chapter: Chapter 1");
+    h.get_by_role_and_label(Role::MenuItem, "Chapter 5").click();
+    settle(&mut h);
+    let fifth = chapters_of(book(&h))[4];
+    assert_eq!(selected(&h), fifth);
+    assert!(h.query_by_role_and_label(Role::Heading, "Chapter 5").is_some());
+}
+fn chapters_of(b: &Book) -> Vec<NodeId> {
+    b.walk_in(b.first()).into_iter().map(|n| n.1).filter(|id| b.node(*id).kind == NodeKind::Chapter).collect()
+}
+
+#[test]
 fn scenes_and_chapters_are_added_with_their_title_ready() {
     let mut h = open(sample::book());
     click(&mut h, "Add a scene to Kızılada");
@@ -841,5 +904,13 @@ fn pictures() {
         click(&mut h, "Outline");
         click(&mut h, "Synopsis: Suna counts the cost");
         save(&mut h, &format!("board-{name}-9-outline-small"));
+
+        let mut h = open_with(big_book(), wide, theme, true);
+        h.event(Event::PointerMoved(pos2(700.0, 500.0)));
+        h.event(wheel(vec2(0.0, -900.0)));
+        settle(&mut h);
+        h.get_by_label_contains("Go to a chapter").click();
+        settle(&mut h);
+        save(&mut h, &format!("board-{name}-pinned"));
     }
 }

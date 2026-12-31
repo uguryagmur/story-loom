@@ -75,7 +75,8 @@ impl Palette {
             self.search(cx.book.language, &used);
         }
         let height = (ctx.content_rect().height() * 0.6).clamp(200.0, 440.0);
-        let picked = widgets::dialog(ctx, "palette", 580.0, |ui| self.content(ui, cx, first, height, &used));
+        let picked =
+            widgets::dialog(ctx, "palette", widgets::DIALOG, |ui| self.content(ui, cx, first, height, &used));
         let Some(Some(target)) = picked else { return picked.is_some() };
         if let Target::Do(action) = target {
             let mut used = used;

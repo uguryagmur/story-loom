@@ -108,7 +108,32 @@ pub struct Target {
     pub parent: Option<NodeId>,
     pub index: usize,
     pub line: [Pos2; 2],
+    /// The cards that make room for a card.
+    pub gap: Option<Gap>,
     pub stays: bool,
+}
+
+/// A place between two cards: the block, the line of cards in it and the column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gap {
+    pub block: usize,
+    pub line: usize,
+    pub column: usize,
+}
+impl Gap {
+    /// How far the card in `slot` steps aside; the next ones follow a little.
+    pub fn push(&self, block: usize, slot: usize, grid: &Grid) -> f32 {
+        const ROOM: f32 = 11.0;
+        if block != self.block || slot / grid.columns != self.line {
+            return 0.0;
+        }
+        let column = slot % grid.columns;
+        if column < self.column {
+            -ROOM * 0.5_f32.powi((self.column - 1 - column) as i32)
+        } else {
+            ROOM * 0.5_f32.powi((column - self.column) as i32)
+        }
+    }
 }
 
 pub fn place_of(rows: &[Row], blocks: &[Block], grid: &Grid, id: NodeId) -> Option<Rect> {
@@ -123,9 +148,9 @@ pub fn place_of(rows: &[Row], blocks: &[Block], grid: &Grid, id: NodeId) -> Opti
 }
 
 pub fn card_target(rows: &[Row], blocks: &[Block], grid: &Grid, id: NodeId, p: Pos2) -> Option<Target> {
-    let far = |b: &&Block| (b.top - p.y).max(p.y - b.bottom).max(0.0);
-    let taking = blocks.iter().filter(|b| takes_cards(b, rows));
-    let b = taking.min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    let far = |b: &Block| (b.top - p.y).max(p.y - b.bottom).max(0.0);
+    let taking = blocks.iter().enumerate().filter(|(_, b)| takes_cards(b, rows));
+    let (block, b) = taking.min_by(|(_, a), (_, b)| far(a).total_cmp(&far(b)))?;
     let n = b.cards.len();
     let step = grid.step();
     let line = ((p.y - b.cards_top) / step.y).max(0.0) as usize;
@@ -141,6 +166,7 @@ pub fn card_target(rows: &[Row], blocks: &[Block], grid: &Grid, id: NodeId, p: P
         parent: Some(b.parent),
         index: index.unwrap_or(0),
         line: [pos2(x, y + 4.0), pos2(x, y + grid.card.y - 4.0)],
+        gap: Some(Gap { block, line, column }),
         stays: index.is_none(),
     })
 }
@@ -164,5 +190,20 @@ pub fn chapter_target(
     let d = tree::drop_at(&list, id, gap as f32, level)?;
     let outside = d.row == heads.len() && d.parent.is_none() && blocks.iter().any(|b| !takes_cards(b, rows));
     let y = if outside { end + 34.0 } else { tops[d.row] - BETWEEN / 2.0 + 2.0 };
-    Some(Target { parent: d.parent, index: d.index, line: [pos2(0.0, y), pos2(width, y)], stays: d.stays })
+    let line = [pos2(0.0, y), pos2(width, y)];
+    Some(Target { parent: d.parent, index: d.index, line, gap: None, stays: d.stays })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cards_step_aside_around_the_gap_only() {
+        let grid = Grid { columns: 3, card: vec2(100.0, 50.0) };
+        let gap = Gap { block: 1, line: 1, column: 1 };
+        let push = |block, slot| gap.push(block, slot, &grid);
+        assert_eq!([3, 4, 5].map(|slot| push(1, slot)), [-11.0, 11.0, 5.5]);
+        assert_eq!([push(1, 0), push(1, 6), push(0, 4)], [0.0; 3]);
+    }
 }

@@ -9,7 +9,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, Language, templates};
+use loom_core::{Book, Language, Structure, templates};
 use std::path::PathBuf;
 
 pub struct NewBook {
@@ -59,7 +59,7 @@ impl NewBook {
 
     pub fn ui(&mut self, ctx: &Context, t: &Theme, waiting: bool) -> Answer {
         let mut answer = Answer::Stay;
-        let shown = question(ctx, "new-book", 480.0, |ui| {
+        let shown = question(ctx, "new-book", widgets::DIALOG, |ui| {
             let (head, body) = if self.file.is_some() {
                 (
                     tr("A new book from your manuscript"),
@@ -205,6 +205,9 @@ impl NewBook {
             }
         });
         self.structure = pick;
+        if let Some(chosen) = pick.and_then(|i| all.get(i)) {
+            beats(ui, t, chosen);
+        }
     }
 
     fn file_name(&self) -> String {
@@ -223,4 +226,32 @@ impl NewBook {
         let password = self.protect.then(|| self.password.take());
         Fresh { book, folder: self.folder.clone(), password, import: self.import && self.file.is_none() }
     }
+}
+
+/// The turning points of a structure on the line of the story, so that a name like "Fifteen
+/// beats" says something.
+fn beats(ui: &mut Ui, t: &Theme, structure: &Structure) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+    let p = ui.painter();
+    let line = rect.shrink2(vec2(8.0, 0.0));
+    let y = rect.top() + 12.0;
+    p.hline(line.x_range(), y, Stroke::new(1.5, t.line));
+    let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q));
+    let x_of = |at: f32| line.left() + at.clamp(0.0, 1.0) * line.width();
+    let near = pointer.and_then(|q| {
+        let far = |at: f32| (x_of(at) - q.x).abs();
+        structure.beats.iter().min_by(|a, b| far(a.at).total_cmp(&far(b.at)))
+    });
+    for beat in &structure.beats {
+        let on = near.is_some_and(|n| std::ptr::eq(n, beat));
+        p.circle(pos2(x_of(beat.at), y), if on { 5.5 } else { 4.0 }, t.accent, Stroke::new(2.0, t.raised));
+    }
+    let words = match near {
+        Some(beat) => beat.name.clone(),
+        None => structure.beats.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join("  ·  "),
+    };
+    let words = widgets::line(ui, widgets::text(words, 12.0, 450.0, t.muted), rect.width());
+    let x = near.map_or(rect.left(), |b| x_of(b.at) - words.size().x / 2.0);
+    let x = x.min(rect.right() - words.size().x).max(rect.left());
+    widgets::paint_line(ui, x, rect.top() + 31.0, words);
 }

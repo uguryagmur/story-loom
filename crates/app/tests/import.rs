@@ -225,6 +225,23 @@ fn an_empty_book_becomes_the_manuscript_and_one_undo_takes_it_back() {
 }
 
 #[test]
+fn return_leads_through_the_whole_import() {
+    let mut h = open(empty(), fixture("roman.docx"));
+    h.run_steps(4);
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "This is what was found");
+    h.run_steps(4);
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "It is in your book");
+    h.run_steps(4);
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    let first = book(&h).scenes()[0];
+    assert_eq!(h.state().commands, [Command::Write(first)]);
+    assert!(h.state().dialog.is_none());
+}
+
+#[test]
 fn chapters_are_renamed_joined_and_left_out_before_the_import() {
     let mut h = open(empty(), fixture("roman.docx"));
     wait_for(&mut h, "This is what was found");
