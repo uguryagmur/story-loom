@@ -3,6 +3,10 @@
 #[cfg(target_os = "macos")]
 mod mac_open;
 
+// Named in Cargo.toml only to choose its features for this system.
+#[cfg(any(target_os = "macos", windows))]
+use wgpu as _;
+
 use eframe::egui::{Context, IconData, Ui, ViewportBuilder, ViewportCommand};
 use std::{
     path::PathBuf,

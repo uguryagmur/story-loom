@@ -4,6 +4,17 @@
 
 use crate::Language;
 use std::cmp::Ordering;
+use unicode_normalization::UnicodeNormalization;
+
+/// Every letter as one character. macOS writes the "ş" of a file name as an s and a cedilla, and
+/// some programs do so in texts; it looks the same, but is not found, sorted or spelled the same.
+pub fn composed(s: &str) -> String {
+    s.nfc().collect()
+}
+/// The name of a file as a title: without its ending, every letter as one character.
+pub fn stem(path: &std::path::Path) -> String {
+    composed(&path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy())
+}
 
 pub fn lower(lang: Language, s: &str) -> String {
     s.chars().map(|c| lower_char(lang, c)).collect()
@@ -104,6 +115,14 @@ mod tests {
         v.reverse();
         v.sort_by(|a, b| compare(lang, a, b));
         v
+    }
+
+    #[test]
+    fn letters_of_a_mac_file_name_are_put_together() {
+        let apart = "Gu\u{308}nes\u{327}in I\u{307}kinci Yag\u{306}muru";
+        assert_eq!(composed(apart), "Güneşin İkinci Yağmuru");
+        assert_eq!(composed("ışık"), "ışık");
+        assert_eq!(stem(std::path::Path::new("/x/Kıs\u{327}.v2.docx")), "Kış.v2");
     }
 
     #[test]

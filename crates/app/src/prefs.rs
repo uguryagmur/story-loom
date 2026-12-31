@@ -1,7 +1,7 @@
 //! Settings of the app on this computer. Nothing about the content of books is stored here.
 
 use crate::{cx::View, theme::ThemeKind};
-use loom_core::{Language, NodeId};
+use loom_core::{Language, NodeId, lang};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -56,7 +56,13 @@ impl Recent {
 }
 /// The name of a book file as the author knows it, without the ending.
 pub fn file_name(path: &Path) -> String {
-    path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+    lang::stem(path)
+}
+/// Whether both lead to one file: macOS spells the letters of a path in two ways.
+fn same(a: &Path, b: &Path) -> bool {
+    a == b
+        || cfg!(target_os = "macos")
+            && lang::composed(&a.to_string_lossy()) == lang::composed(&b.to_string_lossy())
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -179,14 +185,14 @@ impl Prefs {
     }
 
     pub fn recent(&self, path: &Path) -> Option<&Recent> {
-        self.recent.iter().find(|r| r.path == path)
+        self.recent.iter().find(|r| same(&r.path, path))
     }
     pub fn recent_mut(&mut self, path: &Path) -> Option<&mut Recent> {
-        self.recent.iter_mut().find(|r| r.path == path)
+        self.recent.iter_mut().find(|r| same(&r.path, path))
     }
     /// Puts a book at the top of the list. What is known about it stays.
     pub fn opened(&mut self, path: &Path, now: String) {
-        let known = self.recent.iter().position(|r| r.path == path).map(|i| self.recent.remove(i));
+        let known = self.recent.iter().position(|r| same(&r.path, path)).map(|i| self.recent.remove(i));
         let recent = Recent { path: path.into(), opened: now, ..known.unwrap_or_default() };
         self.recent.insert(0, recent);
         self.recent.truncate(24);

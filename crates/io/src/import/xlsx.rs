@@ -127,7 +127,12 @@ fn cell_text(value: &Data, code: Option<&str>, turkish: bool) -> String {
     };
     match value {
         Data::Empty | Data::Error(_) => String::new(),
-        Data::String(s) => s.replace("_x000D_", "").replace("\r\n", "\n").replace('\r', "\n").trim().into(),
+        Data::String(s) => loom_core::lang::composed(s)
+            .replace("_x000D_", "")
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .trim()
+            .into(),
         Data::Int(n) => number(*n as f64),
         Data::Float(n) => number(*n),
         Data::Bool(b) => b.to_string().to_uppercase(),

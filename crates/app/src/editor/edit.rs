@@ -278,7 +278,8 @@ pub fn smart(text: &str, at: usize) -> Option<(Range<usize>, &'static str)> {
 
 /// Text from another program with one line per paragraph and nothing invisible.
 pub fn clean(s: &str) -> String {
-    s.replace("\r\n", "\n")
+    loom_core::lang::composed(s)
+        .replace("\r\n", "\n")
         .replace(['\r', '\u{B}', '\u{C}', '\u{2028}', '\u{2029}'], "\n")
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))

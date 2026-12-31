@@ -10,7 +10,7 @@ pub fn read_text(bytes: &[u8]) -> Manuscript {
 
 /// Lines without line ends and control characters; `true` for the first one of a page.
 fn source_lines(source: &str) -> Vec<(bool, String)> {
-    let source = source.replace("\r\n", "\n");
+    let source = loom_core::lang::composed(&source.replace("\r\n", "\n"));
     let mut out = vec![];
     for (n, page) in source.split('\u{c}').enumerate() {
         for (i, l) in page.split(['\n', '\r', '\u{b}', '\u{85}', '\u{2028}', '\u{2029}']).enumerate() {
@@ -527,6 +527,9 @@ mod tests {
         let m = read_text("Chapter 1\r\nOne.\r\nTwo.\r\n\r\n\r\nThree.\u{c}Chapter 2\r\nFour.".as_bytes());
         assert_eq!(plain(&m), [vec!["One.\nTwo.", "Three."], vec!["Four."]]);
         assert!(read_text(b"").chapters.is_empty());
+        // As a Mac writes some texts: every accent as a character of its own.
+        let apart = read_text("Bo\u{308}lu\u{308}m 1\n\nKıs\u{327} geldi.".as_bytes());
+        assert_eq!(plain(&apart), plain(&read_text("Bölüm 1\n\nKış geldi.".as_bytes())));
         assert!(!read_text(&[0, 1, 2, 0xFF, 0xD8, 200, 13, 10]).chapters.is_empty());
     }
 }

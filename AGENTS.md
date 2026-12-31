@@ -36,7 +36,7 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 | choosing scenes by text, label, person … | `filter_bar.rs` |
 | playing the story | `playback.rs` |
 | dates | `clock.rs` (tests fix it with `clock::fix`) |
-| case, comparing, sorting of words | `loom_core::lang` ✓, because İ/i and I/ı differ in Turkish |
+| case, comparing, sorting of words, names of files as titles | `loom_core::lang` ✓, because İ/i and I/ı differ in Turkish, and macOS spells "ş" in file names as two characters |
 | settings of the app | `Prefs`; whatever is about a book is in the book |
 
 ## How to add …
@@ -44,7 +44,7 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 **a layer of the loom** (the series on one line: `views/loom.rs`). The screen does zoom, scrolling, hover, selection, dimming, cards and the overview; a layer says what it draws and where.
 1. `views/loom/layers/<name>.rs` with a struct that implements `Layer` (`loom/layer.rs`). `layers/books.rs` is the example.
 2. Compute in `prepare`, called once per change. `paint` draws only `stage.shown` and what is inside `stage.clip`, in fewer shapes than there are points on the screen, and takes its colours through `stage.at_scene` or `stage.of_thread`, so that it dims with the others.
-3. `hit` and `place` say where things are; `click`, `menu`, `grab` and `pull` are for editing.
+3. `brief` gives the marks of the one line a folded layer becomes. `hit` and `place` say where things are; `click`, `menu`, `grab` and `pull` are for editing.
 4. Add it to `layers::all()`. Its switch, tooltip and setting come by themselves. A new kind of thing to select is a new `Target`: the compiler shows where it needs a name.
 5. Tests: logic in the module, use in `tests/loom/<name>.rs`, and `tools/test.py --speed -p storyloom -- loom` must stay below 4 ms.
 

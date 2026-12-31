@@ -405,8 +405,8 @@ impl App {
 
     pub(super) fn change_password(&mut self, ctx: &Context, request: Request) {
         let Some(s) = &self.session else { return };
-        let (key, Request { old, new }) = (s.key.clone(), request);
-        self.jobs.push(Job::start(ctx, None, move || jobs::change_key(key, old, new)));
+        let key = s.key.clone();
+        self.jobs.push(Job::start(ctx, None, move || Done::Key(request.key(key.as_ref()))));
     }
     fn key_is_ready(&mut self, result: Result<Option<loom_core::store::Key>, StoreError>) {
         let Some(s) = &mut self.session else { return };

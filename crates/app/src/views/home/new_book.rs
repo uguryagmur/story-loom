@@ -9,7 +9,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, Language, Structure, templates};
+use loom_core::{Book, Language, Structure, lang, templates};
 use std::path::PathBuf;
 
 pub struct NewBook {
@@ -52,7 +52,7 @@ impl NewBook {
     /// Starts the book from this manuscript. Its name stands for a title that is not there yet.
     pub fn take_file(&mut self, path: PathBuf) {
         if self.title.trim().is_empty() {
-            self.title = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            self.title = lang::stem(&path);
         }
         (self.import, self.file) = (true, Some(path));
     }

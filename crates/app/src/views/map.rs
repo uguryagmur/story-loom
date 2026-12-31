@@ -22,11 +22,10 @@ use ask::Asking;
 use camera::Camera;
 use eframe::egui::*;
 use layout::Drawn;
-use loom_core::{Book, MapId, NodeId, PinTarget, SheetId};
+use loom_core::{Book, MapId, NodeId, PinTarget, SheetId, lang};
 use stage::Stage;
 use std::{
     collections::{BTreeSet, HashMap},
-    path::Path,
     rc::Rc,
     sync::Arc,
 };
@@ -40,11 +39,7 @@ pub type Picked = (String, Result<Vec<u8>, String>);
 fn choose_file() -> Option<Picked> {
     let dialog = rfd::FileDialog::new().add_filter(tr("Images"), &["png", "jpg", "jpeg"]);
     let path = dialog.set_title(tr("Choose a picture for the map")).pick_file()?;
-    Some((stem(&path), std::fs::read(&path).map_err(|e| e.to_string())))
-}
-/// The name of a file without its ending.
-fn stem(path: &Path) -> String {
-    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+    Some((lang::stem(&path), std::fs::read(&path).map_err(|e| e.to_string())))
 }
 
 /// What the mouse is carrying to the map.
@@ -206,7 +201,7 @@ impl MapView {
     /// Pictures dropped on the window become maps.
     fn dropped(&self, ui: &Ui, cx: &mut Cx) {
         for file in ui.input(|i| i.raw.dropped_files.clone()) {
-            if let Some((name, bytes)) = read(cx, stem(file.path()), file.bytes()) {
+            if let Some((name, bytes)) = read(cx, lang::stem(file.path()), file.bytes()) {
                 change::add_map(cx, &name, bytes);
             }
         }

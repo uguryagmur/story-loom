@@ -89,7 +89,11 @@ impl Desk {
     fn until(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {
         let start = Instant::now();
         while !done(self) {
-            assert!(start.elapsed() < Duration::from_secs(20), "waiting for: {what}");
+            if start.elapsed() > Duration::from_secs(20) {
+                let labels: Vec<String> =
+                    self.h.query_all_by_label_contains("").map(|n| format!("{n:?}")).collect();
+                panic!("waiting for: {what}. On the screen: {labels:?}");
+            }
             self.h.run_steps(1);
             std::thread::sleep(Duration::from_millis(1));
         }

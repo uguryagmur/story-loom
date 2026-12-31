@@ -5,7 +5,7 @@ use super::split::{self, Line, Role, count};
 use super::styles::{Lists, Props, Purpose, Side, Style, Styles, attr};
 use super::{Image, Manuscript, encoding};
 use crate::IoError;
-use loom_core::{Align, AssetId, CommentId, Format, Para, ParaKind};
+use loom_core::{Align, AssetId, CommentId, Format, Para, ParaKind, lang};
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
@@ -144,8 +144,8 @@ fn properties(xml: &str) -> Result<(String, String), IoError> {
 /// The text in an event, with `&amp;` and the like resolved.
 fn characters(event: &Event) -> Option<String> {
     Some(match event {
-        Event::Text(t) => t.xml10_content().into_owned(),
-        Event::CData(t) => t.xml10_content().into_owned(),
+        Event::Text(t) => lang::composed(&t.xml10_content()),
+        Event::CData(t) => lang::composed(&t.xml10_content()),
         Event::GeneralRef(r) => match r.resolve_char_ref() {
             Ok(Some(c)) => c.into(),
             _ => match &**r {

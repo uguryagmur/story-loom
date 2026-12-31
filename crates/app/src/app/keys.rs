@@ -125,7 +125,7 @@ impl App {
 pub fn sheet(ctx: &Context, t: &Theme) -> bool {
     const ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
     let mut stays = true;
-    let groups: [(&str, &[(&str, KeyboardShortcut)]); 4] = [
+    let groups: [(&str, &[(&str, KeyboardShortcut)]); 5] = [
         (
             tr("Everywhere"),
             &[
@@ -164,6 +164,14 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
                 (tr("Focus mode"), FOCUS),
                 (tr("Chapters and scenes"), key(CMD, Key::Backslash)),
                 (tr("Details of the scene"), key(CMD_SHIFT, Key::I)),
+            ],
+        ),
+        (
+            tr("Playing the story"),
+            &[
+                (tr("Play and pause"), key(Modifiers::NONE, Key::Space)),
+                (tr("Next scene"), key(Modifiers::NONE, Key::ArrowRight)),
+                (tr("Previous scene"), key(Modifiers::NONE, Key::ArrowLeft)),
             ],
         ),
         (

@@ -27,10 +27,22 @@ for title in ["Kış Güneşi", "Işık"]:
         file.writestr("book.json", json.dumps({"format": 1, "book": book}))
 EOF
 
+# The system spells "ş" in a path as two characters, so both sides are put together first.
+listed() {
+    python3 - "$STORYLOOM_DATA/settings.json" "$1.loom" <<'EOF'
+import sys, unicodedata
+try:
+    text = unicodedata.normalize("NFC", open(sys.argv[1], encoding="utf-8").read())
+except OSError:
+    sys.exit(1)
+sys.exit(unicodedata.normalize("NFC", sys.argv[2]) not in text)
+EOF
+}
+
 # Waits until the app has opened the book, and checks that it is still there two seconds later.
 opened() {
     for _ in $(seq 60); do
-        if grep -qF "$1.loom" "$STORYLOOM_DATA/settings.json" 2>/dev/null; then
+        if listed "$1"; then
             sleep 2
             running || { echo "smoke: StoryLoom ended after opening $1" >&2; exit 1; }
             echo "opened: $1"

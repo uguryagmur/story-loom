@@ -2,6 +2,7 @@
 
 use super::{manuscript::Plan, table::Tables};
 use crate::i18n::tr;
+use loom_core::lang;
 use loom_io::{IoError, import};
 use std::{fs, io::ErrorKind, path::Path};
 
@@ -50,7 +51,7 @@ pub fn read(path: &Path) -> Result<Found, String> {
     if manuscript.chapters.is_empty() {
         return Err(tr("There is no text in this file.").into());
     }
-    let file = path.file_stem().unwrap_or_default().to_string_lossy().replace('_', " ");
+    let file = lang::stem(path).replace('_', " ");
     Ok(Found::Manuscript(Box::new(Plan::new(manuscript, &file))))
 }
 

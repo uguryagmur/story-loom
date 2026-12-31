@@ -8,7 +8,7 @@ use crate::{
 use eframe::egui::Context;
 use loom_core::{
     Book,
-    store::{Backups, BookFile, Key, StoreError, new_uid},
+    store::{Backups, BookFile, Key, StoreError},
 };
 use std::{
     collections::BTreeSet,
@@ -132,24 +132,6 @@ pub fn create(fresh: Fresh) -> Done {
     Done::Created(file.map(|file| Box::new(Ready { file, book, import, copy: false })))
 }
 
-/// Checks the old password against the key of the open book and makes the new key.
-pub fn change_key(now: Option<Key>, old: Option<Secret>, new: Option<Secret>) -> Done {
-    let checked = match now {
-        Some(key) => check(key, old.as_ref().map_or("", |o| o.as_str())),
-        None => Ok(()),
-    };
-    Done::Key(checked.map(|()| new.map(|n| Key::new(n.as_str()))))
-}
-/// A key cannot be compared with a password, but an empty book locked with it can be opened.
-fn check(key: Key, password: &str) -> Result<(), StoreError> {
-    let path = std::env::temp_dir().join(format!("{}.loom", new_uid()));
-    let result = BookFile::create(&path, &mut Book::default(), Some(key), false)
-        .map(drop)
-        .and_then(|()| BookFile::open(&path, Some(password)).map(drop));
-    _ = std::fs::remove_file(&path);
-    result
-}
-
 /// Keeps a book that cannot be saved in its place among its earlier versions.
 pub fn rescue(backups: &Backups, book: &Book, key: Option<Key>, now: &str) -> Result<PathBuf, StoreError> {
     let folder = backups.dir.join(&book.uid);
@@ -175,19 +157,6 @@ pub fn missing(prefs: &Prefs) -> impl FnOnce() -> Done + Send + 'static {
 mod tests {
     use super::*;
     use loom_core::Language;
-
-    #[test]
-    fn the_old_password_is_checked() {
-        let key = || Some(Key::new("doğru"));
-        let secret = |s: &str| Some(Secret::from(s));
-        assert!(matches!(
-            change_key(key(), secret("dogru"), None),
-            Done::Key(Err(StoreError::WrongPassword))
-        ));
-        assert!(matches!(change_key(key(), None, None), Done::Key(Err(StoreError::WrongPassword))));
-        assert!(matches!(change_key(key(), secret("doğru"), None), Done::Key(Ok(None))));
-        assert!(matches!(change_key(None, None, secret("yeni")), Done::Key(Ok(Some(_)))));
-    }
 
     #[test]
     fn a_rescued_book_is_among_the_earlier_versions() {
