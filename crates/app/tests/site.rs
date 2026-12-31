@@ -1,6 +1,6 @@
 //! The pictures of the app on the website and in the README, light and dark, and the still picture
-//! of its opening. Needs ImageMagick and Node.js:
-//! `cargo test -p storyloom --test site -- --ignored` writes site/images/*.webp and book.svg.
+//! of its opening. Needs ImageMagick, Node.js and Chrome, which the variable CHROME may name:
+//! `cargo test -p storyloom --test site -- --ignored` writes site/images/*.webp and share.jpg.
 
 use eframe::egui::{Vec2, vec2};
 use egui_kittest::Harness;
