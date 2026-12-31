@@ -151,8 +151,12 @@ fn words(old: &str, new: &str) -> Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Format, Para, Table};
     use proptest::prelude::*;
-    use std::time::{Duration, Instant};
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
 
     fn diff(old: &str, new: &str) -> Vec<Line> {
         compare(&old.into(), &new.into())
@@ -183,6 +187,55 @@ mod tests {
                     part(Added, "köyde"),
                     part(Same, ", tek başına bekledi.")
                 ],
+            ]
+        );
+    }
+
+    #[test]
+    fn without_spaces_characters_are_compared() {
+        assert_eq!(
+            diff("他昨天去了北京，很高兴。", "他昨天去了上海，很高兴。"),
+            [[
+                part(Same, "他昨天去了"),
+                part(Removed, "北京"),
+                part(Added, "上海"),
+                part(Same, "，很高兴。")
+            ]]
+        );
+        // The one character that both have in the middle stays with its neighbours.
+        assert_eq!(
+            diff("今日は東の京へ行った。", "今日は西の都へ行った。"),
+            [[
+                part(Same, "今日は"),
+                part(Removed, "東の京"),
+                part(Added, "西の都"),
+                part(Same, "へ行った。")
+            ]]
+        );
+        // Other sentences share characters, but not their neighbourhood.
+        assert_eq!(diff("他说他不知道我们去了哪里", "我们知道的事他都不说了").len(), 2);
+    }
+
+    #[test]
+    fn footnotes_and_tables_show_their_changes() {
+        let text = |note: &str, cell: &str| -> Text {
+            let mut p = Para::plain("The sea");
+            p.push_note(Arc::new(note.into()), Format::default());
+            let mut table = Table::new(1, 2);
+            (table.rows[0][0], table.rows[0][1]) = ("Depth of the sea".into(), cell.into());
+            vec![p, Para::table(table, "Numbers")].into()
+        };
+        assert_eq!(
+            compare(&text("Black water", "20"), &text("Blue water", "30")),
+            [
+                vec![
+                    part(Same, "The sea ["),
+                    part(Removed, "Black"),
+                    part(Added, "Blue"),
+                    part(Same, " water]")
+                ],
+                vec![part(Same, "Numbers")],
+                vec![part(Same, "Depth of the sea | "), part(Removed, "20"), part(Added, "30")],
             ]
         );
     }
@@ -239,7 +292,7 @@ mod tests {
     proptest! {
         #[test]
         fn both_versions_can_be_read_back(
-            old in "([abış]{1,2}|[ ,.’\n]|👩‍🚀){0,40}", new in "([abış]{1,2}|[ ,.’\n]|👩‍🚀){0,40}",
+            old in "([abış日本の]{1,2}|[ ,.’\n]|👩‍🚀){0,40}", new in "([abış日本の]{1,2}|[ ,.’\n]|👩‍🚀){0,40}",
             cut in 0usize..40, mixed: bool,
         ) {
             // Half of the time the new text continues like the old one, as real versions do.

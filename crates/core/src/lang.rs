@@ -2,7 +2,6 @@
 //!
 //! Turkish pairs i/İ and ı/I, so the usual conversions give wrong results.
 
-#[cfg(test)] mod oldcmp;
 mod outside;
 mod sort;
 pub(crate) mod words;
@@ -23,27 +22,18 @@ pub fn stem(path: &std::path::Path) -> String {
 }
 
 pub fn lower(lang: Language, s: &str) -> String {
-    let low = s.chars().map(|c| lower_char(lang, c)).collect();
-    if lang == Language::Greek && s.contains('Σ') { with_final_sigmas(s, low) } else { low }
+    match lang {
+        // Σ at the end of a word is ς, which only the conversion of whole texts knows.
+        Language::Greek => s.replace('İ', "i").to_lowercase(),
+        _ => s.chars().map(|c| lower_char(lang, c)).collect(),
+    }
 }
 pub fn upper(lang: Language, s: &str) -> String {
     match lang {
         Language::Turkish => s.replace('i', "İ").to_uppercase(),
-        Language::Greek => without_accents(s).to_uppercase(),
+        Language::Greek => without_accents(&composed(s)).to_uppercase(),
         _ => s.to_uppercase(),
     }
-}
-
-/// Σ at the end of a word is ς, everywhere else σ. `low` has as many characters as `s`.
-fn with_final_sigmas(s: &str, low: String) -> String {
-    let mut in_word = false;
-    let mut next = s.chars().skip(1);
-    let mut one = |(c, low): (char, char)| {
-        let ends = in_word && !next.next().is_some_and(char::is_alphabetic);
-        in_word = c.is_alphabetic();
-        if c == 'Σ' && ends { 'ς' } else { low }
-    };
-    s.chars().zip(low.chars()).map(&mut one).collect()
 }
 
 /// Greek capitals have no accents: "Μάιος" is "ΜΑΪΟΣ". The two dots stay, and where an accent has
@@ -83,6 +73,9 @@ pub(crate) fn lower_char(lang: Language, c: char) -> char {
 }
 
 #[cfg(test)]
+mod languages;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use Language::{EnglishUk, EnglishUs, Turkish};
@@ -102,6 +95,16 @@ mod tests {
         assert_eq!((lower(EnglishUs, "ISLE"), upper(EnglishUk, "isle")), ("isle".into(), "ISLE".into()));
         assert_eq!(lower(EnglishUs, "İzmir"), "izmir");
         assert_eq!((lower(Turkish, ""), upper(Turkish, "👩‍🚀")), (String::new(), "👩‍🚀".into()));
+    }
+
+    #[test]
+    fn greek_case() {
+        let lower = |s| lower(Language::Greek, s);
+        let upper = |s| upper(Language::Greek, s);
+        assert_eq!(lower("Ο ΣΟΦΟΣ ΟΔΥΣΣΕΑΣ, Σ."), "ο σοφος οδυσσεας, σ.");
+        assert_eq!(lower("İZMİR"), "izmir");
+        assert_eq!(upper("Μάιος, ρολόι, προϊόν, Ταΰγετος"), "ΜΑΪΟΣ, ΡΟΛΟΪ, ΠΡΟΪΟΝ, ΤΑΫΓΕΤΟΣ");
+        assert_eq!(upper("ᾠδή και\u{301} café"), "ΩΔΗ ΚΑΙ CAFÉ");
     }
 
     #[test]

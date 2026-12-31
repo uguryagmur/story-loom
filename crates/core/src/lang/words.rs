@@ -35,6 +35,14 @@ pub(crate) fn is_unspaced(word: &str) -> bool {
 
 /// How many words a text has. Chinese and Japanese are counted in characters, without punctuation.
 pub(crate) fn count(text: &str) -> usize {
+    text.split(' ').map(count_between_spaces).sum()
+}
+fn count_between_spaces(text: &str) -> usize {
+    // Nearly always this is one Latin word, and to see that is quicker than to look for borders.
+    let word = text.trim_matches(|c: char| c.is_ascii_punctuation());
+    if word.chars().all(|c| c < '\u{250}' && c.is_alphabetic()) {
+        return usize::from(!word.is_empty());
+    }
     // The other characters come one by one already, only katakana comes in words.
     let size = |w: &str| match is_unspaced(w) {
         true => w.chars().filter(|c| kind(*c).is_some() || is_long(*c)).count(),
@@ -51,10 +59,32 @@ pub(crate) fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
         let (start, first) = rest.next()?;
         let now = first.chars().next().and_then(kind);
         let mut end = start + first.len();
-        let goes_on = |c: char| now.is_some() && (kind(c) == now || (is_long(c) && now != Some(Kind::Ideograph)));
-        while let Some((_, next)) = rest.next_if(|(i, w)| *i == end && w.chars().next().is_some_and(goes_on)) {
+        let goes_on =
+            |c: char| now.is_some() && (kind(c) == now || (is_long(c) && now != Some(Kind::Ideograph)));
+        while let Some((_, next)) = rest.next_if(|(i, w)| *i == end && w.chars().next().is_some_and(goes_on))
+        {
             end += next.len();
         }
         Some((start, &text[start..end]))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn every_latin_letter_belongs_to_the_word_around_it() {
+        for c in ('\0'..'\u{250}').filter(|c| c.is_alphabetic()) {
+            assert_eq!(format!("a{c}{c}b").unicode_words().count(), 1, "{c}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn the_quick_way_counts_the_same(text in "([a-cığşİé]{1,3}|[ .,:'’_“”()\\-0-9]|[\u{301}\u{200d}я가ह्]|👩‍🚀){0,24}") {
+            prop_assert_eq!(count(&text), text.unicode_words().count());
+        }
+    }
 }

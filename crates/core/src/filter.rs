@@ -30,7 +30,8 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LabelId, Language, SheetId, Status};
+    use crate::{Format, LabelId, Language, Para, SheetId, Status, Table};
+    use std::sync::Arc;
 
     #[test]
     fn all_parts_must_match_with_any_of_their_values() {
@@ -67,6 +68,19 @@ mod tests {
             assert!(!wrong.matches(&b, id), "{wrong:?}");
         }
         assert!(!Filter::default().matches(&b, NodeId(999)));
+    }
+
+    #[test]
+    fn text_looks_in_footnotes_and_tables() {
+        let mut b = Book::new("", "", Language::German);
+        let id = b.scenes()[0];
+        let mut p = Para::plain("Text");
+        p.push_note(Arc::new("Eine Fußnote".into()), Format::default());
+        let mut table = Table::new(1, 2);
+        table.rows[0][1] = "Zelle".into();
+        b.node_mut(id).text = vec![p, Para::table(table, "")].into();
+        let matches = |s: &str| Filter { text: s.into(), ..Filter::default() }.matches(&b, id);
+        assert!(matches("fussnote") && matches("ZELLE") && !matches("Zeile"));
     }
 
     #[test]
