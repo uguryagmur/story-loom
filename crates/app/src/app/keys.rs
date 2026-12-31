@@ -199,7 +199,7 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
                 ui.add_space(8.0);
                 widgets::section(ui, t, name);
                 for (label, shortcut) in *lines {
-                    line(ui, t, tr(label), *shortcut);
+                    line(ui, t, label, *shortcut);
                 }
             }
         });

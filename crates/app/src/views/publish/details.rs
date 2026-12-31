@@ -192,17 +192,12 @@ pub fn note(ui: &mut Ui, t: &Theme, icon: &str, color: Color32, text: &str) {
 
 fn language(ui: &mut Ui, cx: &mut Cx) {
     let t = cx.theme;
-    let name = |l| match l {
-        Language::Turkish => "Türkçe",
-        Language::EnglishUs => "English (US)",
-        Language::EnglishUk => "English (UK)",
-    };
     let now = cx.book.language;
-    let r = widgets::dropdown(ui, &t, "", tr("Language"), name(now), ui.available_width());
+    let r = widgets::dropdown(ui, &t, "", tr("Language"), now.native(), ui.available_width());
     ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     widgets::menu(&r, r.rect.width().min(220.0), |ui| {
-        for l in [Language::Turkish, Language::EnglishUs, Language::EnglishUk] {
-            if widgets::menu_choice(ui, &t, "", name(l), l == now).clicked() && l != now {
+        for l in Language::ALL {
+            if widgets::menu_choice(ui, &t, "", l.native(), l == now).clicked() && l != now {
                 cx.edit("language", |b| b.language = l);
             }
         }

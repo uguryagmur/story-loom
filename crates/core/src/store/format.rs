@@ -303,11 +303,6 @@ fn mend_text(text: &mut Text) {
         if p.text.contains('\n') {
             p.text = p.text.replace('\n', " ");
         }
-        match &mut p.kind {
-            ParaKind::SceneBreak if !p.text.is_empty() => p.kind = ParaKind::Body,
-            ParaKind::Heading(level) => *level = (*level).clamp(1, 3),
-            _ => {}
-        }
         p.marks.sort_by_key(|m| m.start);
         let mut at = 0;
         p.marks.retain_mut(|m| {
@@ -319,12 +314,84 @@ fn mend_text(text: &mut Text) {
             }
             keep
         });
+        mend_inner(p);
+        match &mut p.kind {
+            ParaKind::SceneBreak if !p.text.is_empty() => p.kind = ParaKind::Body,
+            ParaKind::Heading(level) => *level = (*level).clamp(1, 3),
+            _ => {}
+        }
+    }
+}
+
+/// Footnotes and their signs, a table and its cells. The marks are in order already.
+fn mend_inner(p: &mut Para) {
+    let signs = p.text.matches(NOTE).count();
+    if signs > p.notes.len() {
+        // A sign without its footnote goes.
+        let mut old = std::mem::take(p);
+        let mut notes = std::mem::take(&mut old.notes).into_iter();
+        *p = old.like();
+        for (range, format) in old.segments() {
+            for (i, part) in old.text[range].split(NOTE).enumerate() {
+                if i > 0
+                    && let Some(note) = notes.next()
+                {
+                    p.push_note(note, format);
+                }
+                p.push(part, format);
+            }
+        }
+    }
+    // A footnote without its sign goes to the end of the paragraph.
+    for note in p.notes.split_off(signs.min(p.notes.len())) {
+        p.push_note(note, Format::default());
+    }
+    p.notes.iter_mut().for_each(|n| mend_simple(Arc::make_mut(n)));
+    if let Some(t) = &mut p.table {
+        let t = Arc::make_mut(t);
+        t.mend();
+        t.rows.iter_mut().flatten().for_each(mend_simple);
+        p.kind = ParaKind::Table;
+    } else if p.kind == ParaKind::Table {
+        p.kind = ParaKind::Body;
+    }
+}
+fn mend_simple(text: &mut Text) {
+    mend_text(text);
+    if !text.is_simple() {
+        *text = text.simple();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footnotes_and_tables_of_a_damaged_file_are_mended() {
+        let note = |s: &str| Arc::new(Text::from(s));
+        let bold = Format { style: Style::BOLD, ..Format::default() };
+        let mark = Mark { start: 0, end: 9, format: bold };
+        let nested = Text::from(vec![Para::table(Table::new(1, 1), "inside")]);
+        let mut few =
+            Para { marks: vec![mark], notes: vec![note("one")], ..Para::plain("a\u{fffc}b\u{fffc}c") };
+        few.align = Align::Right;
+        let many = Para { notes: vec![note("x"), note("y")], ..Para::plain("word") };
+        let mut table = Table::new(2, 2);
+        table.rows[1].pop();
+        table.rows[0][0] = nested;
+        let lost = Para { kind: ParaKind::Body, ..Para::table(table, "caption") };
+        let none = Para::of(ParaKind::Table, "no table");
+        let mut t: Text = vec![few, many, lost, none].into();
+        mend_text(&mut t);
+        t.check();
+        assert_eq!(
+            t.readable(),
+            ["a [one]bc", "word [x] [y]", "caption", "inside |  | ", " | ", "no table"]
+                .map(|l| l.replace(" |  | ", " | "))
+        );
+        assert_eq!((t.para(0).align, t.para(0).marks[0].end), (Align::Right, t.para(0).text.len()));
+    }
 
     #[test]
     fn unpacking_stops_at_the_limit() {

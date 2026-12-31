@@ -3,7 +3,7 @@
 use super::keys;
 use crate::{
     cx::{Command, Cx, View},
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     session::Session,
     theme::{BRAND_GOLD, BRAND_GREEN, BRAND_SAGE, ThemeKind},
@@ -15,15 +15,15 @@ use eframe::egui::*;
 use loom_core::{NodeId, NodeKind, store::StoreError};
 
 pub const VIEWS: [(View, &str, &str); 9] = [
-    (View::Write, icons::PEN_LINE, "Write"),
-    (View::Loom, icons::SPOOL, "Loom"),
-    (View::Board, icons::LAYOUT_GRID, "Board"),
-    (View::Timeline, icons::CHART_GANTT, "Timeline"),
-    (View::World, icons::USERS, "World"),
-    (View::Relations, icons::WAYPOINTS, "Relations"),
-    (View::Map, icons::MAP, "Map"),
-    (View::Progress, icons::TARGET, "Progress"),
-    (View::Publish, icons::BOOK_UP, "Publish"),
+    (View::Write, icons::PEN_LINE, msg!("Write")),
+    (View::Loom, icons::SPOOL, msg!("Loom")),
+    (View::Board, icons::LAYOUT_GRID, msg!("Board")),
+    (View::Timeline, icons::CHART_GANTT, msg!("Timeline")),
+    (View::World, icons::USERS, msg!("World")),
+    (View::Relations, icons::WAYPOINTS, msg!("Relations")),
+    (View::Map, icons::MAP, msg!("Map")),
+    (View::Progress, icons::TARGET, msg!("Progress")),
+    (View::Publish, icons::BOOK_UP, msg!("Publish")),
 ];
 
 /// Whether the work is on disk, for the author.

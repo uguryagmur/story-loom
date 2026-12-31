@@ -38,11 +38,7 @@ impl Layout {
         p.height - 2 * p.margin
     }
     pub fn code(&self) -> &'static str {
-        match self.language {
-            Language::Turkish => "tr-TR",
-            Language::EnglishUs => "en-US",
-            Language::EnglishUk => "en-GB",
-        }
+        self.language.locale()
     }
     /// Heading level of a chapter; a part is always 1.
     pub fn chapter_level(&self) -> u8 {

@@ -427,7 +427,7 @@ impl Press<'_> {
             }
             number = if kind == ParaKind::Numbered { number + 1 } else { 0 };
             match kind {
-                ParaKind::Body => {
+                ParaKind::Body | ParaKind::Table | ParaKind::Screen(_) => {
                     let opening =
                         look.opening && rows.is_empty() && matches!(para.align, Align::Auto | Align::Left);
                     if opening {

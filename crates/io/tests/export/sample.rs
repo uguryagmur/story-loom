@@ -40,8 +40,12 @@ pub fn rich_book(language: Language) -> Book {
     let cover = b.add_asset("cover.jpg", "image/jpeg", jpeg(400, 600).into());
     let photo = b.add_asset("station.png", "image/png", png(900, 500).into());
     let (early, done): (CommentId, CommentId) = (b.new_id(), b.new_id());
-    let comment =
-        |text: &str, resolved| Comment { text: text.into(), created: "2027-01-31T18:20".into(), resolved };
+    let comment = |text: &str, resolved| Comment {
+        text: text.into(),
+        created: "2027-01-31T18:20".into(),
+        resolved,
+        ..Comment::default()
+    };
     b.comments.insert(early, comment(say("Çok mu erken?", "Too early?"), false));
     b.comments.insert(
         done,

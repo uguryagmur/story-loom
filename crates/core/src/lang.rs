@@ -73,7 +73,7 @@ fn units(lang: Language, s: &str) -> Vec<Unit<'_>> {
 fn place(lang: Language, c: char) -> Option<usize> {
     let alphabet = match lang {
         Language::Turkish => "abcçdefgğhıijklmnoöpqrsştuüvwxyz",
-        Language::EnglishUs | Language::EnglishUk => "abcdefghijklmnopqrstuvwxyz",
+        _ => "abcdefghijklmnopqrstuvwxyz",
     };
     let at = |c: char| alphabet.chars().position(|l| l == c);
     at(c).or_else(|| at(base(c))).or_else(|| c.is_alphabetic().then_some(100 + c as usize))

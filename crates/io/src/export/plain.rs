@@ -50,7 +50,7 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
                 ParaKind::Quote => (format!("    {body}"), "\n\n"),
                 ParaKind::Bullet => (format!("{} {body}", if md { '-' } else { '•' }), "\n"),
                 ParaKind::Numbered => (format!("{number}. {body}"), "\n"),
-                ParaKind::Body | ParaKind::Image(_) => (body, "\n\n"),
+                ParaKind::Body | ParaKind::Image(_) | ParaKind::Table | ParaKind::Screen(_) => (body, "\n\n"),
             };
             out.add(p.kind, &block, gap);
         }

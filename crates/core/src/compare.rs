@@ -24,7 +24,9 @@ const MOST_PAIRS: usize = 250_000;
 
 /// Word-by-word comparison, paragraph by paragraph.
 pub fn compare(old: &Text, new: &Text) -> Vec<Line> {
-    let (old, new) = (lines(old), lines(new));
+    let (old, new) = (old.readable(), new.readable());
+    let (old, new): (Vec<_>, Vec<_>) =
+        (old.iter().map(String::as_str).collect(), new.iter().map(String::as_str).collect());
     let mut out = vec![];
     for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
         if op.tag() == DiffTag::Equal {
@@ -34,10 +36,6 @@ pub fn compare(old: &Text, new: &Text) -> Vec<Line> {
         }
     }
     out
-}
-
-fn lines(t: &Text) -> Vec<&str> {
-    t.paras().iter().map(|p| p.text.as_str()).collect()
 }
 
 /// Compares each old paragraph with the new one it became, keeping the order of both.

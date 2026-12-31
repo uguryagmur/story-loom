@@ -4,7 +4,7 @@
 //! inside one paragraph. Paragraphs are shared (`Arc`), so cloning a whole book for undo or
 //! for saving in the background is cheap.
 
-use crate::{AssetId, CommentId};
+use crate::{AssetId, CommentId, Table};
 use serde::{Deserialize, Serialize};
 use std::{ops::Range, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -81,7 +81,32 @@ pub enum ParaKind {
     SceneBreak,
     /// An image. The paragraph text is its caption.
     Image(AssetId),
+    /// The table in [`Para::table`]. The paragraph text is its caption.
+    Table,
+    /// A paragraph of a screenplay.
+    Screen(Screen),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Screen {
+    /// "INT. LIGHTHOUSE – NIGHT"
+    Scene,
+    Action,
+    /// Who speaks.
+    Character,
+    /// "(quietly)"
+    Parenthetical,
+    Dialogue,
+    /// "CUT TO:"
+    Transition,
+}
+impl Screen {
+    pub const ALL: [Self; 6] =
+        [Self::Scene, Self::Action, Self::Character, Self::Parenthetical, Self::Dialogue, Self::Transition];
+}
+
+/// Stands in a paragraph where a footnote belongs. Only [`Para::push_note`] puts it there.
+pub const NOTE: char = '\u{fffc}';
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -92,6 +117,13 @@ pub struct Para {
     /// Sorted, not overlapping, never empty, never the default format.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<Mark>,
+    /// The footnotes: one for each [`NOTE`] in the text, in the same order. They have no footnotes,
+    /// tables, pictures or breaks themselves.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Arc<Text>>,
+    /// There if, and only if, the kind is [`ParaKind::Table`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<Arc<Table>>,
 }
 
 impl Para {
@@ -100,6 +132,13 @@ impl Para {
     }
     pub fn of(kind: ParaKind, text: impl Into<String>) -> Self {
         Self { kind, text: text.into(), ..Self::default() }
+    }
+    pub fn table(table: Table, caption: impl Into<String>) -> Self {
+        Self { table: Some(Arc::new(table)), ..Self::of(ParaKind::Table, caption) }
+    }
+    /// A paragraph of the same shape without its words. The start of every changed version.
+    pub fn like(&self) -> Self {
+        Self { kind: self.kind, align: self.align, table: self.table.clone(), ..Self::default() }
     }
 
     /// The whole paragraph as consecutive stretches of equal format.
@@ -121,6 +160,29 @@ impl Para {
 
     /// Appends text with one format, merging it with an equal neighbour.
     pub fn push(&mut self, text: &str, format: Format) {
+        if text.contains(NOTE) {
+            self.append(&text.replace(NOTE, ""), format);
+        } else {
+            self.append(text, format);
+        }
+    }
+
+    /// Appends a footnote.
+    pub fn push_note(&mut self, note: Arc<Text>, format: Format) {
+        self.append(NOTE.encode_utf8(&mut [0; 4]), format);
+        self.notes.push(note);
+    }
+
+    /// The footnotes that belong to a part of the text.
+    pub fn notes_in(&self, range: Range<usize>) -> &[Arc<Text>] {
+        if self.notes.is_empty() {
+            return &[];
+        }
+        let before = |byte: usize| self.text[..byte].matches(NOTE).count().min(self.notes.len());
+        &self.notes[before(range.start)..before(range.end)]
+    }
+
+    fn append(&mut self, text: &str, format: Format) {
         if text.is_empty() {
             return;
         }
@@ -141,25 +203,29 @@ impl Para {
         for (seg, format) in other.segments() {
             let (s, e) = (seg.start.max(range.start), seg.end.min(range.end));
             if s < e {
-                self.push(&other.text[s..e], format);
+                self.append(&other.text[s..e], format);
             }
+        }
+        if range.start < range.end {
+            self.notes.extend_from_slice(other.notes_in(range));
         }
     }
 
     pub fn format_range(&mut self, range: Range<usize>, change: impl Fn(&mut Format)) {
-        let mut out = Para { kind: self.kind, align: self.align, ..Para::default() };
+        let mut out = self.like();
         for (seg, format) in self.segments() {
             let (s, e) = (seg.start.max(range.start).min(seg.end), seg.end.min(range.end).max(seg.start));
             if s >= e {
-                out.push(&self.text[seg], format);
+                out.append(&self.text[seg], format);
                 continue;
             }
             let mut changed = format;
             change(&mut changed);
-            out.push(&self.text[seg.start..s], format);
-            out.push(&self.text[s..e], changed);
-            out.push(&self.text[e..seg.end], format);
+            out.append(&self.text[seg.start..s], format);
+            out.append(&self.text[s..e], changed);
+            out.append(&self.text[e..seg.end], format);
         }
+        out.notes = std::mem::take(&mut self.notes);
         *self = out;
     }
 
@@ -175,13 +241,42 @@ impl Para {
         f
     }
 
-    /// Breaks and images stand alone and never merge with surrounding text.
+    /// Breaks, images and tables stand alone and never merge with surrounding text.
     pub fn is_block(&self) -> bool {
-        matches!(self.kind, ParaKind::SceneBreak | ParaKind::Image(_))
+        matches!(self.kind, ParaKind::SceneBreak | ParaKind::Image(_) | ParaKind::Table)
     }
 
+    /// With the words of its footnotes or its table. A caption does not count.
     pub fn word_count(&self) -> usize {
-        if self.is_block() { 0 } else { self.text.unicode_words().count() }
+        let own = if self.is_block() { 0 } else { self.text.unicode_words().count() };
+        own + self.inners().map(|(_, t)| t.word_count()).sum::<usize>()
+    }
+
+    /// The texts inside this one: its footnotes, or the cells of its table.
+    fn inners(&self) -> impl Iterator<Item = (Part, &Text)> {
+        let notes = self.notes.iter().enumerate().map(|(n, t)| (Part::Note(n), &**t));
+        let rows = self.table.iter().flat_map(|t| t.rows.iter().enumerate());
+        let cells = rows.flat_map(|(r, row)| row.iter().enumerate().map(move |(c, t)| (Part::Cell(r, c), t)));
+        notes.chain(cells)
+    }
+
+    /// The words as lines without formats, for comparing and for other programs: footnotes in
+    /// brackets where they belong, tables row by row.
+    pub fn readable(&self) -> Vec<String> {
+        let mut line = String::with_capacity(self.text.len());
+        let mut notes = self.notes.iter();
+        for (i, part) in self.text.split(NOTE).enumerate() {
+            if i > 0
+                && let Some(note) = notes.next()
+            {
+                line += &format!(" [{}]", note.readable().join(" "));
+            }
+            line += part;
+        }
+        let row = |r: &Vec<Text>| r.iter().map(|c| c.readable().join(" ")).collect::<Vec<_>>().join(" | ");
+        let mut out = vec![line];
+        out.extend(self.table.iter().flat_map(|t| &t.rows).map(row));
+        out
     }
 }
 
@@ -196,6 +291,20 @@ impl Pos {
     pub const fn new(para: usize, byte: usize) -> Self {
         Self { para, byte }
     }
+}
+
+/// Where a text inside a [`Text`] is. It moves when paragraphs before it come or go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Inner {
+    pub para: usize,
+    pub part: Part,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Part {
+    /// The footnote with this number in its paragraph, from 0.
+    Note(usize),
+    /// Row and column of a table.
+    Cell(usize, usize),
 }
 
 /// Rich text. Always has at least one paragraph.
@@ -243,6 +352,46 @@ impl Text {
     pub fn para_mut(&mut self, i: usize) -> &mut Para {
         Arc::make_mut(&mut self.paras[i])
     }
+    /// All footnotes and cells, in the order they stand in the text.
+    pub fn inners(&self) -> impl Iterator<Item = (Inner, &Text)> {
+        let all = self.paras.iter().enumerate();
+        all.flat_map(|(para, p)| p.inners().map(move |(part, t)| (Inner { para, part }, t)))
+    }
+    pub fn inner(&self, at: Inner) -> Option<&Text> {
+        let p = self.paras.get(at.para)?;
+        match at.part {
+            Part::Note(n) => p.notes.get(n).map(|t| &**t),
+            Part::Cell(row, column) => p.table.as_ref()?.rows.get(row)?.get(column),
+        }
+    }
+    pub fn inner_mut(&mut self, at: Inner) -> Option<&mut Text> {
+        self.inner(at)?;
+        let p = self.para_mut(at.para);
+        match at.part {
+            Part::Note(n) => p.notes.get_mut(n).map(Arc::make_mut),
+            Part::Cell(row, column) => Arc::make_mut(p.table.as_mut()?).rows.get_mut(row)?.get_mut(column),
+        }
+    }
+    /// Whether this may stand in a footnote or a cell.
+    pub fn is_simple(&self) -> bool {
+        self.paras.iter().all(|p| !p.is_block() && p.notes.is_empty())
+    }
+    /// The words of this text in a shape that may stand in a footnote or a cell.
+    #[must_use]
+    pub fn simple(&self) -> Text {
+        if self.is_simple() {
+            return self.clone();
+        }
+        let lines = |p: &Arc<Para>| match p.is_block() || !p.notes.is_empty() {
+            true => p.readable().into_iter().filter(|l| !l.is_empty()).map(Para::plain).collect(),
+            false => vec![(**p).clone()],
+        };
+        self.paras.iter().flat_map(lines).collect::<Vec<_>>().into()
+    }
+    /// See [`Para::readable`].
+    pub fn readable(&self) -> Vec<String> {
+        self.paras.iter().flat_map(|p| p.readable()).collect()
+    }
     pub fn is_empty(&self) -> bool {
         self.paras.len() == 1 && self.paras[0].text.is_empty() && !self.paras[0].is_block()
     }
@@ -260,9 +409,11 @@ impl Text {
         self.paras.iter().map(|p| p.text.chars().count()).sum()
     }
     /// The text without formatting, one line per paragraph.
+    /// Without the signs of footnotes.
     pub fn plain(&self) -> String {
         let lines: Vec<&str> = self.paras.iter().map(|p| p.text.as_str()).collect();
-        lines.join("\n")
+        let all = lines.join("\n");
+        if all.contains(NOTE) { all.replace(NOTE, "") } else { all }
     }
 
     /// The nearest valid position: inside the text and between two characters.
@@ -295,10 +446,8 @@ impl Text {
             if from == 0 && to == p.text.len() {
                 out.push(p.clone());
             } else {
-                let mut part = Para::default();
-                if !p.is_block() || (a.para < i && 0 < to) {
-                    (part.kind, part.align) = (p.kind, p.align);
-                }
+                let whole = !p.is_block() || (a.para < i && 0 < to);
+                let mut part = if whole { p.like() } else { Para::default() };
                 part.push_from(p, from..to);
                 out.push(Arc::new(part));
             }
@@ -313,7 +462,7 @@ impl Text {
     pub fn replace(&mut self, range: Range<Pos>, with: &Text) -> Pos {
         let (a, b) = self.ordered(range);
         let (first, last) = (self.paras[a.para].clone(), self.paras[b.para].clone());
-        let mut head = Para { kind: first.kind, align: first.align, ..Para::default() };
+        let mut head = first.like();
         head.push_from(&first, 0..a.byte);
         let tail = b.byte..last.text.len();
 
@@ -452,12 +601,36 @@ impl Text {
         Pos::new(pos.para, s)..Pos::new(pos.para, e)
     }
 
+    /// The footnote at a place: the one right after it.
+    pub fn note_at(&self, pos: Pos) -> Option<Inner> {
+        let p = self.paras.get(pos.para)?;
+        p.text.get(pos.byte..)?.starts_with(NOTE).then_some(())?;
+        let n = p.text[..pos.byte].matches(NOTE).count();
+        Some(Inner { para: pos.para, part: Part::Note(n) })
+    }
+    /// Where the sign of a footnote stands.
+    pub fn sign_of(&self, note: Inner) -> Option<Pos> {
+        let Part::Note(n) = note.part else { return None };
+        let (byte, _) = self.paras.get(note.para)?.text.match_indices(NOTE).nth(n)?;
+        Some(Pos::new(note.para, byte))
+    }
+
     /// Panics when an invariant is broken. For tests.
     pub fn check(&self) {
         assert!(!self.paras.is_empty());
         for p in &self.paras {
             assert!(!p.text.contains('\n'), "line break inside a paragraph");
             assert!(p.kind != ParaKind::SceneBreak || p.text.is_empty(), "text in a break");
+            assert_eq!(p.text.matches(NOTE).count(), p.notes.len(), "footnotes and their signs");
+            assert_eq!(p.kind == ParaKind::Table, p.table.is_some(), "a table where none belongs");
+            if let Some(t) = &p.table {
+                assert!(!t.rows.is_empty() && t.columns() > 0, "an empty table");
+                assert!(t.rows.iter().all(|r| r.len() == t.columns()), "rows of different length");
+            }
+            for (_, inner) in p.inners() {
+                assert!(inner.is_simple(), "a footnote or cell with more than words");
+                inner.check();
+            }
             let mut at = 0;
             for m in &p.marks {
                 assert!(at <= m.start && m.start < m.end && m.end <= p.text.len(), "bad mark");
@@ -470,141 +643,4 @@ impl Text {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use proptest::prelude::*;
-
-    const BOLD: Format = Format { style: Style::BOLD, highlight: None, comment: None };
-    fn p(para: usize, byte: usize) -> Pos {
-        Pos::new(para, byte)
-    }
-
-    #[test]
-    fn typing_and_splitting() {
-        let mut t = Text::from("Gece çöktü.");
-        let end = t.insert(p(0, 4)..p(0, 4), " yavaşça", Format::default());
-        assert_eq!(t.plain(), "Gece yavaşça çöktü.");
-        let end = t.insert(end..end, "\n", Format::default());
-        assert_eq!((t.plain().as_str(), end), ("Gece yavaşça\n çöktü.", p(1, 0)));
-        assert_eq!(t.delete(t.prev(end)..end), p(0, "Gece yavaşça".len()));
-        assert_eq!(t.plain(), "Gece yavaşça çöktü.");
-    }
-
-    #[test]
-    fn enter_after_heading_keeps_the_heading() {
-        let mut t: Text = vec![Para::of(ParaKind::Heading(1), "Title")].into();
-        t.insert(p(0, 5)..p(0, 5), "\n", Format::default());
-        assert_eq!(t.para(0).kind, ParaKind::Heading(1));
-        assert_eq!(t.paras().len(), 2);
-    }
-
-    #[test]
-    fn formatting_merges_and_splits() {
-        let mut t = Text::from("one two three");
-        t.format(p(0, 4)..p(0, 7), |f| f.style = Style::BOLD);
-        assert_eq!(t.para(0).marks, [Mark { start: 4, end: 7, format: BOLD }]);
-        t.format(p(0, 7)..p(0, 13), |f| f.style = Style::BOLD);
-        assert_eq!(t.para(0).marks.len(), 1);
-        assert!(t.all_have(p(0, 4)..p(0, 13), Style::BOLD));
-        assert!(!t.all_have(p(0, 3)..p(0, 13), Style::BOLD));
-        t.format(p(0, 0)..p(0, 13), |f| f.style = Style::default());
-        assert!(t.para(0).marks.is_empty());
-    }
-
-    #[test]
-    fn typing_continues_the_style_but_not_the_comment() {
-        let mut t = Text::from("word");
-        t.format(p(0, 0)..p(0, 4), |f| {
-            f.style = Style::BOLD;
-            f.comment = Some(CommentId(1));
-        });
-        assert_eq!(t.para(0).typing_format(4), BOLD);
-        assert_eq!(t.para(0).typing_format(0), Format::default());
-    }
-
-    #[test]
-    fn blocks_keep_their_own_paragraph() {
-        let brk: Text = vec![Para::of(ParaKind::SceneBreak, "")].into();
-        let mut t = Text::from("before after");
-        let end = t.replace(p(0, 6)..p(0, 6), &brk);
-        t.check();
-        assert_eq!(t.plain(), "before\n\n after");
-        assert_eq!((t.para(1).kind, end), (ParaKind::SceneBreak, p(2, 0)));
-        let end = t.insert(p(1, 0)..p(1, 0), "x", Format::default());
-        t.check();
-        assert_eq!((t.plain().as_str(), end), ("before\n\nx\n after", p(2, 1)));
-    }
-
-    #[test]
-    fn words_of_a_caption_are_words_and_not_the_picture() {
-        let picture = ParaKind::Image(AssetId(7));
-        let t: Text = vec![Para::plain("above"), Para::of(picture, "Old house"), Para::plain("below")].into();
-        let kinds = |a, b| t.slice(a..b).paras().iter().map(|p| p.kind).collect::<Vec<_>>();
-        const BODY: ParaKind = ParaKind::Body;
-        assert_eq!(kinds(p(1, 4), p(1, 9)), [BODY]);
-        assert_eq!(kinds(p(1, 0), p(1, 3)), [BODY]);
-        assert_eq!(kinds(p(1, 4), p(2, 5)), [BODY, BODY], "from the middle of the caption");
-        assert_eq!(kinds(p(0, 2), p(1, 0)), [BODY, BODY], "up to the picture");
-        assert_eq!(kinds(p(0, 2), p(1, 3)), [BODY, picture]);
-        assert_eq!(kinds(p(1, 0), p(1, 9)), [picture]);
-    }
-
-    #[test]
-    fn words_in_turkish() {
-        let t = Text::from("İstanbul'da yağmur, ışık!");
-        assert_eq!(t.word_count(), 3);
-        let w = t.word_at(p(0, "İstanbul'da ya".len()));
-        assert_eq!(t.slice(w).plain(), "yağmur");
-        assert_eq!(t.next_word(p(0, 0)), p(0, "İstanbul'da".len()));
-        assert_eq!(t.prev_word(p(0, "İstanbul'da".len())), p(0, 0));
-    }
-
-    fn any_text() -> impl Strategy<Value = Text> {
-        let kind = prop_oneof![
-            6 => Just(ParaKind::Body), 1 => Just(ParaKind::Quote), 1 => Just(ParaKind::Heading(2)),
-            1 => Just(ParaKind::SceneBreak), 1 => Just(ParaKind::Image(AssetId(1)))
-        ];
-        let para =
-            (kind, "[a-cğİı é👩‍🚀]{0,8}", 0usize..9, 0usize..9, 0u8..4).prop_map(|(kind, s, a, b, st)| {
-                let s = if kind == ParaKind::SceneBreak { String::new() } else { s };
-                let mut t: Text = vec![Para::of(kind, s)].into();
-                t.format(p(0, a)..p(0, b), |f| f.style = Style(st));
-                (*t.paras[0]).clone()
-            });
-        prop::collection::vec(para, 1..5).prop_map(Text::from)
-    }
-
-    proptest! {
-        #[test]
-        fn replace_keeps_all_text_and_invariants(
-            t in any_text(), w in any_text(), a in (0usize..5, 0usize..12), b in (0usize..5, 0usize..12)
-        ) {
-            let (a, b) = t.ordered(p(a.0, a.1)..p(b.0, b.1));
-            let squash = |t: &Text| t.plain().replace('\n', "");
-            let expect = format!("{}{}{}", squash(&t.slice(t.start()..a)), squash(&w), squash(&t.slice(b..t.end())));
-            let mut out = t.clone();
-            let end = out.replace(a..b, &w);
-            out.check();
-            prop_assert_eq!(squash(&out), expect);
-            prop_assert_eq!(out.clamp(end), end);
-            prop_assert_eq!(squash(&out.slice(out.start()..end)), format!("{}{}", squash(&t.slice(t.start()..a)), squash(&w)));
-        }
-
-        #[test]
-        fn moving_reaches_both_ends(t in any_text()) {
-            let mut pos = t.start();
-            for _ in 0..200 { pos = t.next(pos); }
-            prop_assert_eq!(pos, t.end());
-            for _ in 0..200 { pos = t.prev_word(pos); }
-            prop_assert_eq!(pos, t.start());
-            for _ in 0..200 { pos = t.next_word(pos); }
-            prop_assert_eq!(pos, t.end());
-        }
-
-        #[test]
-        fn json_round_trip(t in any_text()) {
-            let json = serde_json::to_string(&t).unwrap();
-            prop_assert_eq!(serde_json::from_str::<Text>(&json).unwrap(), t);
-        }
-    }
-}
+mod tests;

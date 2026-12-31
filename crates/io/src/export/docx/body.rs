@@ -200,7 +200,7 @@ impl<'a> Body<'a> {
             let mut extra = Extra { align: p.align, before: before.take(), ..Extra::default() };
             let mut style = match p.kind {
                 ParaKind::Body if first && reading && body == "Normal" => "FirstParagraph",
-                ParaKind::Body => body,
+                ParaKind::Body | ParaKind::Table | ParaKind::Screen(_) => body,
                 ParaKind::Quote => "Quote",
                 ParaKind::Bullet => "ListBullet",
                 ParaKind::Numbered => "ListNumber",

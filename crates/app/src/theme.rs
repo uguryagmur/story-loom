@@ -270,6 +270,11 @@ pub fn install_fonts(ctx: &egui::Context) {
         ("literata", include_bytes!("../../../assets/fonts/Literata.ttf")),
         ("literata-italic", include_bytes!("../../../assets/fonts/Literata-Italic.ttf")),
         ("emoji", include_bytes!("../../../assets/fonts/NotoEmoji.ttf")),
+        ("arabic", include_bytes!("../../../assets/fonts/NotoSansArabic.ttf")),
+        ("arabic-serif", include_bytes!("../../../assets/fonts/NotoNaskhArabic.ttf")),
+        ("devanagari", include_bytes!("../../../assets/fonts/NotoSansDevanagari.ttf")),
+        ("devanagari-serif", include_bytes!("../../../assets/fonts/NotoSerifDevanagari.ttf")),
+        ("cjk-names", include_bytes!("../../../assets/fonts/NotoSansCJK-names.otf")),
     ] {
         d.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     }
@@ -278,10 +283,13 @@ pub fn install_fonts(ctx: &egui::Context) {
         .tweak(epaint::text::FontTweak { y_offset_factor: 0.07, ..Default::default() });
     d.font_data.insert("icons".into(), Arc::new(icons));
     for (family, fonts) in [
-        (FontFamily::Proportional, ["inter", "icons", "emoji"]),
-        (FontFamily::Monospace, ["inter", "icons", "emoji"]),
-        (serif(), ["literata", "icons", "emoji"]),
-        (serif_italic(), ["literata-italic", "icons", "emoji"]),
+        (FontFamily::Proportional, ["inter", "icons", "emoji", "arabic", "devanagari", "cjk-names"]),
+        (FontFamily::Monospace, ["inter", "icons", "emoji", "arabic", "devanagari", "cjk-names"]),
+        (serif(), ["literata", "icons", "emoji", "arabic-serif", "devanagari-serif", "cjk-names"]),
+        (
+            serif_italic(),
+            ["literata-italic", "icons", "emoji", "arabic-serif", "devanagari-serif", "cjk-names"],
+        ),
     ] {
         d.families.insert(family, fonts.map(String::from).to_vec());
     }

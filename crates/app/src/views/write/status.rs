@@ -4,7 +4,7 @@ use super::{count, volume::Length};
 use crate::tree::{self, Row};
 use crate::{clock, cx::Cx, i18n::tr, widgets};
 use eframe::egui::*;
-use loom_core::{Language, NodeKind};
+use loom_core::NodeKind;
 
 /// Between two things, and between the left and the right half.
 const GAP: f32 = 16.0;
@@ -114,11 +114,7 @@ fn lengths(cx: &mut Cx, rows: &[Row], all: usize) -> Vec<Item> {
 fn today(cx: &Cx) -> Vec<Item> {
     let written = cx.book.days.get(&clock::today()).map_or(0, |d| d.net.max(0)) as usize;
     let mut out = vec![];
-    let language = match cx.book.language {
-        Language::Turkish => "Türkçe",
-        Language::EnglishUs => "English (US)",
-        Language::EnglishUk => "English (UK)",
-    };
+    let language = cx.book.language.native();
     out.push(Item { rank: 7, shown: Shown::Text(language.into()), hint: String::new() });
     let mut value = widgets::number(written);
     if let Some(goal) = cx.book.goals.daily_words.filter(|g| *g > 0) {

@@ -7,7 +7,7 @@ use super::{
 use crate::{
     clock,
     dialogs::{buttons, question},
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     prefs::file_name,
     theme::Theme,
@@ -17,7 +17,7 @@ use eframe::egui::*;
 use loom_core::store::{Backup, Backups};
 use std::path::Path;
 
-const UNSAVED: &str = "Changes that could not be saved";
+const UNSAVED: &str = msg!("Changes that could not be saved");
 
 /// Changes that could not be saved in the file at `path` and are not in it yet. `rescued`: they
 /// come from the last time, whatever the disk did with the file after that.

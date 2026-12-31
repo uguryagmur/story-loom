@@ -34,14 +34,6 @@ impl Default for Rgb {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Language {
-    Turkish,
-    #[default]
-    EnglishUs,
-    EnglishUk,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum NodeKind {
     /// A book of the series. Its title is in [`Volume::info`], not in [`Node::title`].
@@ -232,6 +224,27 @@ pub struct Comment {
     /// `2027-01-31T18:20`, local time.
     pub created: String,
     pub resolved: bool,
+    /// Set if it came with a Word file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Remark>,
+}
+
+/// What an editor left in a Word file: a comment, or a tracked change shown as one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Remark {
+    pub author: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Edit>,
+}
+
+/// A tracked change. The text of the scene has it already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edit {
+    /// The commented words are new.
+    Inserted,
+    /// These words stood beside the commented ones.
+    Deleted(String),
 }
 
 /// Which scenes to show. Empty parts match everything.
@@ -368,4 +381,6 @@ pub enum TextRef {
     Epigraph(NodeId),
     Acknowledgements(NodeId),
     AboutAuthor(NodeId),
+    /// A footnote or a cell of a table in a scene.
+    Inner(NodeId, Inner),
 }

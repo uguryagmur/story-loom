@@ -15,7 +15,11 @@ mod paint;
 pub mod place;
 mod selection;
 
-use crate::{cx::Cx, i18n::tr, prefs::Prefs};
+use crate::{
+    cx::Cx,
+    i18n::{msg, tr},
+    prefs::Prefs,
+};
 use eframe::egui::{
     Context, Pos2, Rect, ScrollArea, Sense, Ui,
     containers::scroll_area::{DragScroll, ScrollSource},
@@ -24,7 +28,8 @@ use eframe::egui::{
 use flow::{At, Flow};
 use layout::Look;
 use loom_core::{
-    Align, AssetId, Book, CommentId, Format, Highlight, ParaKind, Place, Pos, Style, Text, TextRef, lang,
+    Align, AssetId, Book, CommentId, Format, Highlight, Inner, ParaKind, Part, Place, Pos, Style, Text,
+    TextRef, lang,
 };
 use selection::Cursor;
 use std::{collections::HashSet, ops::Range};
@@ -371,14 +376,16 @@ impl Editor {
 fn name(book: &Book, at: TextRef) -> String {
     let or = |s: &str, empty| if s.trim().is_empty() { tr(empty).to_owned() } else { s.to_owned() };
     match at {
-        TextRef::Scene(id) => or(book.get(id).map_or("", |n| &n.title), "Untitled scene"),
+        TextRef::Scene(id) => or(book.get(id).map_or("", |n| &n.title), msg!("Untitled scene")),
         TextRef::Notes(_) => tr("Notes").into(),
-        TextRef::Sheet(id) => or(book.sheets.get(&id).map_or("", |s| &s.name), "Notes"),
+        TextRef::Sheet(id) => or(book.sheets.get(&id).map_or("", |s| &s.name), msg!("Notes")),
         TextRef::Copyright(_) => tr("Copyright").into(),
         TextRef::Dedication(_) => tr("Dedication").into(),
         TextRef::Epigraph(_) => tr("Epigraph").into(),
         TextRef::Acknowledgements(_) => tr("Acknowledgements").into(),
         TextRef::AboutAuthor(_) => tr("About the author").into(),
+        TextRef::Inner(_, Inner { part: Part::Note(_), .. }) => tr("Footnote").into(),
+        TextRef::Inner(_, Inner { part: Part::Cell(..), .. }) => tr("Table cell").into(),
     }
 }
 

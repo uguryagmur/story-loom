@@ -2,7 +2,7 @@
 
 use crate::{
     clock,
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     theme::Theme,
     widgets::{self, line, paint_line, text},
@@ -80,7 +80,18 @@ fn calendar(ui: &mut Ui, t: &Theme, id: Id, value: Option<&str>) -> Option<Optio
     let mut picked = None;
     let (all, _) = ui.allocate_exact_size(vec2(CELL * 7.0, 22.0 + 30.0 * 6.0), Sense::hover());
     let before = first.weekday().to_monday_zero_offset() as usize;
-    for (i, name) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].into_iter().enumerate() {
+    for (i, name) in [
+        msg!("Mo##Monday"),
+        msg!("Tu##Tuesday"),
+        msg!("We##Wednesday"),
+        msg!("Th##Thursday"),
+        msg!("Fr##Friday"),
+        msg!("Sa##Saturday"),
+        msg!("Su##Sunday"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let at = all.min + vec2(CELL * (i as f32 + 0.5), 9.0);
         ui.painter().text(at, Align2::CENTER_CENTER, tr(name), FontId::proportional(11.0), t.faint);
     }

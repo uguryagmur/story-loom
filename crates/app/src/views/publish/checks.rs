@@ -1,7 +1,7 @@
 //! What the author may want to look at before the book leaves the house.
 
 use super::formats::Format;
-use crate::i18n::tr;
+use crate::i18n::{msg, tr};
 use crate::tree;
 use loom_core::{Book, CommentId, Node, NodeId, NodeKind, ParaKind, Status, Text, TextRef};
 use loom_io::{
@@ -194,11 +194,11 @@ type Page = fn(NodeId) -> TextRef;
 
 /// The pages with a text of their own, in the order of the book.
 pub const PAGES: [(Page, &str); 5] = [
-    (TextRef::Copyright, "Copyright"),
-    (TextRef::Dedication, "Dedication"),
-    (TextRef::Epigraph, "Epigraph"),
-    (TextRef::Acknowledgements, "Acknowledgements"),
-    (TextRef::AboutAuthor, "About the author"),
+    (TextRef::Copyright, msg!("Copyright")),
+    (TextRef::Dedication, msg!("Dedication")),
+    (TextRef::Epigraph, msg!("Epigraph")),
+    (TextRef::Acknowledgements, msg!("Acknowledgements")),
+    (TextRef::AboutAuthor, msg!("About the author")),
 ];
 
 fn count(n: usize, one: &str, many: &str) -> String {

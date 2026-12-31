@@ -80,15 +80,4 @@ pub fn status_dot(painter: &Painter, t: &Theme, at: Pos2, s: Status) {
         painter.circle_filled(at, 4.0, color);
     }
 }
-/// 12345 as "12,345".
-pub fn number(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    out
-}
+pub use crate::i18n::number;

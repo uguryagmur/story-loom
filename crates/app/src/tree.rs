@@ -245,10 +245,10 @@ pub fn place_after(book: &Book, rows: &[Row], selected: Option<NodeId>, kind: No
 /// The name of the undo step.
 pub fn add_label(kind: NodeKind) -> &'static str {
     match kind {
-        NodeKind::Volume => "add book",
-        NodeKind::Part => "add part",
-        NodeKind::Chapter => "add chapter",
-        NodeKind::Scene => "add scene",
+        NodeKind::Volume => crate::i18n::msg!("add book"),
+        NodeKind::Part => crate::i18n::msg!("add part"),
+        NodeKind::Chapter => crate::i18n::msg!("add chapter"),
+        NodeKind::Scene => crate::i18n::msg!("add scene"),
     }
 }
 /// Adds something after the selected node. Returns it and the scene to write in, if it has

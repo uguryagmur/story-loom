@@ -399,6 +399,7 @@ impl Book {
             TextRef::Epigraph(v) => &self.volumes.get(&v)?.matter.epigraph,
             TextRef::Acknowledgements(v) => &self.volumes.get(&v)?.matter.acknowledgements,
             TextRef::AboutAuthor(v) => &self.volumes.get(&v)?.matter.about_author,
+            TextRef::Inner(id, at) => self.nodes.get(&id)?.text.inner(at)?,
         })
     }
     pub fn text_mut(&mut self, at: TextRef) -> Option<&mut Text> {
@@ -413,6 +414,10 @@ impl Book {
                 &mut Arc::make_mut(self.volumes.get_mut(&v)?).matter.acknowledgements
             }
             TextRef::AboutAuthor(v) => &mut Arc::make_mut(self.volumes.get_mut(&v)?).matter.about_author,
+            TextRef::Inner(id, at) => {
+                self.nodes.get(&id)?.text.inner(at)?;
+                Arc::make_mut(self.nodes.get_mut(&id)?).text.inner_mut(at)?
+            }
         })
     }
 

@@ -140,7 +140,9 @@ impl Epub<'_> {
                 ParaKind::Body if first => {
                     writeln!(out, "<p{}>{text}</p>", class(format!("first {align}").trim_end()))
                 }
-                ParaKind::Body | ParaKind::Quote => writeln!(out, "<p{}>{text}</p>", class(align)),
+                ParaKind::Body | ParaKind::Quote | ParaKind::Table | ParaKind::Screen(_) => {
+                    writeln!(out, "<p{}>{text}</p>", class(align))
+                }
             };
             first = matches!(p.kind, ParaKind::SceneBreak | ParaKind::Heading(_))
                 || (p.kind == ParaKind::Body && p.text.trim().is_empty());

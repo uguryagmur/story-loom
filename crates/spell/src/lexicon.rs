@@ -79,7 +79,7 @@ impl Lexicon {
     pub fn new(lang: Language) -> Self {
         let data: &'static [u8] = match lang {
             Language::Turkish => include_bytes!("../data/tr.dawg"),
-            Language::EnglishUs | Language::EnglishUk => include_bytes!("../data/en.dawg"),
+            _ => include_bytes!("../data/en.dawg"),
         };
         Self { lang, words: Dawg::new(data) }
     }
@@ -95,9 +95,9 @@ impl Lexicon {
 
     pub fn allows(&self, marks: Marks) -> bool {
         match self.lang {
-            Language::Turkish => true,
             Language::EnglishUs => !marks.british,
             Language::EnglishUk => !marks.american,
+            _ => true,
         }
     }
 

@@ -92,7 +92,7 @@ fn ugly_books() -> Vec<(&'static str, Book)> {
     let scene = broken.scenes()[0];
     let c = broken.new_id();
     let missing: CommentId = broken.new_id();
-    let comment = Comment { text: nasty.into(), created: "not a date".into(), resolved: false };
+    let comment = Comment { text: nasty.into(), created: "not a date".into(), ..Comment::default() };
     broken.comments.insert(c, comment);
     let png = broken.add_asset("x", "image/png", b"\x89PNG\r\n\x1a\n broken".as_slice().into());
     let mut text: Text = vec![

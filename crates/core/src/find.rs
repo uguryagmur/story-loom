@@ -1,7 +1,7 @@
 //! Find and replace in rich text.
 
 use crate::lang::lower_char;
-use crate::{Book, Format, Language, NodeId, Para, Pos, Text};
+use crate::{Book, Format, Language, NOTE, NodeId, Para, Pos, Text};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -12,7 +12,8 @@ pub struct Query {
     pub whole_word: bool,
 }
 
-/// All matches in order, not overlapping. A match lies inside one paragraph.
+/// All matches in order, not overlapping. A match lies inside one paragraph and may have the signs
+/// of footnotes in it.
 pub fn find(text: &Text, query: &Query, lang: Language) -> Vec<Range<Pos>> {
     let search = Search::new(query, lang);
     let in_para =
@@ -67,7 +68,7 @@ fn in_line(with: &str) -> String {
 }
 
 fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
-    let mut out = Para { kind: p.kind, align: p.align, ..Para::default() };
+    let mut out = p.like();
     let mut at = 0;
     for m in matches {
         out.push_from(p, at..m.start);
@@ -76,7 +77,9 @@ fn replaced(p: &Para, matches: &[Range<usize>], with: &str) -> Para {
             out.push_from(p, m.clone());
         } else {
             let mark = p.marks.iter().find(|k| k.start <= m.start && m.start < k.end);
-            out.push(with, mark.map_or(Format::default(), |k| k.format));
+            let format = mark.map_or(Format::default(), |k| k.format);
+            out.push(with, format);
+            p.notes_in(m.clone()).iter().for_each(|n| out.push_note(n.clone(), format));
         }
         at = m.end;
     }
@@ -117,10 +120,10 @@ impl Search {
             }
             let start = from + i;
             let mut end = start;
-            let mut rest = text[start..].chars();
+            let mut rest = text[start..].char_indices().filter(|(_, c)| *c != NOTE);
             for want in &self.chars {
-                let c = rest.next().filter(|c| self.same(*c) == *want)?;
-                end += c.len_utf8();
+                let (at, c) = rest.next().filter(|(_, c)| self.same(*c) == *want)?;
+                end = start + at + c.len_utf8();
             }
             Some(start..end)
         })
@@ -162,6 +165,20 @@ fn word_limits(text: &str) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footnotes_do_not_get_in_the_way_and_stay() {
+        let mut p = Para::plain("the salt");
+        p.push_note(std::sync::Arc::new("Sea salt.".into()), Format::default());
+        p.push(" road", Format::default());
+        let mut t: Text = vec![p].into();
+        let query = Query { text: "salt road".into(), ..Query::default() };
+        let found = find(&t, &query, Language::EnglishUs);
+        assert_eq!(found.len(), 1);
+        replace_one(&mut t, &found[0], "old way");
+        t.check();
+        assert_eq!(t.readable(), ["the old way [Sea salt.]"]);
+    }
     use crate::{AssetId, NodeKind, ParaKind, Style};
     use Language::{EnglishUs, Turkish};
     use proptest::prelude::*;

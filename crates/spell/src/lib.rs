@@ -30,7 +30,7 @@ impl Speller {
     pub fn new(lang: Language) -> Self {
         let other = match lang {
             Language::Turkish => Language::EnglishUs,
-            Language::EnglishUs | Language::EnglishUk => Language::Turkish,
+            _ => Language::Turkish,
         };
         Self { lang, own: Lexicon::new(lang), other: Lexicon::new(other) }
     }
@@ -161,7 +161,7 @@ impl Speller {
         let foreign = foreign || self.other.is_name(name) && !self.own.is_name(name);
         match self.lang {
             Language::Turkish => self.own.ending_fits_name(name, &ending, foreign),
-            Language::EnglishUs | Language::EnglishUk => {
+            _ => {
                 matches!(ending.iter().collect::<String>().as_str(), "s" | "d" | "ll" | "ve" | "re")
             }
         }

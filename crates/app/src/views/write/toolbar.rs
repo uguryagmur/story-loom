@@ -4,7 +4,7 @@ use super::{BINDER, INSPECTOR, Scope};
 use crate::{
     cx::Cx,
     editor::{Action, Editor, State},
-    i18n::tr,
+    i18n::{msg, tr},
     icons, images,
     theme::mix,
     widgets,
@@ -214,16 +214,16 @@ fn looks(tool: Tool) -> (&'static str, &'static str, Option<KeyboardShortcut>) {
 }
 
 const ALIGNS: [(Align, &str, &str); 4] = [
-    (Align::Auto, icons::ALIGN_JUSTIFY, "Automatic"),
-    (Align::Left, icons::TEXT_ALIGN_START, "Left"),
-    (Align::Center, icons::TEXT_ALIGN_CENTER, "Centred"),
-    (Align::Right, icons::TEXT_ALIGN_END, "Right"),
+    (Align::Auto, icons::ALIGN_JUSTIFY, msg!("Automatic")),
+    (Align::Left, icons::TEXT_ALIGN_START, msg!("Left")),
+    (Align::Center, icons::TEXT_ALIGN_CENTER, msg!("Centred")),
+    (Align::Right, icons::TEXT_ALIGN_END, msg!("Right")),
 ];
 const HIGHLIGHTS: [(Highlight, &str); 4] = [
-    (Highlight::Yellow, "Yellow"),
-    (Highlight::Green, "Green"),
-    (Highlight::Blue, "Blue"),
-    (Highlight::Pink, "Pink"),
+    (Highlight::Yellow, msg!("Yellow")),
+    (Highlight::Green, msg!("Green")),
+    (Highlight::Blue, msg!("Blue")),
+    (Highlight::Pink, msg!("Pink")),
 ];
 
 fn button(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: Tool) {

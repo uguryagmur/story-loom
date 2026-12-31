@@ -101,8 +101,8 @@ impl Words {
         const UK: Words = Words { code: "en-GB", ..US };
         match language {
             Language::Turkish => &TR,
-            Language::EnglishUs => &US,
             Language::EnglishUk => &UK,
+            _ => &US,
         }
     }
 }

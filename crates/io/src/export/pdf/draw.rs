@@ -71,8 +71,7 @@ pub fn write(layout: Layout, fonts: &Fonts, info: &Info) -> Result<Vec<u8>, IoEr
 fn metadata(info: &Info, language: Language) -> Metadata {
     let code = match language {
         Language::Turkish => "tr",
-        Language::EnglishUs => "en-US",
-        Language::EnglishUk => "en-GB",
+        _ => language.locale(),
     };
     let mut out = Metadata::new()
         .language(code.into())
