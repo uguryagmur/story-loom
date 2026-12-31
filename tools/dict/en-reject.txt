@@ -1,0 +1,5 @@
+// Rare words of the large SCOWL lists that are nearly always a misspelling of a common one.
+calender
+calenders
+ort
+orts
