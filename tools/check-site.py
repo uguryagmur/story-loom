@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
-HOME = "https://uguryagmur.github.io/story-loom/"
+HOME = "https://storyloom.uguryagmur.com/"
 # Links may lead there; nothing may be loaded from there.
 LINKS = ("https://github.com/uguryagmur/story-loom", HOME)
 VOID = {"meta", "link", "img", "input", "br", "hr"}

@@ -4,7 +4,7 @@ StoryLoom is a quiet desktop studio for novelists, for macOS, Windows and Linux.
 
 ![The timeline of StoryLoom with the scenes of a trilogy, one lane for each character](site/images/timeline-light.webp)
 
-**[Website](https://uguryagmur.github.io/story-loom/)** · **[Guide for authors](docs/guide.md)** · [Later work](TODO.md)
+**[Website](https://storyloom.uguryagmur.com/)** · **[Guide for authors](docs/guide.md)** · [Later work](TODO.md)
 
 ## Install
 
