@@ -99,8 +99,24 @@ pub fn put_back(other: &Path, path: &Path) {
     }
 }
 
+/// Whether the path still leads to this open file.
+#[cfg(unix)]
+fn is_at(file: &File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |m: io::Result<fs::Metadata>| m.ok().map(|m| (m.dev(), m.ino()));
+    id(file.metadata()) == id(fs::metadata(path))
+}
+/// Files of locks are never removed there.
+#[cfg(not(unix))]
+fn is_at(_: &File, _: &Path) -> bool {
+    true
+}
+
 /// Held while a book is open. The system releases it when the program ends in any way.
-pub struct Lock(File);
+pub struct Lock {
+    file: File,
+    path: PathBuf,
+}
 
 impl Lock {
     /// `None` if this system cannot lock: a full temporary folder must not keep her from her
@@ -108,22 +124,69 @@ impl Lock {
     pub fn take(path: &Path) -> Result<Option<Self>, StoreError> {
         let name = format!("storyloom-{:016x}.lock", hash(&[path.as_os_str().as_encoded_bytes()]));
         let folders = [env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), Some(env::temp_dir())];
-        let file = folders.into_iter().flatten().find_map(|folder| {
-            let path = folder.join(&name);
-            OpenOptions::new().write(true).create(true).truncate(false).open(path).ok()
-        });
-        let Some(file) = file else { return Ok(None) };
-        match file.try_lock() {
-            Ok(()) => Ok(Some(Self(file))),
-            Err(TryLockError::WouldBlock) => Err(StoreError::AlreadyOpen),
-            Err(TryLockError::Error(_)) => Ok(None),
+        loop {
+            let found = folders.iter().flatten().find_map(|folder| {
+                let path = folder.join(&name);
+                let file = OpenOptions::new().write(true).create(true).truncate(false).open(&path);
+                Some((file.ok()?, path))
+            });
+            let Some((file, path)) = found else { return Ok(None) };
+            match file.try_lock() {
+                Ok(()) if is_at(&file, &path) => return Ok(Some(Self { file, path })),
+                // Its last owner has removed it in this moment. A lock on it would protect nothing.
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => return Err(StoreError::AlreadyOpen),
+                Err(TryLockError::Error(_)) => return Ok(None),
+            }
         }
     }
 }
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        // Only where `is_at` can tell the others that it is gone.
+        if cfg!(unix) {
+            _ = fs::remove_file(&self.path);
+        }
         // Closing alone is not enough while a child process still holds a copy of the handle.
-        _ = self.0.unlock();
+        _ = self.file.unlock();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    #[test]
+    fn a_lock_leaves_no_file_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = Lock::take(&dir.path().join("a.loom")).unwrap().unwrap();
+        let file = lock.path.clone();
+        assert!(file.exists());
+        drop(lock);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_lock_has_one_owner_although_its_file_comes_and_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("b.loom");
+        let (owners, taken) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..1500 {
+                        let Ok(Some(lock)) = Lock::take(&book) else { continue };
+                        assert_eq!(owners.fetch_add(1, SeqCst), 0, "two owners");
+                        taken.fetch_add(1, SeqCst);
+                        std::thread::sleep(std::time::Duration::from_micros(20));
+                        owners.fetch_sub(1, SeqCst);
+                        drop(lock);
+                    }
+                });
+            }
+        });
+        assert!(taken.into_inner() > 100);
     }
 }
