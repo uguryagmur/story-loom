@@ -127,7 +127,7 @@ pub fn open(source: Source, password: Option<Secret>) -> Done {
 pub fn create(fresh: Fresh) -> Done {
     let Fresh { mut book, folder, password, import } = fresh;
     let key = password.map(|p| Key::new(p.as_str()));
-    let name = names::safe_name(book.name());
+    let name = names::file_for(&book);
     let file = names::create(&folder, &name, &mut book, key);
     Done::Created(file.map(|file| Box::new(Ready { file, book, import, copy: false })))
 }

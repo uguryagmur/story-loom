@@ -1,4 +1,4 @@
-//! The form for a new book.
+//! The form for a new book or a series.
 
 use crate::{
     app::{Answer, Fresh, names},
@@ -13,6 +13,8 @@ use loom_core::{Book, Language, templates};
 use std::path::PathBuf;
 
 pub struct NewBook {
+    series: bool,
+    series_title: String,
     title: String,
     author: String,
     language: Language,
@@ -22,6 +24,8 @@ pub struct NewBook {
     password: NewPassword,
     pub folder: PathBuf,
     import: bool,
+    /// A manuscript dropped on the window, to import after the book is made.
+    pub file: Option<PathBuf>,
     pub error: Option<String>,
     opened: bool,
 }
@@ -29,6 +33,8 @@ pub struct NewBook {
 impl NewBook {
     pub fn new(author: &str, language: Language, folder: PathBuf, import: bool) -> Self {
         Self {
+            series: false,
+            series_title: String::new(),
             title: String::new(),
             author: author.into(),
             language,
@@ -37,15 +43,31 @@ impl NewBook {
             password: NewPassword::default(),
             folder,
             import,
+            file: None,
             error: None,
             opened: false,
         }
     }
 
+    /// Starts the book from this manuscript. Its name stands for a title that is not there yet.
+    pub fn take_file(&mut self, path: PathBuf) {
+        if self.title.trim().is_empty() {
+            self.title = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        }
+        (self.import, self.file) = (true, Some(path));
+    }
+
     pub fn ui(&mut self, ctx: &Context, t: &Theme, waiting: bool) -> Answer {
         let mut answer = Answer::Stay;
         let shown = question(ctx, "new-book", 480.0, |ui| {
-            let (head, body) = if self.import {
+            let (head, body) = if self.file.is_some() {
+                (
+                    tr("A new book from your manuscript"),
+                    tr(
+                        "First the book, then you see what comes from the file. The file itself is not changed.",
+                    ),
+                )
+            } else if self.import {
                 (
                     tr("A new book from your manuscript"),
                     tr("First the book, then you choose the Word file. The file itself is not changed."),
@@ -53,9 +75,24 @@ impl NewBook {
             } else {
                 (tr("A new book"), tr("Everything here can be changed later."))
             };
-            ui.label(widgets::title(head, 22.0, t.text));
+            // Beside the short title there is room for the choice, so that small windows show more.
+            let changed = if self.import {
+                ui.label(widgets::title(head, 22.0, t.text));
+                false
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label(widgets::title(head, 22.0, t.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.kind(ui, t, waiting)).inner
+                })
+                .inner
+            };
             ui.label(widgets::text(body, 13.5, 400.0, t.muted));
-            ui.add_enabled_ui(!waiting, |ui| self.fields(ui, t, &mut answer));
+            if let Some(file) = &self.file {
+                let name = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+                let line = widgets::text(format!("{}  {name}", icons::FILE_TEXT), 13.0, 550.0, t.text);
+                ui.add(Label::new(line).truncate());
+            }
+            ui.add_enabled_ui(!waiting, |ui| self.fields(ui, t, changed, &mut answer));
             if let Some(error) = &self.error {
                 ui.add_space(4.0);
                 ui.label(widgets::text(error, 13.0, 500.0, t.danger));
@@ -63,7 +100,12 @@ impl NewBook {
             let ready = !waiting && (!self.protect || self.password.ready());
             let enter = ready && ui.input(|i| i.key_pressed(Key::Enter)) && !Popup::is_any_open(ctx);
             buttons(ui, |ui| {
-                let label = if self.import { tr("Create and choose the file…") } else { tr("Create book") };
+                let label = match (&self.file, self.import, self.series) {
+                    (Some(_), ..) => tr("Create and import"),
+                    (None, true, _) => tr("Create and choose the file…"),
+                    (None, false, true) => tr("Create series"),
+                    (None, false, false) => tr("Create book"),
+                };
                 let r = ui.add_enabled_ui(ready, |ui| widgets::primary(ui, t, icons::FEATHER, label));
                 if r.inner.clicked() || enter {
                     self.error = None;
@@ -80,12 +122,41 @@ impl NewBook {
         if shown.is_none() { Answer::Close } else { answer }
     }
 
-    fn fields(&mut self, ui: &mut Ui, t: &Theme, answer: &mut Answer) {
-        ui.spacing_mut().item_spacing.y = 6.0;
-        widgets::section(ui, t, tr("Title"));
-        let title = widgets::field(ui, tr("Title"), tr("A working title is enough"), &mut self.title);
-        if !std::mem::replace(&mut self.opened, true) {
-            title.request_focus();
+    /// One book or a series. Returns whether that was changed.
+    fn kind(&mut self, ui: &mut Ui, t: &Theme, waiting: bool) -> bool {
+        // The layout goes from right to left; the choice itself is read from the left.
+        ui.allocate_ui_with_layout(vec2(200.0, 34.0), Layout::left_to_right(Align::Center), |ui| {
+            let kinds =
+                [(false, icons::BOOK_OPEN, tr("One book")), (true, icons::LIBRARY_BIG, tr("A series"))];
+            ui.add_enabled_ui(!waiting, |ui| widgets::segmented(ui, t, &mut self.series, &kinds)).inner
+        })
+        .inner
+    }
+
+    fn fields(&mut self, ui: &mut Ui, t: &Theme, mut changed: bool, answer: &mut Answer) {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        if self.import {
+            ui.add_space(4.0);
+            changed = self.kind(ui, t, false);
+        }
+        let fresh = !std::mem::replace(&mut self.opened, true) || changed;
+        let hint = tr("A working title is enough");
+        let first = if self.series {
+            ui.columns(2, |ui| {
+                let name = tr("Name of the series");
+                widgets::section(&mut ui[0], t, name);
+                let series = widgets::field(&mut ui[0], name, hint, &mut self.series_title);
+                let name = tr("Title of the first book");
+                widgets::section(&mut ui[1], t, name);
+                widgets::field(&mut ui[1], name, hint, &mut self.title);
+                series
+            })
+        } else {
+            widgets::section(ui, t, tr("Title"));
+            widgets::field(ui, tr("Title"), hint, &mut self.title)
+        };
+        if fresh {
+            first.request_focus();
         }
         widgets::section(ui, t, tr("Author"));
         widgets::field(ui, tr("Author"), tr("Your name or pen name"), &mut self.author);
@@ -95,7 +166,6 @@ impl NewBook {
             widgets::section(ui, t, tr("Story structure"));
             self.structures(ui, t);
         }
-        ui.add_space(6.0);
         widgets::switch(ui, t, tr("Protect with a password"), &mut self.protect);
         if self.protect {
             self.password.ui(ui, t);
@@ -108,7 +178,7 @@ impl NewBook {
                     *answer = Answer::Folder;
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let path = names::free_path(&self.folder, &names::safe_name(&self.title));
+                    let path = names::free_path(&self.folder, &self.file_name());
                     let line = format!("{}  {}", icons::FOLDER, names::spoken(&path));
                     ui.add(Label::new(widgets::text(line, 13.0, 450.0, t.muted)).truncate())
                         .on_hover_text(path.display().to_string());
@@ -137,12 +207,20 @@ impl NewBook {
         self.structure = pick;
     }
 
+    fn file_name(&self) -> String {
+        let series = self.series_title.trim();
+        names::safe_name(if self.series && !series.is_empty() { series } else { &self.title })
+    }
+
     fn fresh(&mut self) -> Fresh {
         let mut book = Book::new(self.title.trim(), self.author.trim(), self.language);
+        if self.series {
+            book.title = self.series_title.trim().into();
+        }
         if let Some(i) = self.structure.filter(|_| !self.import) {
             book.structure = templates::structures(self.language).into_iter().nth(i);
         }
         let password = self.protect.then(|| self.password.take());
-        Fresh { book, folder: self.folder.clone(), password, import: self.import }
+        Fresh { book, folder: self.folder.clone(), password, import: self.import && self.file.is_none() }
     }
 }

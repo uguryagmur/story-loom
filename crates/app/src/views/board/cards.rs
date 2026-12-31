@@ -1,12 +1,10 @@
-//! The corkboard: scenes as cards, grouped by chapter.
+//! The corkboard: scenes as cards, grouped by chapter, part and book.
 
 use super::{
     card::{self, Face},
     desk::{self, Desk},
     fields::{self, Field, Look, Set},
-    layout::{
-        Block, CHAPTER, GAP, Grid, PART, STRIP, card_target, chapter_target, layout, place_of, takes_cards,
-    },
+    layout::{Block, GAP, Grid, STRIP, card_target, chapter_target, layout, place_of, takes_cards},
 };
 use crate::tree::{self, Row};
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
@@ -14,7 +12,7 @@ use eframe::egui::*;
 use loom_core::{Book, Node, NodeId, NodeKind};
 use std::collections::HashMap;
 
-const INSET: f32 = 24.0;
+pub const INSET: f32 = 24.0;
 const SETTLE: f64 = 0.16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -141,109 +139,15 @@ impl Cards {
         Some(emath::easing::cubic_out(how.max(0.0)))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn heading(
-        &mut self,
-        ui: &mut Ui,
+    pub(super) fn react(
+        &self,
+        ui: &Ui,
         cx: &mut Cx,
         desk: &mut Desk,
-        rows: &[Row],
-        b: &Block,
-        origin: Pos2,
-        width: f32,
+        r: &Row,
+        resp: &Response,
+        field: Field,
     ) {
-        let t = cx.theme;
-        let width = width.max(ui.available_width() - 2.0 * INSET);
-        if b.outside {
-            let y = origin.y + b.top + PART - 18.0;
-            let text =
-                widgets::line(ui, widgets::text(tr("Outside of the parts"), 12.0, 600.0, t.muted), width);
-            let x = widgets::paint_line(ui, origin.x, y, text);
-            ui.painter().hline(x + 12.0..=origin.x + width, y, Stroke::new(1.0, t.line));
-        }
-        let y = origin.y + b.cards_top - CHAPTER / 2.0;
-        let Some(head) = b.head else {
-            let text = widgets::text(tr("Without a chapter"), 13.0, 600.0, t.muted);
-            widgets::paint_line(ui, origin.x, y, widgets::line(ui, text, width));
-            return;
-        };
-        let r = &rows[head];
-        let node = cx.book.get(r.id).cloned().unwrap_or_default();
-        let part = r.kind == NodeKind::Part;
-        let height = if part { PART } else { CHAPTER };
-        let line = Rect::from_min_size(pos2(origin.x, origin.y + b.cards_top - height), vec2(width, height));
-        let body = line.shrink2(vec2(0.0, if part { 7.0 } else { 4.0 })).expand2(vec2(8.0, 0.0));
-        let resp = ui.interact(body, Id::unique(("board-card", r.id)), Sense::CLICK | Sense::DRAG);
-        let selected = cx.nav.node == Some(r.id);
-        let name = tree::name(cx.book, r.id, r.number);
-        resp.widget_info(|| WidgetInfo::selected(Role::Heading, true, selected, &name));
-        let hover = ui.ctx().animate_bool(resp.id, resp.hovered() && desk.drag.is_none());
-        if selected {
-            ui.painter().rect_filled(body, 8.0, t.selection.gamma_multiply(0.6));
-        } else if hover > 0.0 {
-            ui.painter().rect_filled(body, 8.0, t.hover.gamma_multiply(hover));
-        }
-        let y = body.center().y;
-        let grip = t.faint.gamma_multiply(hover);
-        let at = pos2(body.left() - 7.0, y);
-        ui.painter().text(at, Align2::CENTER_CENTER, icons::GRIP_VERTICAL, FontId::proportional(13.0), grip);
-
-        let mut right = body.right() - 8.0;
-        if part {
-            let place = Rect::from_min_max(pos2(right - 110.0, body.top()), pos2(right, body.bottom()));
-            let mut over = ui.new_child(
-                UiBuilder::new()
-                    .scope_id(Id::unique(("board-add-chapter", r.id)))
-                    .max_rect(place)
-                    .layout(Layout::right_to_left(Align::Center)),
-            );
-            let label = format!("{} {name}", tr("Add a chapter to"));
-            if widgets::quiet_named(&mut over, &t, icons::PLUS, tr("Chapter"), &label, None).clicked() {
-                desk.add(cx, r.id, usize::MAX, NodeKind::Chapter);
-            }
-            right = over.min_rect().left() - 8.0;
-        }
-        let inside = rows[head..tree::branch(rows, head).end].iter().filter(|r| r.kind == NodeKind::Scene);
-        let words: usize = inside.map(|r| cx.counts.words(cx.book, r.id)).sum();
-        let scenes = b.cards.len();
-        let counts = match (part, words) {
-            (true, 0) => String::new(),
-            (true, w) => format!("{} {}", widgets::number(w), tr("words")),
-            (false, 0) => count(scenes),
-            (false, w) => format!("{}  ·  {} {}", count(scenes), widgets::number(w), tr("words")),
-        };
-        let counts = widgets::line(ui, widgets::text(counts, 12.0, 450.0, t.muted), 200.0);
-        right -= counts.size().x;
-        widgets::paint_line(ui, right, y, counts);
-
-        let size = if part { 21.0 } else { 16.5 };
-        let mut x = body.left() + 8.0;
-        if let Some(n) = r.number.filter(|_| !node.title.is_empty()) {
-            let n = widgets::line(ui, widgets::title(n.to_string(), size, t.faint), 60.0);
-            x = widgets::paint_line(ui, x, y, n) + 10.0;
-        }
-        if desk.edit.is_some_and(|e| e.id == r.id) {
-            let place = Rect::from_min_max(pos2(x, y - size * 0.72), pos2(right - 12.0, body.bottom()));
-            let mut over =
-                ui.new_child(UiBuilder::new().scope_id(Id::unique(("board-title", r.id))).max_rect(place));
-            let look = Look::Card(size, tree::stand_in(r.kind, r.number));
-            let input = fields::input(&mut over, cx, desk, r.id, Field::Title, look);
-            if !input.has_focus() {
-                desk.finish_edit(cx);
-            }
-        } else {
-            let color = if node.exclude { t.muted } else { t.text };
-            widgets::paint_line(
-                ui,
-                x,
-                y,
-                widgets::line(ui, widgets::title(name, size, color), right - x - 12.0),
-            );
-        }
-        self.react(ui, cx, desk, r, &resp, Field::Title);
-    }
-
-    fn react(&self, ui: &Ui, cx: &mut Cx, desk: &mut Desk, r: &Row, resp: &Response, field: Field) {
         desk.clicked(ui, cx, resp, r.id, field);
         if resp.drag_started_by(PointerButton::Primary) {
             desk.drag = Some(r.id);
@@ -339,10 +243,17 @@ impl Cards {
 
     /// Below the last chapter.
     fn end(&self, ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, at: Pos2) {
-        let place = Rect::from_min_size(at - vec2(10.0, 8.0), vec2(200.0, 32.0));
-        let mut over = ui.new_child(UiBuilder::new().scope_id(Id::unique("board-end")).max_rect(place));
+        let place = Rect::from_min_size(at - vec2(10.0, 8.0), vec2(320.0, 32.0));
+        let row = Layout::left_to_right(Align::Center);
+        let mut over =
+            ui.new_child(UiBuilder::new().scope_id(Id::unique("board-end")).max_rect(place).layout(row));
         if widgets::quiet(&mut over, &cx.theme, icons::PLUS, tr("Add chapter")).clicked() {
             desk.add_after(cx, None, NodeKind::Chapter);
+        }
+        if cx.book.is_series()
+            && widgets::quiet(&mut over, &cx.theme, icons::BOOK_PLUS, tr("New book")).clicked()
+        {
+            desk.add_after(cx, None, NodeKind::Volume);
         }
     }
 

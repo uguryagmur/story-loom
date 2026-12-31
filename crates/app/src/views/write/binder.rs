@@ -1,12 +1,18 @@
-//! The tree of parts, chapters and scenes on the left, with the trash below it.
+//! The tree of books, parts, chapters and scenes on the left, with the trash below it.
 
-use super::{NEW_CHAPTER, NEW_SCENE};
+mod trash;
+
+use super::{
+    NEW_CHAPTER, NEW_SCENE,
+    volume::{self, Farewell},
+};
 use crate::tree::{self, Row};
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
     icons,
-    theme::Theme,
+    theme::serif,
+    views::loom::color_of,
     widgets,
 };
 use eframe::egui::*;
@@ -26,11 +32,12 @@ pub struct Binder {
     origins: BTreeMap<NodeId, (Option<NodeId>, usize)>,
     trash_open: bool,
     asking: bool,
+    farewell: Farewell,
     /// Scroll position and height of the list in the last frame.
     seen: (f32, f32),
     /// Brings the selected row into view.
     pub reveal: bool,
-    /// A part, chapter or scene was just added and selected.
+    /// A book, part, chapter or scene was just added and selected.
     pub added: bool,
 }
 
@@ -40,7 +47,7 @@ struct Rename {
     started: bool,
 }
 
-/// Adds a part, chapter or scene after `at` and selects it. A new chapter gets a first scene.
+/// Adds something after `at` and selects it. A new book gets a chapter, a new chapter a scene.
 pub fn add(cx: &mut Cx, at: Option<NodeId>, kind: NodeKind) -> bool {
     cx.add(at, kind).is_some()
 }
@@ -117,10 +124,16 @@ impl Binder {
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut renaming = false;
-        let out = scroll.show_rows(ui, ROW, shown.len(), |ui, range| {
+        // Below the last book of a series is the place for the next one.
+        let next = cx.book.is_series() && self.query.trim().is_empty();
+        let count = shown.len() + usize::from(next);
+        let out = scroll.show_rows(ui, ROW, count, |ui, range| {
             let top = ui.max_rect().top() - range.start as f32 * ROW;
-            for r in &shown[range] {
-                renaming |= self.row(ui, cx, rows, shown, r);
+            for i in range {
+                match shown.get(i) {
+                    Some(r) => renaming |= self.row(ui, cx, rows, shown, r),
+                    None => self.next_book(ui, cx),
+                }
             }
             self.dragging(ui, cx, shown, area, top, trash);
         });
@@ -176,6 +189,25 @@ impl Binder {
         }
     }
 
+    fn next_book(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let t = cx.theme;
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        let on = r.hovered() || r.has_focus();
+        if on {
+            ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), 7.0, t.hover);
+        }
+        let (color, y) = (if on { t.text } else { t.muted }, rect.center().y);
+        let icon = widgets::line(ui, widgets::text(icons::PLUS, 13.0, 400.0, color), 20.0);
+        widgets::paint_line(ui, rect.left() + 6.5, y, icon);
+        let label = tr("New book in this series");
+        let text = widgets::line(ui, widgets::text(label, 13.0, 500.0, color), rect.width() - 34.0);
+        widgets::paint_line(ui, rect.left() + 26.0, y, text);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        if r.clicked() {
+            self.added |= add(cx, None, NodeKind::Volume);
+        }
+    }
+
     /// Draws one row. Returns whether its title is being edited.
     fn row(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], shown: &[Row], r: &Row) -> bool {
         let t = cx.theme;
@@ -213,19 +245,32 @@ impl Binder {
                 self.closed.insert(r.id);
             }
         }
-        let left = x + 22.0;
+        let mut left = x + 22.0;
+        let volume = r.kind == NodeKind::Volume;
+        if volume {
+            let back = Rect::from_center_size(pos2(left, y), vec2(7.0, 20.0));
+            volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, r.id)));
+            left = back.right() + 7.0;
+        }
         if self.rename.as_ref().is_some_and(|n| n.id == r.id) {
             self.rename_field(ui, cx, Rect::from_min_max(pos2(left - 6.0, body.top()), body.max));
             return true;
         }
 
         let mut right = rect.right() - 8.0;
+        let mut hint = name.clone();
         if (scene && hovered) || (!scene && r.children > 0) {
             let words = widgets::number(cx.counts.words(cx.book, r.id));
-            let g = widgets::line(ui, widgets::text(words, 11.5, 450.0, t.muted), 80.0);
-            right -= g.size().x;
-            widgets::paint_line(ui, right, y, g);
-            right -= 8.0;
+            let g = widgets::line(ui, widgets::text(&words, 11.5, 450.0, t.muted), 80.0);
+            // The title of a book comes first; its words are in the tooltip then.
+            let title = widgets::line(ui, book_title(&name, t.text), f32::INFINITY).size().x;
+            if volume && left + 20.0 + title + g.size().x + 12.0 > right {
+                hint = format!("{name}\n{words} {}", tr("words"));
+            } else {
+                right -= g.size().x;
+                widgets::paint_line(ui, right, y, g);
+                right -= 8.0;
+            }
         }
         if node.exclude {
             let g = widgets::line(ui, widgets::text(icons::EYE_OFF, 12.0, 400.0, t.faint), 20.0);
@@ -241,8 +286,7 @@ impl Binder {
 
         let untitled = cx.book.title_of(r.id).is_empty() && (scene || r.number.is_none());
         let color = if untitled || node.exclude { t.muted } else { t.text };
-        let mut left = left;
-        if r.kind == NodeKind::Chapter
+        if matches!(r.kind, NodeKind::Chapter | NodeKind::Volume)
             && !cx.book.title_of(r.id).is_empty()
             && let Some(n) = r.number
         {
@@ -251,14 +295,17 @@ impl Binder {
         }
         let (size, weight) = if scene { (13.0, 450.0) } else { (13.0, 600.0) };
         let mut title = widgets::text(&name, size, weight, color);
+        if volume {
+            title = book_title(&name, color);
+        }
         if untitled {
             title = title.italics();
         }
         let g = widgets::line(ui, title, right - left - 4.0);
-        let cut = g.elided;
+        let cut = g.elided || hint != name;
         widgets::paint_line(ui, left, y, g);
 
-        self.react(ui, cx, rows, shown, r, resp, cut.then_some(name));
+        self.react(ui, cx, rows, shown, r, resp, cut.then_some(hint));
         false
     }
 
@@ -271,7 +318,7 @@ impl Binder {
         shown: &[Row],
         r: &Row,
         resp: Response,
-        full_name: Option<String>,
+        hint: Option<String>,
     ) {
         let t = cx.theme;
         if resp.clicked() {
@@ -291,7 +338,10 @@ impl Binder {
             if widgets::menu_item(ui, &t, icons::PENCIL, tr("Rename"), Some(RENAME)).clicked() {
                 self.start_rename(cx, r.id);
             }
-            if widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked() {
+            let volume = r.kind == NodeKind::Volume;
+            if volume {
+                volume::menu(ui, cx, r.id);
+            } else if widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked() {
                 let new = cx.edit("duplicate", |b| tree::duplicate(b, r.id));
                 cx.nav.node = new.or(cx.nav.node);
             }
@@ -300,27 +350,36 @@ impl Binder {
                 (NodeKind::Scene, icons::FILE_PLUS, tr("New scene")),
                 (NodeKind::Chapter, icons::BOOKMARK, tr("New chapter")),
                 (NodeKind::Part, icons::LAYERS, tr("New part")),
+                (NodeKind::Volume, icons::BOOK_PLUS, tr("New book in this series")),
             ] {
                 if widgets::menu_item(ui, &t, icon, name, None).clicked() {
                     self.added |= add(cx, Some(r.id), kind);
                 }
             }
-            widgets::menu_line(ui, &t);
-            let exclude = cx.book.node(r.id).exclude;
-            let icon = if exclude { icons::SQUARE } else { icons::SQUARE_CHECK };
-            if widgets::menu_item(ui, &t, icon, tr("Include in export"), None).clicked() {
-                cx.edit("include in export", |b| b.node_mut(r.id).exclude = !exclude);
-            }
-            if widgets::menu_item(ui, &t, icons::CAMERA, tr("Take snapshot…"), None).clicked() {
-                cx.commands.push(Command::Snapshots(Some(r.id)));
+            if !volume {
+                widgets::menu_line(ui, &t);
+                self.scene_menu(ui, cx, r.id);
             }
             widgets::menu_line(ui, &t);
             if widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Move to trash")).clicked() {
                 self.trash(cx, rows, r.id);
             }
         });
-        if let Some(name) = full_name.filter(|_| self.drag.is_none()) {
-            resp.on_hover_text(name);
+        if let Some(hint) = hint.filter(|_| self.drag.is_none()) {
+            resp.on_hover_text(hint);
+        }
+    }
+
+    /// What a book does not need in its menu.
+    fn scene_menu(&self, ui: &mut Ui, cx: &mut Cx, id: NodeId) {
+        let t = cx.theme;
+        let exclude = cx.book.node(id).exclude;
+        let icon = if exclude { icons::SQUARE } else { icons::SQUARE_CHECK };
+        if widgets::menu_item(ui, &t, icon, tr("Include in export"), None).clicked() {
+            cx.edit("include in export", |b| b.node_mut(id).exclude = !exclude);
+        }
+        if widgets::menu_item(ui, &t, icons::CAMERA, tr("Take snapshot…"), None).clicked() {
+            cx.commands.push(Command::Snapshots(Some(id)));
         }
     }
 
@@ -455,120 +514,10 @@ impl Binder {
             cx.say(e.to_string());
         }
     }
-
-    // --- trash -----------------------------------------------------------------------------
-
-    fn trash(&mut self, cx: &mut Cx, rows: &[Row], id: NodeId) {
-        let Some(at) = tree::find(rows, id) else { return };
-        let gone = tree::branch(rows, at);
-        if cx.nav.node.and_then(|n| tree::find(rows, n)).is_some_and(|n| gone.contains(&n)) {
-            let beside = |r: &&Row| r.up == rows[at].up;
-            let next = rows.get(gone.end).filter(beside);
-            let next = next.or_else(|| rows[..at].iter().rev().find(beside));
-            let next = next.or(rows[at].up.map(|u| &rows[u])).or(rows.get(gone.end));
-            cx.nav.node = next.map(|r| r.id);
-        }
-        self.origins.insert(id, (rows[at].parent, rows[at].index));
-        cx.edit("move to trash", |b| b.trash_node(id));
-        cx.say(tr("Moved to the trash"));
-    }
-
-    fn restore(&mut self, cx: &mut Cx, id: NodeId) {
-        let kind = cx.book.node(id).kind;
-        let old = self.origins.remove(&id);
-        let old = old.filter(|(p, _)| p.is_none_or(|p| cx.book.get(p).is_some() && cx.book.is_live(p)));
-        let (parent, index) = old.unwrap_or_else(|| {
-            let volume = kind == NodeKind::Volume;
-            let end = (!volume).then(|| tree::place_after(cx.book, &tree::rows(cx.book), None, kind));
-            end.map_or((None, usize::MAX), |(parent, index)| (Some(parent), index))
-        });
-        match cx.edit("restore", |b| tree::move_to(b, id, parent, index)) {
-            Ok(()) => cx.nav.node = Some(id),
-            Err(e) => cx.say(e.to_string()),
-        }
-    }
-
-    /// Returns where the trash is on screen, as a place to drop things.
-    fn trash_panel(&mut self, ui: &mut Ui, cx: &mut Cx) -> Rect {
-        let t = cx.theme;
-        let trashed = cx.book.trash().to_vec();
-        let frame = Frame::new().inner_margin(Margin { top: 6, ..Margin::ZERO });
-        let r = Panel::bottom("trash").resizable(false).frame(frame).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-            let over = self.drag.is_some() && ui.rect_contains_pointer(rect);
-            if over || r.hovered() || r.has_focus() {
-                ui.painter().rect_filled(rect, 7.0, if over { t.selection } else { t.hover });
-            }
-            let y = rect.center().y;
-            let icon = widgets::line(ui, widgets::text(icons::TRASH_2, 14.0, 400.0, t.muted), 20.0);
-            widgets::paint_line(ui, rect.left() + 6.0, y, icon);
-            let label = widgets::line(ui, widgets::text(tr("Trash"), 13.0, 500.0, t.muted), 150.0);
-            widgets::paint_line(ui, rect.left() + 28.0, y, label);
-            if !trashed.is_empty() {
-                let n = widgets::text(trashed.len().to_string(), 11.5, 450.0, t.muted);
-                let n = widgets::line(ui, n, 60.0);
-                widgets::paint_line(ui, rect.right() - 8.0 - n.size().x, y, n);
-            }
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, tr("Trash")));
-            if r.clicked() {
-                self.trash_open = !self.trash_open;
-            }
-            if self.trash_open {
-                self.trash_list(ui, cx, &trashed, &t);
-            }
-        });
-        r.response.rect
-    }
-
-    fn trash_list(&mut self, ui: &mut Ui, cx: &mut Cx, trashed: &[NodeId], t: &Theme) {
-        if trashed.is_empty() {
-            ui.label(widgets::text(tr("The trash is empty."), 12.5, 400.0, t.muted));
-            return;
-        }
-        ScrollArea::vertical().id_salt("trash").max_height(150.0).show(ui, |ui| {
-            for id in trashed.iter().rev() {
-                let name = tree::name(cx.book, *id, None);
-                ui.horizontal(|ui| {
-                    let room = ui.available_width() - 40.0;
-                    let g = widgets::line(ui, widgets::text(&name, 13.0, 450.0, t.text), room - 28.0);
-                    let (rect, _) = ui.allocate_exact_size(vec2(room, ROW), Sense::hover());
-                    widgets::paint_line(ui, rect.left() + 28.0, rect.center().y, g);
-                    let hint = format!("{} {name}", tr("Restore"));
-                    if widgets::icon_button(ui, t, icons::ARCHIVE_RESTORE, &hint, false).clicked() {
-                        self.restore(cx, *id);
-                    }
-                });
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.add_space(16.0);
-            if widgets::quiet(ui, t, "", tr("Empty trash…")).clicked() {
-                self.asking = true;
-            }
-        });
-    }
-
-    fn ask(&mut self, ctx: &Context, cx: &mut Cx) {
-        if !self.asking {
-            return;
-        }
-        let words: usize = cx.book.trash().to_vec().iter().map(|id| cx.counts.words(cx.book, *id)).sum();
-        let body = format!(
-            "{} {} {}",
-            tr("Everything in the trash is deleted for good, together with its notes:"),
-            widgets::number(words),
-            tr("words.")
-        );
-        let head = tr("Empty the trash?");
-        if let Some(yes) = widgets::confirm(ctx, &cx.theme, "empty-trash", head, &body, tr("Empty trash")) {
-            self.asking = false;
-            if yes {
-                cx.edit("empty trash", |b| b.empty_trash());
-                self.origins.clear();
-            }
-        }
-    }
 }
 
 const RENAME: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F2);
+
+fn book_title(name: &str, color: Color32) -> RichText {
+    widgets::text(name, 14.0, 600.0, color).font(FontId::new(14.0, serif()))
+}

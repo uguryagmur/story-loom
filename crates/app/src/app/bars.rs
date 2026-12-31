@@ -7,10 +7,12 @@ use crate::{
     icons,
     session::Session,
     theme::{BRAND_GOLD, BRAND_GREEN, BRAND_SAGE, ThemeKind},
+    tree,
+    views::{loom::color_of, write::volume},
     widgets,
 };
 use eframe::egui::*;
-use loom_core::store::StoreError;
+use loom_core::{NodeId, NodeKind, store::StoreError};
 
 pub const VIEWS: [(View, &str, &str); 9] = [
     (View::Write, icons::PEN_LINE, "Write"),
@@ -97,10 +99,12 @@ fn rail_button(ui: &mut Ui, height: f32, icon: &str, label: &'static str, on: bo
         ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(if on { 26 } else { 12 }));
     }
     let center = rect.center();
-    let icon_font = FontId::proportional(20.0);
-    ui.painter().text(center - vec2(0.0, 8.0), Align2::CENTER_CENTER, icon, icon_font, color);
+    // In a low window icon and label move together, so that no label touches the next icon.
+    let (size, up, down) = if height < 48.0 { (17.0, 7.0, 11.0) } else { (20.0, 8.0, 15.0) };
+    let icon_font = FontId::proportional(size);
+    ui.painter().text(center - vec2(0.0, up), Align2::CENTER_CENTER, icon, icon_font, color);
     let label_font = FontId::proportional(11.0);
-    ui.painter().text(center + vec2(0.0, 15.0), Align2::CENTER_CENTER, label, label_font, color);
+    ui.painter().text(center + vec2(0.0, down), Align2::CENTER_CENTER, label, label_font, color);
     r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
     r
 }
@@ -141,13 +145,103 @@ pub fn top(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
                 if widgets::icon_button(ui, &t, icons::LIBRARY, tr("All books"), false).clicked() {
                     cx.commands.push(Command::CloseBook);
                 }
-                let title = cx.book.name();
-                let name = if title.is_empty() { tr("Untitled book") } else { title };
-                ui.add(Label::new(widgets::title(name, 17.0, t.text)).truncate());
+                title(ui, cx);
             });
         });
     });
     more
+}
+
+/// The name of the project, in a series with the book the author is in. A click opens it for
+/// renaming and shows the other books.
+fn title(ui: &mut Ui, cx: &mut Cx) {
+    let t = cx.theme;
+    let volume = cx.volume();
+    let book = tree::name(cx.book, volume, volume::number(cx.book, volume));
+    let series = tree::series(cx.book).map(str::to_owned);
+    let main = match &series {
+        Some(s) if s.is_empty() => (tr("Untitled series"), t.muted),
+        Some(s) => (s.as_str(), t.text),
+        None => (book.as_str(), if cx.book.title_of(volume).is_empty() { t.muted } else { t.text }),
+    };
+    const END: f32 = 26.0;
+    let room = ui.available_width() - END - 8.0;
+    let share = if series.is_some() { room * 0.6 } else { room };
+    let first = widgets::line(ui, widgets::title(main.0, 17.0, main.1), share);
+    let second = series.is_some().then(|| {
+        let rest = (room - first.size().x - 34.0).max(20.0);
+        widgets::line(ui, widgets::text(&book, 13.5, 500.0, t.muted), rest)
+    });
+    let width = 8.0 + first.size().x + second.as_ref().map_or(0.0, |s| s.size().x + 34.0) + END;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+    let popup = Popup::menu(&r).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);
+    let on = r.hovered() || r.has_focus() || popup.is_open();
+    if on {
+        ui.painter().rect_filled(rect, 8.0, t.hover);
+    }
+    let y = rect.center().y;
+    let mut x = widgets::paint_line(ui, rect.left() + 8.0, y, first);
+    if let Some(second) = second {
+        let back = Rect::from_center_size(pos2(x + 18.0, y), vec2(6.0, 16.0));
+        volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, volume)));
+        x = widgets::paint_line(ui, x + 28.0, y, second);
+    }
+    let color = if on { t.text } else { t.faint };
+    let font = FontId::proportional(13.0);
+    ui.painter().text(pos2(x + 13.0, y), Align2::CENTER_CENTER, icons::CHEVRON_DOWN, font, color);
+    let label = if series.is_some() { format!("{} · {book}", main.0) } else { main.0.to_owned() };
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+
+    popup.show(|ui| {
+        ui.set_width(300.0);
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let name = if series.is_some() {
+            widgets::section(ui, &t, tr("Name of the series"));
+            cx.field(ui, "series title", tr("Untitled series"), |b| Some(&mut b.title))
+        } else {
+            widgets::section(ui, &t, tr("Title of the book"));
+            cx.field(ui, "book title", tr("Untitled book"), |b| Some(&mut b.volume_mut(volume).info.title))
+        };
+        if let Some(name) = name {
+            if r.clicked() {
+                name.request_focus();
+            }
+            if name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                ui.close();
+            }
+        }
+        ui.add_space(6.0);
+        if cx.book.is_series() {
+            let books = cx.book.volumes().to_vec();
+            ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for id in books {
+                    let number = volume::number(cx.book, id);
+                    let mut name = tree::name(cx.book, id, number);
+                    if let Some(n) = number.filter(|_| !cx.book.title_of(id).is_empty()) {
+                        name = format!("{n}  {name}");
+                    }
+                    let color = t.tint(color_of(cx.book, id));
+                    if widgets::menu_color(ui, &t, color, &name, id == volume).clicked() {
+                        go_to(cx, id);
+                        ui.close();
+                    }
+                }
+            });
+        }
+        if widgets::menu_item(ui, &t, icons::BOOK_PLUS, tr("New book in this series"), None).clicked() {
+            cx.add(None, NodeKind::Volume);
+            cx.nav.view = View::Write;
+            ui.close();
+        }
+    });
+}
+
+/// Goes on in another book of the series, at its first scene.
+fn go_to(cx: &mut Cx, volume: NodeId) {
+    if cx.volume() != volume {
+        cx.nav.node = cx.book.scenes_in(volume).first().copied().or(Some(volume));
+        cx.open_volume(volume);
+    }
 }
 
 fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {

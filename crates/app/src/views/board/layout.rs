@@ -6,6 +6,7 @@ use eframe::egui::*;
 use loom_core::{NodeId, NodeKind};
 
 pub const GAP: f32 = 14.0;
+pub const BOOK: f32 = 96.0;
 pub const PART: f32 = 56.0;
 pub const CHAPTER: f32 = 42.0;
 /// Between two chapters.
@@ -36,7 +37,7 @@ impl Grid {
 
 /// A heading and the cards below it.
 pub struct Block {
-    /// The part or chapter; none for scenes outside of any chapter.
+    /// The book, part or chapter; none for scenes outside of any chapter.
     pub head: Option<usize>,
     /// Comes after a part without belonging to it.
     pub outside: bool,
@@ -83,7 +84,8 @@ pub fn layout(rows: &[Row], grid: &Grid) -> (Vec<Block>, f32) {
     for b in &mut out {
         b.top = y;
         if !takes_cards(b, rows) {
-            b.cards_top = y + PART;
+            let book = b.head.is_some_and(|h| rows[h].kind == NodeKind::Volume);
+            b.cards_top = y + if book { BOOK } else { PART };
             b.bottom = b.cards_top;
             y = b.bottom;
             continue;
@@ -96,7 +98,7 @@ pub fn layout(rows: &[Row], grid: &Grid) -> (Vec<Block>, f32) {
     }
     (out, y + 48.0)
 }
-/// Parts have no cards of their own; scenes in them without a chapter are a block apart.
+/// Books and parts have no cards of their own; scenes in them without a chapter are a block apart.
 pub fn takes_cards(b: &Block, rows: &[Row]) -> bool {
     b.head.is_none_or(|h| rows[h].kind == NodeKind::Chapter)
 }
@@ -143,7 +145,7 @@ pub fn card_target(rows: &[Row], blocks: &[Block], grid: &Grid, id: NodeId, p: P
     })
 }
 
-/// Parts and chapters go between parts and chapters. Below the end is outside of the last part.
+/// Books, parts and chapters go between their kind. Below the end is outside of the last part.
 pub fn chapter_target(
     rows: &[Row],
     blocks: &[Block],

@@ -9,6 +9,10 @@ use super::{
     fields::{self, Field, Look},
 };
 use crate::tree::{self, Row};
+use crate::views::{
+    loom::color_of,
+    write::volume::{self, Length},
+};
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
@@ -18,11 +22,13 @@ use crate::{
 };
 use eframe::egui::*;
 use loom_core::{Node, NodeId, NodeKind, Status};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::RangeInclusive};
 
 const HEAD: f32 = 32.0;
 const FOOT: f32 = 36.0;
 const INDENT: f32 = 18.0;
+/// The back of a book beside its title.
+const SPINE: f32 = 20.0;
 
 #[derive(Default)]
 pub struct Outline {
@@ -32,7 +38,7 @@ pub struct Outline {
 
 fn height(kind: NodeKind) -> f32 {
     match kind {
-        NodeKind::Volume => 54.0,
+        NodeKind::Volume => 64.0,
         NodeKind::Part => 46.0,
         NodeKind::Chapter => 40.0,
         NodeKind::Scene => 48.0,
@@ -168,7 +174,7 @@ impl Outline {
         let hovered = ui.rect_contains_pointer(rect) && desk.drag.is_none();
 
         let mut fill = match r.kind {
-            NodeKind::Volume => mix(t.hover, t.line, 0.5),
+            NodeKind::Volume => t.wash(color_of(cx.book, r.id)),
             NodeKind::Part => t.hover,
             NodeKind::Chapter => mix(t.raised, t.hover, 0.6),
             NodeKind::Scene => t.raised,
@@ -314,6 +320,26 @@ impl Outline {
         Some(resp)
     }
 
+    /// Words and progress of a book below its title: their columns are often out of sight.
+    fn length(&self, ui: &Ui, cx: &mut Cx, table: &Table, r: &Row, x: RangeInclusive<f32>, y: f32) {
+        let t = cx.theme;
+        let mut length = Length::of(cx, r.id);
+        if table.filtered {
+            let words = table.totals.get(&r.id).map_or(0, |t| t.words);
+            length = Length { words, goal: None };
+        }
+        let width = x.end() - x.start();
+        let words = widgets::line(ui, widgets::text(length.spoken(), 11.5, 450.0, t.muted), width);
+        let bar = Rect::from_min_size(pos2(*x.start(), y + 9.0), vec2(words.size().x, 3.0));
+        widgets::paint_line(ui, *x.start(), y, words);
+        if let Some(part) = length.part() {
+            let color = t.tint(color_of(cx.book, r.id));
+            let done = bar.with_max_x(bar.left() + bar.width() * part.clamp(0.0, 1.0));
+            ui.painter().rect_filled(bar, 1.5, mix(t.wash(color_of(cx.book, r.id)), color, 0.25));
+            ui.painter().rect_filled(done, 1.5, if part >= 1.0 { t.good } else { color });
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn title(
         &mut self,
@@ -326,11 +352,17 @@ impl Outline {
         hovered: bool,
     ) {
         let t = cx.theme;
-        let y = cell.center().y;
+        let book = r.kind == NodeKind::Volume;
+        let y = cell.center().y - if book { 11.0 } else { 0.0 };
         let mut x = title_left(r, cell);
         let name = tree::name(cx.book, r.id, r.number);
+        if book {
+            let back = Rect::from_center_size(pos2(x - SPINE + 5.0, cell.center().y), vec2(10.0, 40.0));
+            volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, r.id)));
+        }
         if r.kind != NodeKind::Scene {
-            let at = Rect::from_center_size(pos2(x - 11.0, y), vec2(22.0, 26.0));
+            let spine = if book { SPINE } else { 0.0 };
+            let at = Rect::from_center_size(pos2(x - spine - 11.0, y), vec2(22.0, 26.0));
             let c = ui.interact(at, Id::unique(("outline-fold", r.id)), Sense::CLICK);
             let (icon, what) = if r.folded {
                 (icons::CHEVRON_RIGHT, tr("Open"))
@@ -365,14 +397,14 @@ impl Outline {
             widgets::paint_line(ui, right, y, scenes);
             right -= 8.0;
         }
-        if let Some(n) = r.number.filter(|_| !node.title.is_empty()) {
+        let untitled = cx.book.title_of(r.id).is_empty();
+        if let Some(n) = r.number.filter(|_| !untitled) {
             let n = widgets::line(ui, widgets::text(n.to_string(), 13.0, 500.0, t.faint), 40.0);
             x = widgets::paint_line(ui, x, y, n) + 8.0;
         }
-        let color =
-            if node.exclude || node.title.is_empty() && r.number.is_none() { t.muted } else { t.text };
+        let color = if node.exclude || untitled && r.number.is_none() { t.muted } else { t.text };
         let text = match r.kind {
-            NodeKind::Volume => widgets::title(&name, 20.0, color),
+            NodeKind::Volume => widgets::title(&name, 18.0, color),
             NodeKind::Part => widgets::title(&name, 17.0, color),
             NodeKind::Chapter => widgets::text(&name, 13.5, 650.0, color),
             NodeKind::Scene => widgets::text(&name, 13.5, 500.0, color),
@@ -382,6 +414,9 @@ impl Outline {
             ui.painter().galley(pos2(x, y - text.size().y / 2.0), text, color);
         } else {
             widgets::paint_line(ui, x, y, widgets::line(ui, text, right - x));
+        }
+        if book {
+            self.length(ui, cx, table, r, title_left(r, cell)..=cell.right() - PAD, y + 20.0);
         }
     }
 
@@ -524,19 +559,26 @@ impl Outline {
     }
 }
 
-/// Where the text of a title starts, after the arrow.
+/// Where the text of a title starts, after the arrow and the spine of a book.
 fn title_left(r: &Row, cell: Rect) -> f32 {
-    cell.left() + PAD + 20.0 + r.depth as f32 * INDENT
+    let spine = if r.kind == NodeKind::Volume { SPINE } else { 0.0 };
+    cell.left() + PAD + 20.0 + spine + r.depth as f32 * INDENT
 }
 
-/// The sums for the book, or for the scenes that pass the filter.
+/// The sums for the project, or for the scenes that pass the filter.
 fn footer(ui: &mut Ui, cx: &Cx, table: &Table, area: Rect, total: Total) {
     let t = cx.theme;
     let mut over = ui.new_child(UiBuilder::new().id_salt("footer").max_rect(area));
     over.shrink_clip_rect(area);
     let ui = &mut over;
     ui.painter().rect_filled(area, 0.0, t.panel);
-    let name = if table.filtered { tr("Scenes shown") } else { tr("Whole book") };
+    let name = if table.filtered {
+        tr("Scenes shown")
+    } else if cx.book.is_series() {
+        tr("Whole series")
+    } else {
+        tr("Whole book")
+    };
     let words = widgets::number(total.words);
     let r = ui.interact(area, Id::unique("outline-total"), Sense::hover());
     let all = format!("{name}: {}, {words} {}", count(total.scenes), tr("words"));

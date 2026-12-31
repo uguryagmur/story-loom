@@ -783,6 +783,68 @@ fn starting_from_a_word_file_goes_on_with_the_import() {
     assert!(!d.sees("A new book from your manuscript"));
 }
 
+#[test]
+fn a_new_series_is_named_and_remembered_as_one() {
+    let mut d = Desk::new();
+    d.click("New book");
+    d.click("A series");
+    d.type_in("Name of the series", "Tuz Yolu");
+    d.type_in("Title of the first book", "Kül");
+    d.click("Create series");
+    d.until("the series is open", Desk::is_open);
+    assert!(d.path("Tuz Yolu.loom").exists());
+    let b = d.session().book.clone();
+    assert_eq!((b.title.as_str(), b.title_of(b.first()), b.volumes().len()), ("Tuz Yolu", "Kül", 1));
+    d.click("All books");
+    d.until("it is closed", |d| !d.is_open());
+    let recent = d.app().prefs.recent[0].clone();
+    assert_eq!((recent.title.as_str(), recent.colors.len()), ("Tuz Yolu", 1));
+    assert!(d.sees("1 book"));
+}
+
+#[test]
+fn a_series_with_a_password_tells_nothing() {
+    let mut d = Desk::new();
+    let path = d.path("secret.loom");
+    let mut b = storyloom::sample::series();
+    b.uid.clear();
+    let key = Lock::new("mavi");
+    drop(BookFile::create(&path, &mut b, Some(key), false).unwrap());
+    d.drop_file(&path);
+    d.until_sees("Password");
+    d.type_in("Password", "mavi");
+    d.press(Modifiers::NONE, Key::Enter);
+    d.until("it is open", Desk::is_open);
+    d.click("All books");
+    d.until("it is closed", |d| !d.is_open());
+    let recent = &d.app().prefs.recent[0];
+    assert!(recent.locked && recent.title.is_empty() && recent.colors.is_empty() && recent.words == 0);
+}
+
+#[test]
+fn a_manuscript_dropped_on_the_window_is_offered_for_import() {
+    let mut d = Desk::new();
+    let path = d.path("Kış.md");
+    fs::write(&path, "# Bir\n\nKar yağdı.\n").unwrap();
+    d.drop_file(&path);
+    assert!(d.sees("A new book from your manuscript") && d.sees("Kış.md"));
+    d.click("Create and import");
+    d.until("the book is open", Desk::is_open);
+    d.until_sees("This is what was found");
+    assert_eq!(d.session().book.name(), "Kış");
+
+    // In an open book it goes there, whatever screen is shown.
+    let mut d = Desk::new();
+    let open = d.path("one.loom");
+    book_file(&open, "One", "one", None);
+    d.open(&open);
+    d.command(Key::Num7);
+    fs::write(d.path("two.md"), "# Two").unwrap();
+    d.drop_file(&d.path("two.md"));
+    d.until_sees("This is what was found");
+    assert!(d.session().book.maps.is_empty() && !d.sees("could not be read"));
+}
+
 // --- pictures --------------------------------------------------------------------------------
 
 /// Writes the questions about files to target/shots/file-*.png.

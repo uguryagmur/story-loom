@@ -9,21 +9,17 @@ use super::{
 use crate::{
     clock,
     cx::Command,
-    dialogs::{Dialog, Dialogs, password::Request},
+    dialogs::{Dialog, Dialogs, import::Import, password::Request},
     i18n::tr,
-    prefs::{Prefs, Recent, books_dir, data_dir, file_name},
+    prefs::{Prefs, books_dir, data_dir, file_name},
     sample,
     session::Session,
     theme::Theme,
     views::{Views, home::new_book::NewBook},
-    widgets,
 };
 use eframe::egui::*;
 use loom_core::store::{Backups, Saver, StoreError};
 use std::path::{Path, PathBuf};
-
-/// Seconds after which waiting is worth a word.
-const PATIENCE: f64 = 0.25;
 
 /// Where things are on this computer.
 #[derive(Clone, Debug)]
@@ -44,6 +40,10 @@ impl Places {
         self.data.as_ref().map(|d| Backups { dir: d.join("backups") })
     }
 }
+
+/// Dropped files that are offered for import. Plain text can be anything: it is imported only
+/// when the author asks for it.
+const MANUSCRIPTS: [&str; 4] = ["docx", "xlsx", "md", "markdown"];
 
 /// What the author is asked to choose with the dialog of the system.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +73,8 @@ pub fn ask_system(pick: Pick) -> Option<PathBuf> {
 pub enum Then {
     Home,
     Exit,
-    Show(Box<Ready>),
+    /// A new book, with the manuscript to import into it.
+    Show(Box<Ready>, Option<PathBuf>),
 }
 
 impl App {
@@ -158,7 +159,7 @@ impl App {
     }
 
     /// Puts a book on the screen. No other book is open any more.
-    fn show(&mut self, ctx: &Context, ready: Ready) {
+    fn show(&mut self, ctx: &Context, ready: Ready, manuscript: Option<PathBuf>) {
         let Ready { file, book, import, copy } = ready;
         let path = file.path().to_owned();
         self.prefs.opened(&path, clock::now());
@@ -186,31 +187,23 @@ impl App {
             let name = file_name(&path);
             self.say(ctx, format!("{} “{name}”", tr("This is a separate copy:")));
         }
-        if import {
+        if let Some(path) = manuscript {
+            let mut import = Import::default();
+            import.read(ctx, path);
+            self.dialogs.open = Some(Dialog::Import(import));
+        } else if import {
             self.commands.push(Command::Import);
         }
         ctx.request_repaint();
     }
 
-    /// Keeps in the list of books what the first screen shows. A book with a password tells
-    /// nothing but the name of its file.
+    /// Keeps in the list of books what the first screen shows.
     fn remember(&mut self) {
         let Some(s) = &self.session else { return };
         let Some(recent) = s.path.as_deref().and_then(|p| self.prefs.recent_mut(p)) else { return };
-        let locked = s.key.is_some();
-        let public = |s: &str| if locked { String::new() } else { s.to_owned() };
-        *recent = Recent {
-            path: std::mem::take(&mut recent.path),
-            uid: s.book.uid.clone(),
-            title: public(s.book.name()),
-            author: public(&s.book.volume(s.book.first()).info.author),
-            words: if locked { 0 } else { s.words() },
-            opened: std::mem::take(&mut recent.opened),
-            locked,
-            rescued: recent.rescued,
-            view: s.nav.view,
-            node: s.nav.node,
-        };
+        names::describe(recent, s);
+        recent.uid.clone_from(&s.book.uid);
+        (recent.view, recent.node) = (s.nav.view, s.nav.node);
     }
 
     // --- closing ---------------------------------------------------------------------------
@@ -238,9 +231,9 @@ impl App {
             // The book stays until the window is gone.
             Then::Exit => ctx.send_viewport_cmd(ViewportCommand::Close),
             Then::Home => self.close(ctx),
-            Then::Show(ready) => {
+            Then::Show(ready, manuscript) => {
                 self.close(ctx);
-                self.show(ctx, *ready);
+                self.show(ctx, *ready, manuscript);
             }
         }
     }
@@ -331,14 +324,41 @@ impl App {
         let has = |p: &Path, end: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(end));
         if let Some(path) = dropped.iter().find(|p| has(p, "loom")) {
             self.open(ctx, path.clone());
-        } else if let Some(path) = dropped.first().filter(|_| self.session.is_none()) {
-            self.open(ctx, path.clone());
+        } else if let Some(path) = dropped.first() {
+            if MANUSCRIPTS.iter().any(|end| has(path, end)) {
+                self.offer_import(ctx, path.clone());
+            } else if self.session.is_none() {
+                self.open(ctx, path.clone());
+            }
         }
 
         let (rect, maximized) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().maximized));
         self.prefs.maximized = maximized.unwrap_or(self.prefs.maximized);
         if let Some(size) = rect.map(|r| r.size() * ctx.zoom_factor()).filter(|_| maximized != Some(true)) {
             self.prefs.window = Some([size.x.round(), size.y.round()]);
+        }
+    }
+
+    /// A manuscript was dropped on the window: it goes into the open book, or into a new one.
+    fn offer_import(&mut self, ctx: &Context, path: PathBuf) {
+        // The screens take what is dropped for a picture.
+        ctx.input_mut(|i| i.raw.dropped_files.clear());
+        match (&mut self.prompt, &mut self.dialogs.open) {
+            (Some(Prompt::New(form)), _) => form.take_file(path),
+            (Some(_), _) | (None, Some(Dialog::Password(_))) => {}
+            (None, Some(Dialog::Import(import))) => import.read(ctx, path),
+            (None, open) if self.session.is_some() => {
+                let mut import = Import::default();
+                import.read(ctx, path);
+                *open = Some(Dialog::Import(import));
+            }
+            _ => {
+                let mut prompt = self.new_book(true);
+                if let Prompt::New(form) = &mut prompt {
+                    form.take_file(path);
+                }
+                self.prompt = Some(prompt);
+            }
         }
     }
 
@@ -409,7 +429,12 @@ impl App {
 
     fn finished(&mut self, ctx: &Context, done: Done) {
         match done {
-            Done::Opened(_, Ok(ready)) | Done::Created(Ok(ready)) => self.leave(ctx, Then::Show(ready)),
+            Done::Opened(_, Ok(ready)) => self.leave(ctx, Then::Show(ready, None)),
+            Done::Created(Ok(ready)) => {
+                let form = if let Some(Prompt::New(form)) = &mut self.prompt { Some(form) } else { None };
+                let manuscript = form.and_then(|f| f.file.take());
+                self.leave(ctx, Then::Show(ready, manuscript));
+            }
             Done::Opened(source, Err(e)) => {
                 self.prompt = Some(match e {
                     StoreError::NeedsPassword => Prompt::password(source, false),
@@ -440,12 +465,7 @@ impl App {
                 let Some(theirs) = self.session.as_ref().and_then(|s| s.path.clone()) else { return };
                 self.prefs.opened(&mine, clock::now());
                 if let Some((s, recent)) = self.session.as_ref().zip(self.prefs.recent_mut(&mine)) {
-                    recent.locked = s.key.is_some();
-                    if !recent.locked {
-                        recent.title = s.book.name().into();
-                        recent.author.clone_from(&s.book.volume(s.book.first()).info.author);
-                        recent.words = s.words();
-                    }
+                    names::describe(recent, s);
                 }
                 self.leaving = None;
                 self.close(ctx);
@@ -587,7 +607,7 @@ impl App {
         let Some(s) = &self.session else { return };
         let Some(folder) = (self.pick)(Pick::Folder(self.places.books.clone())) else { return };
         let (mut book, key, revision) = (s.book.clone(), s.key.clone(), s.revision);
-        let name = s.path.as_deref().map_or_else(|| names::safe_name(book.name()), file_name);
+        let name = s.path.as_deref().map_or_else(|| names::file_for(&book), file_name);
         self.jobs.push(Job::start(ctx, Some(tr("Saving…")), move || {
             Done::Moved(revision, names::create(&folder, &name, &mut book, key))
         }));
@@ -602,24 +622,6 @@ impl App {
             let folder = path.parent().unwrap_or(Path::new("."));
             Done::SetAside(names::create(folder, &name, &mut book, key).map(|f| f.path().to_owned()))
         }));
-    }
-
-    /// A word when something takes longer, and nothing else can be clicked meanwhile.
-    pub(super) fn show_waiting(&mut self, ctx: &Context, t: &Theme) {
-        let now = ctx.input(|i| i.time);
-        let job = self.jobs.iter().find_map(|j| Some((j.waiting?, j.since)));
-        let Some((text, since)) = job.filter(|_| self.prompt.is_none()) else { return };
-        if now - since < PATIENCE {
-            return ctx.request_repaint_after_secs((PATIENCE - (now - since)) as f32);
-        }
-        let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(28, 20));
-        Modal::new(Id::unique("waiting")).frame(frame).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                ui.add(Spinner::new().size(20.0).color(t.accent));
-                ui.label(widgets::text(text, 14.0, 500.0, t.text));
-            });
-        });
     }
 
     pub(super) fn store_prefs(&mut self, ctx: &Context) {

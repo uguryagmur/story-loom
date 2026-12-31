@@ -1,6 +1,7 @@
 //! The first screen: the author's books, and the ways to a new one.
 
 mod cards;
+mod logo;
 pub mod new_book;
 
 use crate::{
@@ -13,6 +14,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
+pub use logo::logo;
 use std::{collections::BTreeSet, path::PathBuf};
 
 /// `missing` are the books of the list whose files are gone.
@@ -61,37 +63,12 @@ fn greeting(author: &str) -> String {
 
 // --- the green side --------------------------------------------------------------------------
 
-/// The mark of StoryLoom: threads woven into an open book. A drawing until the real logo comes.
-pub fn logo(ui: &mut Ui, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(rect, size * 0.24, mix(BRAND_GREEN, Color32::BLACK, 0.25));
-    p.rect_stroke(rect, size * 0.24, Stroke::new(size * 0.018, BRAND_GOLD), StrokeKind::Inside);
-    let at = |x: f32, y: f32| rect.min + vec2(x, y) * size;
-    let line = |points: Vec<Pos2>, width: f32, color: Color32| {
-        p.add(Shape::line(points, Stroke::new(size * width, color)));
-    };
-    // Two pages that rise from the spine.
-    for side in [-1.0, 1.0] {
-        for (i, y) in [0.70, 0.57, 0.44, 0.31].into_iter().enumerate() {
-            let page = (0..=16).map(|k| {
-                let x = k as f32 / 16.0;
-                at(0.5 + side * x * 0.31, y + 0.07 * (1.0 - (x * std::f32::consts::PI).sin()) - 0.02 * x)
-            });
-            let color = if i == 0 { BRAND_GOLD } else { mix(BRAND_GREEN, BRAND_GOLD, 0.8 - i as f32 * 0.12) };
-            line(page.collect(), if i == 0 { 0.034 } else { 0.022 }, color);
-        }
-        line(vec![at(0.5 + side * 0.31, 0.36), at(0.5 + side * 0.31, 0.75)], 0.022, BRAND_GOLD);
-    }
-    line(vec![at(0.5, 0.36), at(0.5, 0.78)], 0.034, BRAND_GOLD);
-}
-
 fn brand(ui: &mut Ui, action: &mut Option<Action>) {
     let soft = mix(BRAND_GREEN, Color32::WHITE, 0.66);
     ui.spacing_mut().item_spacing.y = 4.0;
     ui.add_space(8.0);
-    logo(ui, 64.0);
-    ui.add_space(14.0);
+    logo::mark(ui, 92.0, BRAND_GREEN);
+    ui.add_space(12.0);
     let name = RichText::new("StoryLoom").font(FontId::new(34.0, serif())).color(BRAND_GOLD);
     ui.label(name.variation(b"wght", 500.0));
     ui.label(widgets::text(tr("Every thread of your story"), 14.0, 400.0, soft));

@@ -1,4 +1,6 @@
-//! What belongs to the selected scene, chapter or part: its plan, notes and comments.
+//! What belongs to the selected scene, chapter, part or book: its plan, notes and comments.
+
+mod book;
 
 use crate::tree;
 use crate::{
@@ -28,6 +30,8 @@ pub enum Tab {
 pub struct Inspector {
     pub tab: Tab,
     notes: Editor,
+    /// The keywords of all scenes, and the revision they were collected at.
+    keywords: (Option<u64>, BTreeSet<String>),
     /// The comment to bring into view, and whether to write in it.
     pub show_comment: Option<(CommentId, bool)>,
 }
@@ -47,7 +51,12 @@ impl Inspector {
         ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
             // Every scene has its own fields, with their own cursor.
             ui.push_id(salt, |ui| match self.tab {
-                Tab::Scene => plan(ui, cx, id),
+                Tab::Scene => {
+                    if self.keywords.0 != Some(*cx.revision) {
+                        self.keywords = (Some(*cx.revision), all_keywords(cx.book));
+                    }
+                    plan(ui, cx, id, &self.keywords.1);
+                }
                 Tab::Notes => {
                     ui.add_space(6.0);
                     self.notes.show(ui, cx, &[TextRef::Notes(id)], Layout::Notes);
@@ -172,7 +181,10 @@ fn remove_comment(book: &mut Book, at: TextRef, id: CommentId) {
 
 // --- the plan of a scene -------------------------------------------------------------------
 
-fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
+fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: &BTreeSet<String>) {
+    if cx.book.get_volume(id).is_some() {
+        return book::ui(ui, cx, id);
+    }
     let t = cx.theme;
     let scene = cx.book.node(id).kind == NodeKind::Scene;
     ui.spacing_mut().item_spacing.y = 5.0;
@@ -196,7 +208,7 @@ fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         status(ui, cx, id);
     }
     labels(ui, cx, id);
-    keywords(ui, cx, id);
+    keywords(ui, cx, id, words);
     if scene {
         widgets::section(ui, &t, tr("Before the scene"));
         long_field(ui, cx, "before", tr("Before the scene"), tr("How things stand when it starts"), 1, |b| {
@@ -208,9 +220,13 @@ fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         });
     }
     goal(ui, cx, id);
+    include(ui, cx, id);
+}
+
+fn include(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     ui.add_space(8.0);
     let mut include = !cx.book.node(id).exclude;
-    if widgets::switch(ui, &t, tr("Include in export"), &mut include).changed() {
+    if widgets::switch(ui, &cx.theme, tr("Include in export"), &mut include).changed() {
         cx.edit("include in export", |b| b.node_mut(id).exclude = !include);
     }
 }
@@ -340,15 +356,14 @@ fn named<'a, K: Copy + 'a>(all: impl Iterator<Item = (&'a K, &'a Named)>) -> Vec
     all.map(|(key, n)| Choice { key: *key, name: n.name.clone(), color: n.color }).collect()
 }
 
-fn keywords(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
+fn all_keywords(book: &Book) -> BTreeSet<String> {
+    book.walk().into_iter().flat_map(|(_, id)| book.node(id).keywords.iter().cloned()).collect()
+}
+fn keywords(ui: &mut Ui, cx: &mut Cx, id: NodeId, all: &BTreeSet<String>) {
     let chosen: Vec<String> = cx.book.node(id).keywords.iter().cloned().collect();
-    let mut all = BTreeSet::new();
-    for (_, id) in cx.book.walk() {
-        all.extend(&cx.book.node(id).keywords);
-    }
     let grey = Rgb::PALETTE[9];
     let options: Vec<_> =
-        all.into_iter().map(|k| Choice { key: k.clone(), name: k.clone(), color: grey }).collect();
+        all.iter().map(|k| Choice { key: k.clone(), name: k.clone(), color: grey }).collect();
     picker(ui, cx, tr("Keywords"), "keywords", true, &chosen, &options, |b, pick| {
         let (key, on) = match pick {
             Pick::Add(k) | Pick::Create(k) => (k, true),

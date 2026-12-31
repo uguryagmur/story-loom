@@ -9,11 +9,12 @@ use crate::{
     icons,
     prefs::{EditorPrefs, Prefs},
     theme::{Theme, ThemeKind, serif},
-    views::home::logo,
+    tree,
+    views::{home::logo, loom::color_of, write::volume},
     widgets,
 };
 use eframe::egui::{text::LayoutJob, *};
-use loom_core::{Language, Rgb, lang};
+use loom_core::{Language, NodeId, NodeKind, Rgb, lang};
 use std::path::Path;
 
 /// What the dialog shows about the app and the file of the book.
@@ -97,7 +98,14 @@ impl Settings {
                 ui.vertical(|ui| {
                     ui.set_width(150.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    self.pages(ui, &t, matches!(on, On::Book(_)));
+                    self.pages(
+                        ui,
+                        &t,
+                        match on {
+                            On::Home { .. } => None,
+                            On::Book(cx) => Some(tree::series(cx.book).is_some()),
+                        },
+                    );
                 });
                 ui.vertical(|ui| {
                     ui.set_height(height);
@@ -121,15 +129,17 @@ impl Settings {
         stays && shown.is_some()
     }
 
-    fn pages(&mut self, ui: &mut Ui, t: &Theme, book: bool) {
+    /// `series` is none without a book, otherwise whether it is a series.
+    fn pages(&mut self, ui: &mut Ui, t: &Theme, series: Option<bool>) {
+        let project = if series == Some(true) { tr("This series") } else { tr("This book") };
         for (page, icon, name) in [
             (Page::Appearance, icons::PALETTE, tr("Appearance")),
             (Page::Writing, icons::TYPE, tr("Writing")),
-            (Page::Book, icons::BOOK_OPEN, tr("This book")),
+            (Page::Book, icons::BOOK_OPEN, project),
             (Page::Safety, icons::SHIELD, tr("Safety")),
             (Page::About, icons::INFO, tr("About")),
         ] {
-            if (page != Page::Book || book)
+            if (page != Page::Book || series.is_some())
                 && widgets::menu_choice(ui, t, icon, name, self.page == page).clicked()
             {
                 (self.page, self.licence) = (page, None);
@@ -325,11 +335,20 @@ fn preview(ui: &mut Ui, t: &Theme, e: &EditorPrefs) {
 
 fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
     let t = cx.theme;
-    widgets::section(ui, &t, tr("Title"));
-    let volume = cx.volume();
-    cx.field(ui, "book title", tr("Untitled book"), |b| Some(&mut b.volume_mut(volume).info.title));
-    widgets::section(ui, &t, tr("Author"));
-    cx.field(ui, "author", tr("Your name"), |b| Some(&mut b.volume_mut(volume).info.author));
+    let series = tree::series(cx.book).is_some();
+    if series {
+        widgets::section(ui, &t, tr("Name of the series"));
+        cx.field(ui, "series title", tr("Untitled series"), |b| Some(&mut b.title));
+    }
+    let volumes = cx.book.volumes().to_vec();
+    if let [volume] = volumes[..] {
+        widgets::section(ui, &t, tr("Title"));
+        cx.field(ui, "book title", tr("Untitled book"), |b| Some(&mut b.volume_mut(volume).info.title));
+        widgets::section(ui, &t, tr("Author"));
+        cx.field(ui, "author", tr("Your name"), |b| Some(&mut b.volume_mut(volume).info.author));
+    } else {
+        books(ui, cx, &volumes);
+    }
 
     widgets::section(ui, &t, tr("Language"));
     let mut language = cx.book.language;
@@ -342,9 +361,19 @@ fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
     widgets::section(ui, &t, tr("Password"));
     ui.horizontal(|ui| {
         let (icon, state, action) = if shell.locked {
-            (icons::LOCK, tr("This book opens only with its password."), tr("Change or remove…"))
+            let state = if series {
+                tr("This series opens only with its password.")
+            } else {
+                tr("This book opens only with its password.")
+            };
+            (icons::LOCK, state, tr("Change or remove…"))
         } else {
-            (icons::LOCK_OPEN, tr("Everyone at this computer can open this book."), tr("Set a password…"))
+            let state = if series {
+                tr("Everyone at this computer can open this series.")
+            } else {
+                tr("Everyone at this computer can open this book.")
+            };
+            (icons::LOCK_OPEN, state, tr("Set a password…"))
         };
         ui.label(widgets::text(format!("{icon}  {state}"), 13.0, 450.0, t.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -371,6 +400,38 @@ fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
             }
         }
     });
+}
+
+/// Title and author of every book of a series.
+fn books(ui: &mut Ui, cx: &mut Cx, volumes: &[NodeId]) {
+    let t = cx.theme;
+    const SIGN: f32 = 34.0;
+    const GAP: f32 = 8.0;
+    let half = (ui.available_width() - SIGN - GAP) / 2.0;
+    ui.add_space(6.0);
+    let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+    for (name, x) in [(tr("Books"), SIGN), (tr("Author"), SIGN + half + GAP)] {
+        let name = widgets::line(ui, widgets::text(name, 12.0, 600.0, t.muted), half);
+        widgets::paint_line(ui, head.left() + x, head.center().y, name);
+    }
+    for (n, id) in volumes.iter().enumerate() {
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+        let number = widgets::line(ui, widgets::text((n + 1).to_string(), 12.5, 550.0, t.muted), 16.0);
+        widgets::paint_line(ui, row.left(), row.center().y, number);
+        let back = Rect::from_center_size(row.left_center() + vec2(21.0, 0.0), vec2(8.0, 24.0));
+        volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, *id)));
+
+        let title = Rect::from_min_size(row.min + vec2(SIGN, 0.0), vec2(half, row.height()));
+        ui.scope_builder(UiBuilder::new().id_salt(("title", id)).max_rect(title), |ui| {
+            let hint = tree::stand_in(NodeKind::Volume, Some(n + 1));
+            cx.field(ui, "book title", &hint, |b| Some(&mut b.volume_mut(*id).info.title));
+        });
+        let author = title.translate(vec2(half + GAP, 0.0));
+        ui.scope_builder(UiBuilder::new().id_salt(("author", id)).max_rect(author), |ui| {
+            cx.field(ui, "author", tr("Your name"), |b| Some(&mut b.volume_mut(*id).info.author));
+        });
+    }
+    ui.add_space(4.0);
 }
 
 fn safety(ui: &mut Ui, t: &Theme, on: &mut On, shell: &Shell) {

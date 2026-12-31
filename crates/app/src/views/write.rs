@@ -3,7 +3,9 @@
 mod binder;
 mod inspector;
 mod split;
+mod status;
 mod toolbar;
+pub mod volume;
 
 use crate::{
     cx::Cx,
@@ -14,10 +16,11 @@ use crate::{
     widgets,
 };
 use binder::Binder;
-use eframe::egui::{Layout as Flow, *};
+use eframe::egui::*;
 use inspector::{Inspector, Tab};
-use loom_core::{Book, CommentId, Language, NodeId, NodeKind, Pos, TextRef};
+use loom_core::{Book, CommentId, NodeId, NodeKind, Pos, TextRef};
 use split::Split;
+use std::rc::Rc;
 
 const NEW_SCENE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const NEW_CHAPTER: KeyboardShortcut =
@@ -25,6 +28,10 @@ const NEW_CHAPTER: KeyboardShortcut =
 const BINDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backslash);
 const INSPECTOR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
 
+/// The least room for the page while the find panel is open; the binder makes way for it.
+const PAGE: f32 = 560.0;
+const BINDER_WIDTH: f32 = 244.0;
+const INSPECTOR_WIDTH: f32 = 290.0;
 /// Below this width there is only room for one panel beside the text.
 const NARROW: f32 = 880.0;
 
@@ -48,6 +55,10 @@ pub struct WriteView {
     show_inspector: bool,
     /// The panel that is shown when there is only room for one.
     inspector_first: bool,
+    /// The binder made way for the page beside the find panel.
+    away: bool,
+    /// The author wants the binder although there is little room beside the find panel.
+    insist: bool,
     /// The selection in the last frame, to notice when it changes.
     selected: Option<NodeId>,
     /// The scene the cursor was in.
@@ -59,6 +70,16 @@ pub struct WriteView {
     focus_bar: bool,
     /// The open book, to start afresh with another one.
     book: String,
+    list: List,
+}
+
+/// What is computed once per change of the book.
+#[derive(Clone, Default)]
+struct List {
+    revision: Option<u64>,
+    rows: Rc<Vec<Row>>,
+    /// Words of all books.
+    words: usize,
 }
 
 impl Default for WriteView {
@@ -72,6 +93,8 @@ impl Default for WriteView {
             show_binder: true,
             show_inspector: true,
             inspector_first: false,
+            away: false,
+            insist: false,
             selected: None,
             cursor: None,
             comment: None,
@@ -79,6 +102,7 @@ impl Default for WriteView {
             write_title: false,
             focus_bar: false,
             book: String::new(),
+            list: List::default(),
         }
     }
 }
@@ -102,7 +126,7 @@ impl WriteView {
             };
         }
         self.keys(ui, cx);
-        let rows = tree::rows(cx.book);
+        let List { rows, words, .. } = self.list(cx);
         self.follow(cx, &rows);
         let page = self.page(cx, &rows);
         if cx.nav.focus {
@@ -112,22 +136,27 @@ impl WriteView {
         let t = cx.theme;
         let narrow = ui.available_width() < NARROW;
         let both = self.show_binder && self.show_inspector;
+        self.make_way(ui, narrow && both);
         let mut on = toolbar::Switches {
-            binder: self.show_binder && !(narrow && both && self.inspector_first),
+            binder: self.show_binder && !self.away && !(narrow && both && self.inspector_first),
             inspector: self.show_inspector && !(narrow && both && !self.inspector_first),
             split: self.split.is_some(),
             scope: page.scope,
         };
         let before = (on.binder, on.inspector);
-        widgets::side(&t, Panel::left("binder"), 244.0)
+        widgets::side(&t, Panel::left("binder"), BINDER_WIDTH)
             .show_collapsible(ui, &mut on.binder, |ui| self.binder.ui(ui, cx, &rows));
-        widgets::side(&t, Panel::right("inspector"), 290.0).show_collapsible(ui, &mut on.inspector, |ui| {
-            let second = self.split.as_mut().filter(|s| s.active);
-            match second.and_then(|s| Some((s.text()?, &mut s.editor))) {
-                Some((text, editor)) => self.inspector.ui(ui, cx, editor, &[text]),
-                None => self.inspector.ui(ui, cx, &mut self.editor, &page.texts),
-            }
-        });
+        widgets::side(&t, Panel::right("inspector"), INSPECTOR_WIDTH).show_collapsible(
+            ui,
+            &mut on.inspector,
+            |ui| {
+                let second = self.split.as_mut().filter(|s| s.active);
+                match second.and_then(|s| Some((s.text()?, &mut s.editor))) {
+                    Some((text, editor)) => self.inspector.ui(ui, cx, editor, &[text]),
+                    None => self.inspector.ui(ui, cx, &mut self.editor, &page.texts),
+                }
+            },
+        );
         let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(8, 6));
         Panel::top("write-tools").resizable(false).frame(bar).show(ui, |ui| {
             let second = self.split.as_mut().filter(|s| s.active && s.text().is_some());
@@ -136,7 +165,10 @@ impl WriteView {
             toolbar::ui(ui, cx, editor, has_text, &mut on);
         });
         let line = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(14, 5));
-        Panel::bottom("write-status").resizable(false).frame(line).show(ui, |ui| status(ui, cx, &rows));
+        Panel::bottom("write-status")
+            .resizable(false)
+            .frame(line)
+            .show(ui, |ui| status::ui(ui, cx, &rows, words));
 
         if on.binder != before.0 {
             self.toggle_binder(on.binder);
@@ -159,8 +191,26 @@ impl WriteView {
         }
     }
 
+    /// Decides whether the binder makes way. `one` is when there is room for one panel only.
+    fn make_way(&mut self, ui: &Ui, one: bool) {
+        let room = ui.available_width();
+        // The rail is always beside this screen; what else is missing is the find panel.
+        let finding = ui.ctx().content_rect().width() - room > 200.0;
+        self.insist &= finding;
+        let inspector = if self.show_inspector && !one { INSPECTOR_WIDTH } else { 0.0 };
+        self.away = finding && !self.insist && room - inspector - BINDER_WIDTH < PAGE;
+    }
+
+    fn list(&mut self, cx: &mut Cx) -> List {
+        if self.list.revision != Some(*cx.revision) {
+            let (revision, rows) = (Some(*cx.revision), Rc::new(tree::rows(cx.book)));
+            self.list = List { revision, rows, words: cx.counts.total(cx.book) };
+        }
+        self.list.clone()
+    }
+
     fn toggle_binder(&mut self, on: bool) {
-        (self.show_binder, self.inspector_first) = (on, !on);
+        (self.show_binder, self.inspector_first, self.insist) = (on, !on, on);
     }
     fn toggle_inspector(&mut self, on: bool) {
         (self.show_inspector, self.inspector_first) = (on, on);
@@ -187,7 +237,7 @@ impl WriteView {
             self.toggle_inspector(!self.show_inspector || hidden);
         }
         if pressed(BINDER) && !cx.nav.focus {
-            let hidden = narrow && self.show_inspector && self.inspector_first;
+            let hidden = self.away || narrow && self.show_inspector && self.inspector_first;
             self.toggle_binder(!self.show_binder || hidden);
         }
         let step = |key| pressed(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), key));
@@ -233,8 +283,9 @@ impl WriteView {
 
     fn page(&self, cx: &Cx, rows: &[Row]) -> Page {
         let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
-        // A selected chapter or part shows all of its scenes.
+        // A selected book, part or chapter shows all of its scenes.
         let scope = match selected {
+            Some(i) if rows[i].kind == NodeKind::Volume => Scope::Book,
             Some(i) if self.scope == Scope::Scene && rows[i].kind != NodeKind::Scene => Scope::Chapter,
             _ => self.scope,
         };
@@ -335,8 +386,8 @@ impl WriteView {
         }
         self.header(ui, cx, rows, page);
         if page.texts.is_empty() {
-            let part = page.at.is_some_and(|i| rows[i].kind == NodeKind::Part);
-            let (label, kind) = if part {
+            let above = page.at.is_some_and(|i| rows[i].kind < NodeKind::Chapter);
+            let (label, kind) = if above {
                 (tr("Add a chapter"), NodeKind::Chapter)
             } else {
                 (tr("Add a scene"), NodeKind::Scene)
@@ -465,52 +516,4 @@ fn above_title(book: &Book, rows: &[Row], page: &Page) -> String {
 
 fn count(words: usize) -> String {
     format!("{} {}", widgets::number(words), if words == 1 { tr("word") } else { tr("words") })
-}
-
-/// Word counts on the left, today's writing on the right.
-fn status(ui: &mut Ui, cx: &mut Cx, rows: &[Row]) {
-    let t = cx.theme;
-    let wide = ui.available_width() > 540.0;
-    let quiet = |s: String| widgets::text(s, 12.0, 450.0, t.muted);
-    let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
-    ui.horizontal(|ui| {
-        ui.set_min_height(20.0);
-        ui.spacing_mut().item_spacing.x = 14.0;
-        let mut at = selected.filter(|i| rows[*i].kind == NodeKind::Scene);
-        if let Some(i) = at {
-            let n = cx.counts.words(cx.book, rows[i].id);
-            ui.label(quiet(format!("{} {}", tr("Scene"), widgets::number(n))));
-        }
-        at = selected.and_then(|i| tree::around(rows, i, NodeKind::Chapter));
-        if let Some(i) = at.filter(|_| wide) {
-            let n = cx.counts.words(cx.book, rows[i].id);
-            ui.label(quiet(format!("{} {}", tr("Chapter"), widgets::number(n))));
-        }
-        let total = cx.counts.total(cx.book);
-        ui.label(quiet(format!("{} {}", tr("Book"), count(total))));
-
-        ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-            if wide {
-                ui.label(quiet(
-                    match cx.book.language {
-                        Language::Turkish => "Türkçe",
-                        Language::EnglishUs => "English (US)",
-                        Language::EnglishUk => "English (UK)",
-                    }
-                    .into(),
-                ));
-            }
-            let today = crate::clock::today();
-            let written = cx.book.days.get(&today).map_or(0, |d| d.net.max(0)) as usize;
-            match cx.book.goals.daily_words.filter(|g| *g > 0) {
-                Some(goal) => {
-                    widgets::progress(ui, &t, written as f32 / goal as f32, 64.0);
-                    let goal = widgets::number(goal as usize);
-                    let of = format!("{} {} {} {goal}", tr("Today"), widgets::number(written), tr("of"));
-                    ui.label(quiet(of));
-                }
-                None => _ = ui.label(quiet(format!("{} {}", tr("Today"), widgets::number(written)))),
-            }
-        });
-    });
 }
