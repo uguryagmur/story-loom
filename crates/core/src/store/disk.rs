@@ -68,17 +68,15 @@ impl Drop for Temp {
     }
 }
 
-/// Keeps a file under a second name, `<name> (other version YYYY-MM-DD HHMM).loom`.
-pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
+/// Keeps a file under a second name, such as `<name> (other version YYYY-MM-DD HHMM).loom`.
+/// `named` has `{book}` and `{when}` where the parts go.
+pub fn set_aside(path: &Path, named: &str) -> io::Result<PathBuf> {
     let when = jiff::Zoned::now().strftime("%Y-%m-%d %H%M").to_string();
+    let book = path.file_stem().unwrap_or_default().to_string_lossy();
+    let named = named.replace("{when}", &when).replace("{book}", &book);
     let mut n = 1;
     loop {
-        let mut name = path.file_stem().unwrap_or_default().to_owned();
-        name.push(format!(" (other version {when})"));
-        if n > 1 {
-            name.push(format!(" {n}"));
-        }
-        name.push(".loom");
+        let name = if n == 1 { format!("{named}.loom") } else { format!("{named} {n}.loom") };
         let other = path.with_file_name(name);
         // A second link leaves no moment without a book; not every file system has links.
         match fs::hard_link(path, &other) {

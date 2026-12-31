@@ -295,7 +295,7 @@ impl<'a> Body<'a> {
                 _ => {}
             }
             let content = if p.kind == ParaKind::SceneBreak {
-                self.plain(if self.layout.hash_breaks() { "#" } else { "* * *" })
+                self.plain(self.layout.scene_break())
             } else {
                 self.runs(&printed(language, p), &s.paras[i + 1..])
             };

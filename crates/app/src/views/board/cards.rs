@@ -13,10 +13,11 @@ use crate::{
     i18n::{count, tr},
     icons,
     theme::Theme,
+    views::write::volume::length,
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, Node, NodeId, NodeKind};
+use loom_core::{Book, Language, Node, NodeId, NodeKind};
 use std::collections::HashMap;
 
 pub const INSET: f32 = 24.0;
@@ -351,8 +352,8 @@ pub fn scene_count(scenes: usize) -> String {
     count!(scenes, "{n} scene", "{n} scenes")
 }
 /// "5 scenes  ·  1,200 words"
-pub fn sums(scenes: usize, words: usize) -> String {
-    format!("{}  ·  {}", scene_count(scenes), count!(words, "{n} word", "{n} words"))
+pub fn sums(language: Language, scenes: usize, words: usize) -> String {
+    format!("{}  ·  {}", scene_count(scenes), length(language, words))
 }
 
 /// The place for a new card after the last one of a chapter.

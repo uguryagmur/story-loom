@@ -15,7 +15,7 @@ const MOST: u64 = 400_000_000;
 /// Photos keep their original data. Turned photos are turned upright, and see-through images get
 /// a white background, because printers reject transparency.
 pub fn load(asset: &Asset) -> Result<Image, IoError> {
-    read(asset).map_err(|why| IoError::Failed(format!("the image “{}” cannot be printed: {why}", asset.name)))
+    read(asset).map_err(|why| IoError::BadPicture { name: asset.name.clone(), why })
 }
 
 fn read(asset: &Asset) -> Result<Image, String> {

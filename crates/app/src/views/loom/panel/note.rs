@@ -12,7 +12,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, LinkId, NodeId, StoryNoteId, lang, story::Story};
+use loom_core::{Book, LinkId, NodeId, StoryNoteId, find::Words, story::Story};
 
 const ROW: f32 = 30.0;
 
@@ -188,10 +188,9 @@ fn pick_scene(
 /// The scenes whose title or place has these words, with their places.
 fn matching(book: &Book, story: &Story, query: &str) -> Vec<(NodeId, String)> {
     let mut places = tree::places(book);
-    let wanted = lang::lower(book.language, query.trim());
-    let has = |s: &str| lang::lower(book.language, s).contains(&wanted);
+    let wanted = Words::new(query, book.language);
     let all = story.scenes.iter().map(|s| (s.id, places.remove(&s.id).unwrap_or_default()));
-    all.filter(|(id, place)| wanted.is_empty() || has(&card::scene_name(book, *id)) || has(place)).collect()
+    all.filter(|(id, place)| wanted.are_in(place) || wanted.are_in(&card::scene_name(book, *id))).collect()
 }
 
 fn scene_row(ui: &mut Ui, t: &Theme, name: &str, place: &str, on: bool) -> Response {

@@ -106,6 +106,23 @@ fn here(h: &Ui, name: &str) -> bool {
 fn tie(h: &Ui, name: &str) -> bool {
     h.query_by_role_and_label(Role::Button, name).is_some()
 }
+#[test]
+fn a_quick_hand_draws_a_relation_too() {
+    let mut h = open(sample::book());
+    let (from, to) = (handle(&mut h, "Suna Tuna"), portrait(&h, "İlyas"));
+    h.hover_at(from);
+    h.run_steps(2);
+    // The pointer is far away from the portrait before anybody notices a drag.
+    mouse(&mut h, from, true);
+    h.event(Event::PointerMoved(from + (to - from) * 0.7));
+    h.run_steps(1);
+    h.event(Event::PointerMoved(to));
+    h.run_steps(1);
+    mouse(&mut h, to, false);
+    h.run_steps(30);
+    assert!(h.query_by_role_and_label(Role::RadioButton, "Love").is_some(), "the question for its kind");
+}
+
 /// Puts the playhead on a scene and waits until everything has faded.
 fn go_to(h: &mut Ui, order: moment::Order, at: Option<usize>) {
     let playhead = &mut session_mut(h).nav.playhead;

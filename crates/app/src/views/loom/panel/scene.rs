@@ -4,11 +4,12 @@ use super::{long, section, title, way_row};
 use crate::{
     cx::Cx,
     filter_bar::pick,
-    i18n::{count, msg, tr},
+    i18n::{msg, tr},
     icons,
     theme::Theme,
     tree,
     views::loom::{LoomView, card, layer::Target},
+    views::write::volume::length,
     widgets::{self, Choice, Pick},
 };
 use eframe::egui::*;
@@ -42,7 +43,7 @@ impl LoomView {
         ui.horizontal(|ui| {
             status(ui, cx, id);
             let words = cx.counts.words(cx.book, id);
-            let words = count!(words, "{n} word", "{n} words");
+            let words = length(cx.book.language, words);
             ui.label(widgets::text(words, 12.5, 500.0, t.muted));
         });
         for (part, heading) in [

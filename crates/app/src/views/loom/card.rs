@@ -7,7 +7,9 @@ use crate::{
     i18n::{count, tr},
     icons,
     theme::serif,
-    tree, widgets,
+    tree,
+    views::write::volume::length,
+    widgets,
 };
 use eframe::egui::*;
 use loom_core::{
@@ -121,7 +123,7 @@ fn node(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, id: NodeId) {
             };
             ui.label(widgets::text(count!(scenes, "{n} scene", "{n} scenes"), 12.0, 500.0, t.muted));
         }
-        let words = count!(words, "{n} word", "{n} words");
+        let words = length(cx.book.language, words);
         ui.label(widgets::text(format!("·  {words}"), 12.0, 500.0, t.muted));
     });
 }

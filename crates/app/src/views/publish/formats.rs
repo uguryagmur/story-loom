@@ -5,11 +5,13 @@ use crate::{
     i18n::{tr, tr_in},
     icons,
 };
-use eframe::egui::{Vec2, vec2};
-use loom_core::{Book, Language, NodeId};
+use loom_core::{Book, Language, NodeId, Para};
 use loom_io::{
-    IoError,
-    export::{self, DocxStyle, PdfOptions, PdfTheme},
+    Edition, IoError,
+    export::{
+        self, DocxStyle, PdfOptions, PdfTheme,
+        measures::{self, Leaf, Letters},
+    },
 };
 use std::{
     fs::{self, OpenOptions},
@@ -223,12 +225,15 @@ pub fn reason(e: &io::Error) -> String {
 
 /// Why the content of a file could not be made, for the author.
 pub fn problem(e: &IoError) -> String {
-    let (IoError::Unreadable(why) | IoError::Failed(why)) = e;
-    match why.as_str() {
-        "an image is missing in the book" => {
+    match e {
+        IoError::MissingPicture => {
             tr("A picture is missing in the book. Take it out of the text or add it again.").into()
         }
-        _ => tr!("The file could not be made: {reason}", reason = why),
+        IoError::BadPicture { name, .. } => tr!(
+            "The picture “{name}” cannot be printed. Put a smaller copy or another file in its place.",
+            name = name
+        ),
+        IoError::Failed(_) => tr("Something went wrong inside the program. Your book is safe.").into(),
     }
 }
 
@@ -262,129 +267,130 @@ impl Kind {
     }
 }
 
-/// The measures of a page, in points.
+/// How a page is set. The measures are those of the exporters.
 pub struct Look {
-    pub page: Vec2,
-    pub inner: f32,
-    pub outer: f32,
-    /// Base line of the first line of text.
-    pub first: f32,
-    pub leading: f32,
-    pub lines: usize,
+    pub leaf: Leaf,
     pub body: Kind,
     pub number: Kind,
     pub title: Kind,
+    pub running_head: Kind,
+    pub folio: Kind,
     /// Number and title on one line, like in the Word files.
     pub joined: bool,
     pub centred: bool,
     pub justified: bool,
+    /// Of the first line of a paragraph, in em.
     pub indent: f32,
     /// Lines above the head of a chapter, and the line its text starts at.
     pub above: usize,
     pub text_at: usize,
     pub ornament: &'static str,
+    /// "Aydın / TUZ YOLU / 2" above every page.
+    pub manuscript: bool,
     /// The design of a printed book; its pages lie side by side.
     pub print: Option<PdfTheme>,
 }
 
 impl Look {
-    pub fn of(format: Format, pdf: &PdfOptions, language: Language) -> Option<Self> {
-        let us = language == Language::EnglishUs;
+    pub fn of(format: Format, pdf: &PdfOptions, edition: &Edition) -> Option<Self> {
+        let language = edition.language;
         let plain = |garamond, size| Kind { garamond, size, weight: 400.0, italic: false, caps: None };
-        // The layout of the Word files: the same margin on all sides.
-        let word = |page: Vec2, margin: f32, body: Kind, leading: f32, title: Kind, above: f32| Self {
-            page,
-            inner: margin,
-            outer: margin,
-            first: margin + body.size,
-            leading,
-            lines: ((page.y - 2.0 * margin) / leading) as usize,
+        let word = |(leaf, ornament): (Leaf, _), body: Kind, title: Kind, above: f32| Self {
+            leaf,
             body,
             number: title,
             title,
+            running_head: body,
+            folio: body,
             joined: true,
             centred: true,
-            justified: false,
-            indent: 36.0,
-            above: (above / leading) as usize,
-            text_at: ((above + 24.0) / leading) as usize + 2,
-            ornament: "#",
+            justified: true,
+            indent: 1.62,
+            above: (above / leaf.leading) as usize,
+            text_at: ((above + 24.0) / leaf.leading) as usize + 2,
+            ornament,
+            manuscript: false,
             print: None,
         };
         Some(match format {
             Format::Manuscript => {
-                let page = if us { vec2(612.0, 792.0) } else { vec2(595.0, 842.0) };
                 let body = plain(true, 12.6);
-                word(page, 72.0, body, 27.6, body, 180.0)
+                let page = measures::word(language, DocxStyle::Manuscript);
+                Self { justified: false, indent: 2.86, manuscript: true, ..word(page, body, body, 180.0) }
             }
             Format::Reading => {
-                let page = if us { vec2(396.0, 612.0) } else { vec2(419.5, 595.0) };
                 let body = plain(false, 10.0);
-                let look = word(page, 54.0, body, 14.3, body.scaled(1.62), 75.0);
-                Self { justified: true, indent: 17.0, ornament: "* * *", ..look }
+                word(measures::word(language, DocxStyle::Reading), body, body.scaled(1.62), 75.0)
             }
+            // A reader for ebooks has a page of its own; this is a common one.
             Format::Epub => {
+                let (width, height, margin, leading) = (330.0, 470.0, 26.0, 17.4);
                 let body = plain(false, 12.0);
-                let look = word(vec2(330.0, 470.0), 26.0, body, 17.4, body.scaled(1.6), 52.0);
+                let leaf = Leaf {
+                    width,
+                    height,
+                    inner: margin,
+                    outer: margin,
+                    first: margin + body.size,
+                    leading,
+                    lines: ((height - 2.0 * margin) / leading) as usize,
+                };
                 Self {
                     joined: false,
                     number: body.scaled(1.04).caps(0.08),
-                    justified: true,
-                    indent: 16.8,
-                    ornament: "* * *",
-                    ..look
+                    indent: 1.4,
+                    ..word((leaf, "* * *"), body, body.scaled(1.6), 52.0)
                 }
             }
-            Format::Pdf => Self::print(pdf),
+            Format::Pdf => Self::print(edition, pdf)?,
             Format::Markdown | Format::Text => return None,
         })
     }
 
-    /// The measures of `loom_io::export::pdf`.
-    fn print(o: &PdfOptions) -> Self {
-        let (width, height, size) = (o.paper.width, o.paper.height, o.font_size);
-        let modern = o.theme == PdfTheme::Modern;
-        let kind = |size, weight| Kind { garamond: !modern, size, weight, italic: false, caps: None };
-        let (body, leading) =
-            if modern { (kind(size * 0.88, 400.0), size * 1.38) } else { (kind(size, 400.0), size * 1.34) };
-        let gutter = 0.7 * 72.0;
-        let edge = 0.11 * width;
-        let spare = (width - gutter - edge - 31.0 * size).max(0.0);
-        let edges = 2.0 * leading + 22.0;
-        let first = (0.105 * height).max(edges).min(0.6 * height);
-        let last = (0.885 * height).min(height - edges);
-        let lines = ((last - first) / leading).max(0.0) as usize + 1;
-        let (number, title) = match o.theme {
-            PdfTheme::Classic => (body.caps(0.14), body.scaled(2.0)),
-            PdfTheme::Modern => (body.scaled(0.95).caps(0.12), Kind { weight: 700.0, ..body.scaled(1.75) }),
-            PdfTheme::Romantic => (body.scaled(1.2).italic(), body.scaled(2.3).italic()),
+    fn print(edition: &Edition, o: &PdfOptions) -> Option<Self> {
+        let print = measures::print(edition, o)?;
+        let garamond = o.theme != PdfTheme::Modern;
+        let kind = |l: Letters| Kind {
+            garamond,
+            size: l.size,
+            weight: if l.bold { 700.0 } else { 400.0 },
+            italic: l.italic,
+            caps: l.capitals,
         };
-        Self {
-            page: vec2(width, height),
-            inner: (gutter + spare * 0.45).min(width * 0.3),
-            outer: (edge + spare * 0.55).min(width * 0.3),
-            first,
-            leading,
-            lines,
-            body,
-            number,
-            title,
+        let leaf = print.leaf;
+        Some(Self {
+            leaf,
+            body: kind(print.body),
+            number: kind(print.number),
+            title: kind(print.title),
+            running_head: kind(print.running_head),
+            folio: kind(print.folio),
             joined: false,
-            centred: !modern,
+            centred: print.centred,
             justified: true,
-            indent: 1.4 * body.size,
-            above: lines / 5,
-            text_at: (lines as f32 * 0.4) as usize,
+            indent: 0.0,
+            above: leaf.lines / 5,
+            text_at: (leaf.lines as f32 * 0.4) as usize,
             ornament: match o.theme {
                 PdfTheme::Classic => "❦",
                 PdfTheme::Modern => "",
                 PdfTheme::Romantic => "❧",
             },
+            manuscript: false,
             print: Some(o.theme),
-        }
+        })
     }
     pub fn measure(&self) -> f32 {
-        self.page.x - self.inner - self.outer
+        self.leaf.width - self.leaf.inner - self.leaf.outer
+    }
+    /// How far the first line of a paragraph moves in, in points. `after` is one that follows
+    /// another, not a heading or a break.
+    pub fn first_line(&self, language: Language, para: &Para, after: bool) -> f32 {
+        let em = match self.print {
+            Some(_) => measures::print_indent(language, para, after),
+            None => measures::indent_of(language, para, after, self.indent),
+        };
+        em * self.body.size
     }
 }
 
@@ -447,9 +453,12 @@ mod tests {
 
     #[test]
     fn what_goes_wrong_is_said_in_sentences() {
-        let missing = IoError::Failed("an image is missing in the book".into());
-        assert!(problem(&missing).starts_with("A picture is missing in the book."));
-        assert_eq!(problem(&IoError::Failed("x".into())), "The file could not be made: x");
+        assert!(problem(&IoError::MissingPicture).starts_with("A picture is missing in the book."));
+        let bad = IoError::BadPicture { name: "map.png".into(), why: "unexpected end".into() };
+        assert!(problem(&bad).starts_with("The picture “map.png” cannot be printed."));
+        for e in [bad, IoError::Failed("unexpected end".into())] {
+            assert!(!problem(&e).contains("unexpected"), "what a library says is in English");
+        }
     }
 
     #[test]

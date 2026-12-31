@@ -163,7 +163,8 @@ impl App {
 
     /// Puts a book on the screen. No other book is open any more.
     pub(super) fn show(&mut self, ctx: &Context, ready: Ready, manuscript: Option<PathBuf>) {
-        let Ready { file, book, import, copy } = ready;
+        let Ready { mut file, book, import, copy } = ready;
+        file.other_version = names::other("{book}", "{when}");
         let path = file.path().to_owned();
         self.prefs.opened(&path, clock::now());
         let notify = {
@@ -394,9 +395,10 @@ impl App {
                     prompt => *prompt = Some(Prompt::Message { head, body }),
                 }
             }
-            Done::Moved(revision, Ok(file)) => {
+            Done::Moved(revision, Ok(mut file)) => {
                 let Some(s) = &mut self.session else { return };
                 let path = file.path().to_owned();
+                file.other_version = names::other("{book}", "{when}");
                 let ctx2 = ctx.clone();
                 let saver = Saver::new(file, self.places.backups(), move || ctx2.request_repaint());
                 s.move_to(path.clone(), saver, revision);

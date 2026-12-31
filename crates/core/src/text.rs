@@ -409,9 +409,6 @@ impl Text {
     pub fn word_count(&self) -> usize {
         self.paras.iter().map(|p| p.word_count()).sum()
     }
-    pub fn char_count(&self) -> usize {
-        self.paras.iter().map(|p| p.text.chars().count()).sum()
-    }
     /// The text without formatting, one line per paragraph.
     /// Without the signs of footnotes.
     pub fn plain(&self) -> String {

@@ -104,14 +104,14 @@ fn lengths(cx: &mut Cx, rows: &[Row], all: usize) -> Vec<Item> {
     let title = tree::name(cx.book, volume, None);
     out.push(text(
         2,
-        tr!("Book {length}##such as “Book 20 of 80,000 words”", length = length.spoken()),
+        tr!("Book {length}##such as “Book 20 of 80,000 words”", length = length.spoken(cx.book.language)),
         title,
     ));
     if let Some(part) = length.part() {
         out.push(Item { rank: 3, shown: Shown::Part(part), hint: String::new() });
     }
     if cx.book.is_series() {
-        let hint = tr!("The whole series: {words}", words = volume::words(all));
+        let hint = tr!("The whole series: {words}", words = volume::length(cx.book.language, all));
         let all = widgets::number(all);
         out.push(text(4, tr!("All books {words}##how many words they have", words = all), hint));
     }
@@ -136,6 +136,10 @@ fn today(cx: &Cx) -> Vec<Item> {
         let part = written as f32 / goal as f32;
         out.push(Item { rank: 6, shown: Shown::Part(part), hint: String::new() });
     }
-    out.push(text(1, said, tr("Words written today").into()));
+    let what = match cx.book.language.counts_characters() {
+        true => tr("Characters written today##length of a text"),
+        false => tr("Words written today"),
+    };
+    out.push(text(1, said, what.into()));
     out
 }

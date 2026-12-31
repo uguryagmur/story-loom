@@ -4,13 +4,13 @@
 use crate::{
     cx::{Cx, View},
     filter_bar::submenu,
-    i18n::{count, tr},
+    i18n::{count, msg, tr},
     icons,
     theme::{Theme, mix},
     tree, widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, NodeId, NodeKind};
+use loom_core::{Book, Language, NodeId, NodeKind};
 
 /// The back of a cloth-bound book, with two raised bands.
 pub fn spine(p: &Painter, t: &Theme, rect: Rect, color: Color32) {
@@ -43,10 +43,10 @@ impl Length {
         self.goal.map(|g| self.words as f32 / g as f32)
     }
     /// "12,345 of 80,000 words"
-    pub fn spoken(self) -> String {
+    pub fn spoken(self, language: Language) -> String {
         match self.goal {
-            Some(goal) => words_of(&widgets::number(self.words), goal),
-            None => words(self.words),
+            Some(goal) => length_of(language, &widgets::number(self.words), goal),
+            None => length(language, self.words),
         }
     }
 }
@@ -54,9 +54,42 @@ impl Length {
 pub fn words(n: usize) -> String {
     count!(n, "{n} word", "{n} words")
 }
+/// "12,345 words", or characters in a language whose authors count those.
+pub fn length(language: Language, n: usize) -> String {
+    match language.counts_characters() {
+        true => count!(n, "{n} character##length of a text", "{n} characters##length of a text"),
+        false => words(n),
+    }
+}
 /// "12,345 of 80,000 words"
-pub fn words_of(written: &str, goal: usize) -> String {
-    count!(goal, "{written} of {n} word", "{written} of {n} words", written = written)
+pub fn length_of(language: Language, written: &str, goal: usize) -> String {
+    match language.counts_characters() {
+        true => count!(
+            goal,
+            "{written} of {n} character##length of a text",
+            "{written} of {n} characters##length of a text",
+            written = written
+        ),
+        false => count!(goal, "{written} of {n} word", "{written} of {n} words", written = written),
+    }
+}
+/// What a large number counts; it stands above.
+pub fn unit(language: Language, words: usize) -> String {
+    match language.counts_characters() {
+        true => count!(
+            words,
+            "character##below a large number: length of a text",
+            "characters##below a large number: length of a text"
+        ),
+        false => count!(words, "word##below a large number", "words##below a large number"),
+    }
+}
+/// What stands at the field for the goal, and in Undo.
+pub fn goal_name(language: Language) -> (&'static str, &'static str) {
+    match language.counts_characters() {
+        true => (tr("Goal in characters##length of a text"), msg!("goal")),
+        false => (tr("Word goal"), msg!("word goal")),
+    }
 }
 pub fn scenes(n: usize) -> String {
     count!(n, "{n} scene", "{n} scenes")
@@ -87,7 +120,7 @@ pub fn menu(ui: &mut Ui, cx: &mut Cx, volume: NodeId) {
     ] {
         ui.add_enabled_ui(possible, |ui| {
             if widgets::menu_item(ui, &t, icon, name, None).clicked() {
-                cx.edit("move", |b| b.move_volume(volume, to));
+                cx.edit("move##undo, a book, chapter or scene", |b| b.move_volume(volume, to));
             }
         });
     }
@@ -117,7 +150,7 @@ impl Farewell {
         let body = tr!(
             "The book goes there with everything in it: {scenes}, {words}. Until you empty the trash, you can bring it back.",
             scenes = scenes(cx.book.scenes_in(row.id).len()),
-            words = words(cx.counts.words(cx.book, row.id))
+            words = length(cx.book.language, cx.counts.words(cx.book, row.id))
         );
         let yes = widgets::confirm(ctx, &cx.theme, "trash-book", &head, &body, tr("Move to trash"))?;
         self.0 = None;
@@ -132,10 +165,13 @@ mod tests {
 
     #[test]
     fn lengths_are_whole_sentences() {
-        let spoken = |words, goal| Length { words, goal }.spoken();
+        let spoken = |words, goal| Length { words, goal }.spoken(Language::Turkish);
         assert_eq!([spoken(1, None), spoken(1234, None)], ["1 word", "1,234 words"]);
         assert_eq!([spoken(0, Some(1)), spoken(1, Some(80_000))], ["0 of 1 word", "1 of 80,000 words"]);
         assert_eq!([scenes(1), scenes(2)], ["1 scene", "2 scenes"]);
+        let spoken = |words, goal| Length { words, goal }.spoken(Language::Japanese);
+        assert_eq!([spoken(1, None), spoken(1234, None)], ["1 character", "1,234 characters"]);
+        assert_eq!(spoken(1, Some(120_000)), "1 of 120,000 characters");
     }
 
     #[test]

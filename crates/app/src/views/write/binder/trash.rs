@@ -116,11 +116,18 @@ impl Binder {
             return;
         }
         let words: usize = cx.book.trash().to_vec().iter().map(|id| cx.counts.words(cx.book, *id)).sum();
-        let body = count!(
-            words,
-            "Everything in the trash is deleted for good, together with its notes: {n} word.",
-            "Everything in the trash is deleted for good, together with its notes: {n} words.",
-        );
+        let body = match cx.book.language.counts_characters() {
+            true => count!(
+                words,
+                "Everything in the trash is deleted for good, together with its notes: {n} character.",
+                "Everything in the trash is deleted for good, together with its notes: {n} characters.",
+            ),
+            false => count!(
+                words,
+                "Everything in the trash is deleted for good, together with its notes: {n} word.",
+                "Everything in the trash is deleted for good, together with its notes: {n} words.",
+            ),
+        };
         let head = tr("Empty the trash?");
         if let Some(yes) = widgets::confirm(ctx, &cx.theme, "empty-trash", head, &body, tr("Empty trash")) {
             self.asking = false;

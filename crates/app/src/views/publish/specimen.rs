@@ -223,7 +223,8 @@ fn spread(
     ui.add_space(2.0);
     let row = vec2(ui.available_width(), 32.0);
     ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-        let pages: Vec<_> = sheets.spread(now).into_iter().flatten().map(|p| p + 1).collect();
+        let mut pages: Vec<_> = sheets.spread(now).into_iter().flatten().map(|p| p + 1).collect();
+        pages.sort_unstable();
         let label = match pages[..] {
             [from, to] => tr!("Pages {from}–{to}", from = from, to = to),
             _ => tr!("Page {n}", n = pages.first().copied().unwrap_or(1)),

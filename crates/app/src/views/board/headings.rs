@@ -8,13 +8,7 @@ use super::{
 };
 use crate::tree::{self, Row};
 use crate::views::write::volume::{self, Length};
-use crate::{
-    cx::Cx,
-    i18n::{count, tr},
-    icons,
-    theme::mix,
-    widgets,
-};
+use crate::{cx::Cx, i18n::tr, icons, theme::mix, widgets};
 use eframe::egui::*;
 use loom_core::NodeKind;
 
@@ -79,9 +73,9 @@ impl Cards {
         let scenes = b.cards.len();
         let counts = match (part, words) {
             (true, 0) => String::new(),
-            (true, w) => count!(w, "{n} word", "{n} words"),
+            (true, w) => volume::length(cx.book.language, w),
             (false, 0) => scene_count(scenes),
-            (false, w) => sums(scenes, w),
+            (false, w) => sums(cx.book.language, scenes, w),
         };
         let counts = widgets::line(ui, widgets::text(counts, 12.0, 450.0, t.muted), body.width() * 0.4);
         right -= counts.size().x;
@@ -137,7 +131,7 @@ impl Cards {
             let words = shown.iter().map(|s| cx.counts.words(cx.book, *s)).sum();
             length = Length { words, goal: None };
         }
-        let facts = format!("{}  ·  {}", scene_count(shown.len()), length.spoken());
+        let facts = format!("{}  ·  {}", scene_count(shown.len()), length.spoken(cx.book.language));
         let facts = widgets::line(ui, widgets::text(facts, 12.5, 500.0, t.text), body.width() * 0.4);
         let wide = facts.size().x;
         let part = length.part();

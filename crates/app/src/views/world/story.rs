@@ -7,6 +7,7 @@ use crate::{
     i18n::{count, tr},
     icons,
     theme::Theme,
+    views::write::volume,
     widgets,
 };
 use eframe::egui::*;
@@ -184,7 +185,7 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
             );
             figure(ui, &t, pov, &what);
         }
-        figure(ui, &t, words, &count!(words, "word##below a large number", "words##below a large number"));
+        figure(ui, &t, words, &volume::unit(cx.book.language, words));
     });
     ui.add_space(4.0);
     strip(ui, cx, story, color);

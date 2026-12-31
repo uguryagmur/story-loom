@@ -2,7 +2,7 @@
 
 use crate::{i18n::tr, icons, playback::Moment, theme::Theme, tree, widgets};
 use eframe::egui::*;
-use loom_core::{Book, NodeId, lang};
+use loom_core::{Book, NodeId, find::Words};
 
 const ROW: f32 = 30.0;
 
@@ -67,16 +67,15 @@ fn list(
     let mut picked = None;
     ui.spacing_mut().item_spacing.y = 1.0;
 
-    let wanted = lang::lower(book.language, query.trim());
+    let wanted = Words::new(&query, book.language);
     let chapters = tree::places(book);
     let chapter = |id: &NodeId| chapters.get(id).map_or("", String::as_str);
-    let has = |s: &str| lang::lower(book.language, s).contains(&wanted);
     let found: Vec<NodeId> = moment
         .line
         .order
         .iter()
         .copied()
-        .filter(|id| wanted.is_empty() || has(&title(book, *id)) || has(chapter(id)))
+        .filter(|id| wanted.is_empty() || wanted.are_in(&title(book, *id)) || wanted.are_in(chapter(id)))
         .collect();
     if wanted.is_empty() {
         if widgets::menu_choice(ui, t, icons::CIRCLE, open, value.is_none()).clicked() {

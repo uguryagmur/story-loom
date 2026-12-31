@@ -2,6 +2,7 @@
 
 mod docx;
 mod epub;
+pub mod measures;
 mod pdf;
 mod plain;
 

@@ -11,12 +11,13 @@ use crate::{
     theme::Theme,
     tree,
     views::publish::books,
+    views::write::volume::length,
     widgets,
 };
 use came::Came;
 use eframe::egui::{Layout as Flow, *};
 use list::rows;
-use loom_core::{Book, NOTE, Node, NodeId, NodeKind, Para, ParaKind, Text};
+use loom_core::{Book, Language, NOTE, Node, NodeId, NodeKind, Para, ParaKind, Text};
 use loom_io::import::{Chapter, Manuscript};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -247,10 +248,10 @@ impl Plan {
         self.kept().flat_map(|c| &c.scenes).map(|s| s.words).sum()
     }
     /// "61,204 words · 24 chapters · 60 scenes"
-    pub fn size(&self) -> String {
+    pub fn size(&self, language: Language) -> String {
         let parts = self.manuscript_parts();
         let mut facts = vec![
-            count!(self.words(), "{n} word", "{n} words"),
+            length(language, self.words()),
             count!(self.kept().count(), "{n} chapter", "{n} chapters"),
             count!(self.kept().map(|c| c.scenes.len()).sum(), "{n} scene", "{n} scenes"),
         ];
@@ -289,7 +290,7 @@ impl Plan {
                 }
             });
         }
-        ui.label(widgets::text(self.size(), 14.0, 600.0, t.text));
+        ui.label(widgets::text(self.size(cx.book.language), 14.0, 600.0, t.text));
         self.came.ui(ui, &t);
         let place = self.destination(cx.book, volume, fills);
         ui.add(Label::new(widgets::text(place, 13.0, 400.0, t.muted)).wrap());

@@ -13,7 +13,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, NodeId, NodeKind, SheetKind};
+use loom_core::{Book, Language, NodeId, NodeKind, SheetKind};
 use loom_io::import::{Column, Mapping, Sheet, Target, Workbook, apply, guess_mapping};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -322,7 +322,7 @@ impl Tables {
                 ui.label(widgets::text(tr("Counting…"), 13.5, 450.0, t.muted));
                 return;
             };
-            let (words, scenes) = (sentence(&trial.added), trial.added.scenes);
+            let (words, scenes) = (sentence(cx.book.language, &trial.added), trial.added.scenes);
             let icon = if trial.added == Added::default() { icons::INFO } else { icons::SPARKLES };
             ui.label(widgets::text(icon, 15.0, 400.0, t.accent));
             // Characters and places belong to the whole series, scenes to one book.
@@ -341,8 +341,8 @@ impl Tables {
 }
 
 /// "24 characters, 61 scenes for the plot"
-fn sentence(added: &Added) -> String {
-    let mut parts: Vec<String> = added.list(true).into_iter().map(|(_, line)| line).collect();
+fn sentence(language: Language, added: &Added) -> String {
+    let mut parts: Vec<String> = added.list(language, true).into_iter().map(|(_, line)| line).collect();
     if added.completed > 0 {
         parts.push(count!(added.completed, "{n} known entry completed", "{n} known entries completed"));
     }

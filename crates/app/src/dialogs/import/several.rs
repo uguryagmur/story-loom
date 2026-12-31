@@ -11,6 +11,7 @@ use crate::{
     icons,
     theme::{Theme, mix},
     views::publish::books::{Shelved, spine},
+    views::write::volume::length,
     widgets,
 };
 use eframe::egui::*;
@@ -129,7 +130,7 @@ impl Several {
                 let (mut number, last) = (there, self.files.len() - 1);
                 for (i, file) in self.files.iter_mut().enumerate() {
                     number += usize::from(file.keep);
-                    act = row(ui, &t, file, number, i, i == last).or(act.take());
+                    act = row(ui, cx, file, number, i, i == last).or(act.take());
                 }
                 self.others(ui, &t);
             },
@@ -178,9 +179,10 @@ fn blank(book: &Book) -> Option<NodeId> {
     Some(book.first()).filter(|v| !book.is_series() && is_empty(book, *v))
 }
 
-fn row(ui: &mut Ui, t: &Theme, file: &mut File, number: usize, i: usize, last: bool) -> Option<Act> {
+fn row(ui: &mut Ui, cx: &Cx, file: &mut File, number: usize, i: usize, last: bool) -> Option<Act> {
     const FACTS: f32 = 200.0;
     const BUTTONS: f32 = 100.0;
+    let t = &cx.theme;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
     let back = if file.keep { t.panel } else { mix(t.panel, t.raised, 0.6) };
     ui.painter().rect(rect, 10.0, back, Stroke::new(1.0, t.line), StrokeKind::Inside);
@@ -200,7 +202,7 @@ fn row(ui: &mut Ui, t: &Theme, file: &mut File, number: usize, i: usize, last: b
         });
     });
     let (size, name) = if file.keep { (t.text, t.muted) } else { (t.faint, t.faint) };
-    let words = count!(file.plan.words(), "{n} word", "{n} words");
+    let words = length(cx.book.language, file.plan.words());
     let shown = widgets::line(ui, widgets::text(words, 13.0, 550.0, size), FACTS - 8.0);
     widgets::paint_line(ui, facts, y - 9.0, shown);
     let shown = widgets::line(ui, widgets::text(&file.name, 12.0, 400.0, name), FACTS - 8.0);

@@ -146,9 +146,18 @@ impl Canvas {
         look: &Look,
         acts: &mut Vec<Act>,
     ) -> Option<Response> {
+        let ids = ui.scope_id();
+        let handle = |p: &Person| ids.with(("handle", p.id));
+        // A quick hand has left the portrait before the drag begins, and the button must not go.
+        let held = |p: &&Person| {
+            ui.ctx()
+                .read_response(handle(p))
+                .is_some_and(|r| r.is_pointer_button_down_on() || r.drag_stopped())
+        };
         let owner = match self.drag {
             Some(Drag::Tie { from, held: true }) => people.iter().find(|p| p.id == from),
             _ if self.drag.is_some() || look.draft.is_some() => None,
+            _ if let Some(p) = people.iter().find(held) => Some(p),
             _ => {
                 let over = ui.rect_contains_pointer(self.rect);
                 let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| over);
@@ -161,8 +170,7 @@ impl Canvas {
         };
         let p = owner.filter(|p| p.shown)?;
         let at = p.at + Vec2::angled(-std::f32::consts::FRAC_PI_4) * handle_distance(p.radius);
-        let id = ui.scope_id().with(("handle", p.id));
-        let r = ui.interact(Rect::from_center_size(at, vec2(22.0, 22.0)), id, Sense::click_and_drag());
+        let r = ui.interact(Rect::from_center_size(at, vec2(22.0, 22.0)), handle(p), Sense::click_and_drag());
         let name = tr!("New relation from {name}", name = paint::name_of(cx.book, p.id));
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
         if r.clicked() {

@@ -11,7 +11,7 @@ use crate::{
     widgets::{line, paint_line, text},
 };
 use eframe::egui::*;
-use loom_core::Day;
+use loom_core::{Day, Language};
 
 const LEFT: f32 = 40.0;
 const TOP: f32 = 22.0;
@@ -64,7 +64,7 @@ fn weave(mesh: &mut Mesh, cell: Rect, upright: bool, color: Color32, t: &Theme) 
 }
 
 /// A year of days, one column per week; `days` start on a Monday.
-pub fn year(ui: &mut Ui, t: &Theme, days: &[(String, Day)], goal: Option<usize>) {
+pub fn year(ui: &mut Ui, t: &Theme, language: Language, days: &[(String, Day)], goal: Option<usize>) {
     let width = ui.available_width();
     let room = width - LEFT - FRINGE;
     let step = (room / WEEKS as f32).clamp(11.0, 20.0);
@@ -97,7 +97,7 @@ pub fn year(ui: &mut Ui, t: &Theme, days: &[(String, Day)], goal: Option<usize>)
             }
         }
         if let Some(i) = over {
-            tip(&r, t, &day_tip(&days[i].0, &days[i].1));
+            tip(&r, t, &day_tip(language, &days[i].0, &days[i].1));
         }
     }
     legend(ui, t, goal.is_some());

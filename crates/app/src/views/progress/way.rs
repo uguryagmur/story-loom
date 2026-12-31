@@ -80,7 +80,13 @@ pub fn chart(ui: &mut Ui, t: &Theme, f: &Facts) {
     p.extend(Shape::dashed_line(&[plot.left_top(), plot.right_top()], aim, 5.0, 4.0));
     p.line(points, Stroke::new(2.2, t.good));
     let small = |s: String, color| line(ui, text(s, 11.5, 550.0, color), 220.0);
-    let goal_name = small(count!(goal, "Goal: {n} word", "Goal: {n} words"), t.accent);
+    let goal_name = match f.language.counts_characters() {
+        true => {
+            count!(goal, "Goal: {n} character##length of a text", "Goal: {n} characters##length of a text")
+        }
+        false => count!(goal, "Goal: {n} word", "Goal: {n} words"),
+    };
+    let goal_name = small(goal_name, t.accent);
     paint_line(ui, plot.left(), plot.top() - 13.0, goal_name);
 
     if let Some(day) = arrival {
@@ -127,7 +133,7 @@ pub fn chart(ui: &mut Ui, t: &Theme, f: &Facts) {
         let at = pos2(x(i as f32 - before), y(past[i] as f32));
         p.vline(at.x, plot.y_range(), Stroke::new(1.0, t.line));
         p.circle(at, 4.0, t.raised, Stroke::new(2.0, t.good));
-        tip(&r, t, &[clock::spoken(&f.days[first + i].0), volume::words(past[i])]);
+        tip(&r, t, &[clock::spoken(&f.days[first + i].0), volume::length(f.language, past[i])]);
     }
 }
 

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{cx::Cx, i18n::tr, icons, widgets};
 use eframe::egui::*;
-use loom_core::{PinTarget, SheetId, SheetKind, StoryMap, lang};
+use loom_core::{PinTarget, SheetId, SheetKind, StoryMap, find::Words, lang};
 
 /// Places offered while a name is typed.
 const OFFERED: usize = 6;
@@ -123,13 +123,14 @@ fn new_place(
     input(ui, tr("Name of the place"), name, started);
     let language = cx.book.language;
     let wanted = lang::lower(language, name.trim());
+    let words = Words::new(name, language);
     let pinned = |id: SheetId| map.pins.iter().any(|p| p.target == PinTarget::Place(id));
     let places = cx.book.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place);
     let mut found: Vec<(SheetId, String, bool)> = places
         .map(|(id, s)| (*id, lang::lower(language, &s.name) == wanted))
         .filter(|(id, same)| *same || !pinned(*id))
         .map(|(id, same)| (id, sheet_name(cx.book, id).to_owned(), same))
-        .filter(|(_, n, _)| lang::lower(language, n).contains(&wanted))
+        .filter(|(_, n, _)| words.are_in(n))
         .collect();
     found.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| lang::compare(language, &a.1, &b.1)));
     let same = found.first().filter(|f| f.2 && !wanted.is_empty()).map(|f| f.0);

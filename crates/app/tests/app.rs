@@ -1,12 +1,16 @@
 //! The window around the screens: first screen, settings, shortcuts.
 
-use eframe::egui::{Event, Key, Modifiers, Role, Vec2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, Language, NodeKind, Rgb};
+use eframe::egui::{Event, Key, Modifiers, Role, Shape, Vec2, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
+use loom_core::{Book, Day, Language, NodeKind, Rgb};
 use storyloom::{
     app::{App, Places},
     clock,
     cx::View,
+    fonts,
     guard::Guard,
     prefs::{Prefs, Recent},
     sample,
@@ -49,6 +53,20 @@ fn click(h: &mut Ui, label: &str) {
 }
 fn sees(h: &Ui, label: &str) -> bool {
     h.query_all_by_label_contains(label).next().is_some()
+}
+
+/// Everything that is written on the screen.
+fn painted(h: &Ui) -> Vec<String> {
+    fn walk(shape: &Shape, out: &mut Vec<String>) {
+        match shape {
+            Shape::Text(t) => out.push(t.galley.text().to_string()),
+            Shape::Vec(all) => all.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    h.output().shapes.iter().for_each(|s| walk(&s.shape, &mut out));
+    out
 }
 
 const CMD_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
@@ -541,5 +559,43 @@ fn pictures() {
             h.run_steps(20);
             h.render().unwrap().save(dir.join(format!("shell-{}-{suffix}.png", shot.name))).unwrap();
         }
+    }
+}
+
+#[test]
+fn a_japanese_book_is_counted_in_characters_on_every_screen() {
+    fonts::fix(include_bytes!("../../../assets/test-fonts/cjk.otf"));
+    let mut b = sample::book();
+    b.language = Language::Japanese;
+    let first = b.first();
+    b.node_mut(first).word_goal = Some(120_000);
+    b.goals.daily_words = Some(1000);
+    b.volume_mut(first).deadline = Some("2027-09-01".into());
+    let scene = b.scenes()[0];
+    b.node_mut(scene).word_goal = Some(2000);
+    b.days.insert("2027-03-04".into(), Day { net: 300, added: 320, minutes: 20 });
+    let mut h = window(vec2(1500.0, 1900.0), Prefs::default(), Some(Session::new(b, None, None)));
+    session(&mut h).nav.node = Some(scene);
+    let mut seen = vec![];
+    for (view, key) in [
+        (View::Write, Key::Num1),
+        (View::Loom, Key::Num2),
+        (View::Board, Key::Num3),
+        (View::Timeline, Key::Num4),
+        (View::World, Key::Num5),
+        (View::Progress, Key::Num8),
+    ] {
+        press(&mut h, Modifiers::COMMAND, key);
+        h.run_steps(20);
+        let labels = h.query_all_by(|_| true).filter_map(|n| n.accesskit_node().label());
+        let all: Vec<String> = labels.chain(painted(&h)).collect();
+        for text in &all {
+            let mut words = text.split(|c: char| !c.is_alphabetic()).map(str::to_lowercase);
+            assert!(!words.any(|w| w == "word" || w == "words"), "{view:?}: {text}");
+        }
+        seen.push((view, all.iter().any(|text| text.to_lowercase().contains("characters"))));
+    }
+    for view in [View::Write, View::Board, View::Progress] {
+        assert!(seen.contains(&(view, true)), "{seen:?}");
     }
 }

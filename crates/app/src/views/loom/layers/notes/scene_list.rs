@@ -2,7 +2,7 @@
 
 use crate::{cx::Cx, i18n::tr, icons, tree, widgets};
 use eframe::egui::*;
-use loom_core::{Book, NodeId, lang};
+use loom_core::{Book, NodeId, find::Words};
 use std::collections::HashMap;
 
 const LINE: f32 = 30.0;
@@ -24,8 +24,8 @@ impl SceneList {
     }
 
     fn search(&mut self, book: &Book) {
-        let wanted = lang::lower(book.language, self.query.trim());
-        let has = |s: &str| lang::lower(book.language, s).contains(&wanted);
+        let wanted = Words::new(&self.query, book.language);
+        let has = |s: &str| wanted.are_in(s);
         let chapters = &self.chapters;
         let fits = |id: &&NodeId| {
             has(&tree::name(book, **id, None)) || chapters.get(id).is_some_and(|chapter| has(chapter))

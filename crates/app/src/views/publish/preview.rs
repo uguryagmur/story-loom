@@ -7,7 +7,7 @@ use super::{
     specimen::garamond,
 };
 use crate::{
-    i18n::{count, tr, within},
+    bidi::{has_rtl, is_rtl, wrapped},
     theme::{Theme, serif, serif_italic},
 };
 use eframe::egui::{
@@ -15,10 +15,13 @@ use eframe::egui::{
     text::{LayoutJob, TextFormat},
     *,
 };
-use loom_core::{Align as Side, Language, Para, ParaKind, Style, lang};
+use loom_core::{Align as Side, Language, NOTE, Para, ParaKind, Script, Style, lang};
 use loom_io::{
     Edition, Section, SectionKind,
-    export::{PdfOptions, PdfTheme},
+    export::{
+        PdfOptions, PdfTheme,
+        measures::{self, FrontPage, Leaf},
+    },
 };
 use std::{ops::Range, sync::Arc};
 
@@ -51,6 +54,8 @@ pub struct Sheets {
     /// The page on which the story begins.
     pub story: usize,
     pub print: bool,
+    /// The book is read from right to left, and so is an opened one.
+    pub mirrored: bool,
 }
 
 struct Setter<'a> {
@@ -74,8 +79,8 @@ impl Sheets {
         pdf: &PdfOptions,
         width: f32,
     ) -> Option<Self> {
-        let look = Look::of(format, pdf, edition.language)?;
-        let scale = width / look.page.x;
+        let look = Look::of(format, pdf, edition)?;
+        let scale = width / look.leaf.width;
         let mut s =
             Setter { ui, look, scale, language: edition.language, ink: t.ink, pages: vec![], line: 0 };
         let mut story = None;
@@ -102,19 +107,22 @@ impl Sheets {
         }
         s.pages.truncate(PAGES);
         Some(Self {
-            size: s.look.page * scale,
-            inner: s.look.inner * scale,
-            outer: s.look.outer * scale,
+            size: vec2(s.look.leaf.width, s.look.leaf.height) * scale,
+            inner: s.look.leaf.inner * scale,
+            outer: s.look.leaf.outer * scale,
             story: story.unwrap_or(0).min(s.pages.len().saturating_sub(1)),
             print: s.look.print.is_some(),
+            mirrored: s.language.rtl(),
             pages: s.pages,
         })
     }
 
-    /// The pages of an opened book: the first one is on the right.
+    /// The pages of an opened book, from left to right. The first one is on the right, or on the
+    /// left if the book is `mirrored`.
     pub fn spread(&self, number: usize) -> [Option<usize>; 2] {
-        let right = if self.print { 2 * number } else { 2 * number + 1 };
-        [right.checked_sub(1), Some(right)].map(|p| p.filter(|p| *p < self.pages.len()))
+        let later = if self.print { 2 * number } else { 2 * number + 1 };
+        let pages = [later.checked_sub(1), Some(later)].map(|p| p.filter(|p| *p < self.pages.len()));
+        if self.mirrored { [pages[1], pages[0]] } else { pages }
     }
     pub fn spreads(&self) -> usize {
         self.pages.len() / 2 + if self.print { 1 } else { self.pages.len() % 2 }
@@ -122,6 +130,11 @@ impl Sheets {
     pub fn spread_of(&self, page: usize) -> usize {
         if self.print { page.div_ceil(2) } else { page / 2 }
     }
+}
+/// The number of a footnote, "¹²".
+fn raised(number: usize) -> String {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    number.to_string().bytes().map(|d| DIGITS[usize::from(d - b'0')]).collect()
 }
 /// The base line of the first row, from the top of the text.
 fn base(text: &Galley) -> f32 {
@@ -132,6 +145,8 @@ impl Setter<'_> {
     fn format(&self, kind: Kind, style: Style, leading: f32) -> TextFormat {
         let italic = kind.italic != style.has(Style::ITALIC);
         let family = match (kind.garamond, italic) {
+            // The typeface of the print has no letters of these scripts.
+            _ if !self.western() => serif(),
             (true, _) => garamond(self.ui, italic),
             (false, true) => serif_italic(),
             (false, false) => serif(),
@@ -142,7 +157,8 @@ impl Setter<'_> {
         TextFormat {
             font_id: FontId::new(size, family),
             color: self.ink,
-            extra_letter_spacing: kind.caps.unwrap_or(0.0) * size,
+            // Arabic letters hold together.
+            extra_letter_spacing: if self.language.rtl() { 0.0 } else { kind.caps.unwrap_or(0.0) * size },
             line_height: Some(leading * self.scale),
             coords: VariationCoords::new([(b"wght", weight)]),
             underline: line(style.has(Style::UNDERLINE)),
@@ -158,7 +174,9 @@ impl Setter<'_> {
     /// A short text of one kind.
     fn plain(&self, text: &str, kind: Kind) -> Arc<Galley> {
         let text = if kind.caps.is_some() { lang::upper(self.language, text) } else { text.into() };
-        let job = LayoutJob::single_section(text, self.format(kind, Style::default(), kind.size * 1.25));
+        let format = self.format(kind, Style::default(), kind.size * 1.25);
+        let text = wrapped(self.ui.ctx(), &text, &format, self.look.measure() * self.scale).into_owned();
+        let job = LayoutJob::single_section(text, format);
         self.set(job, self.look.measure(), false)
     }
 
@@ -181,7 +199,7 @@ impl Setter<'_> {
         self.pages.len() - 1
     }
     fn y(&self, line: usize) -> f32 {
-        (self.look.first + line as f32 * self.look.leading) * self.scale
+        (self.look.leaf.first + line as f32 * self.look.leaf.leading) * self.scale
     }
 
     /// Places rows that stand together, with the base line of the first one on `line`.
@@ -204,7 +222,18 @@ impl Setter<'_> {
         }
     }
     fn align(&self) -> Side {
-        if self.look.centred { Side::Center } else { Side::Left }
+        if self.look.centred { Side::Center } else { self.mirrored(Side::Left) }
+    }
+    /// The side of a page in a book that is read from right to left.
+    fn mirrored(&self, side: Side) -> Side {
+        match side {
+            Side::Left if self.language.rtl() => Side::Right,
+            Side::Right if self.language.rtl() => Side::Left,
+            side => side,
+        }
+    }
+    fn western(&self) -> bool {
+        matches!(self.language.script(), Script::Latin | Script::Cyrillic | Script::Greek)
     }
     /// A heading at the next free line. It takes as many lines as it needs.
     fn heading(&mut self, text: &str, kind: Kind, align: Side) {
@@ -212,57 +241,66 @@ impl Setter<'_> {
             return;
         }
         let set = self.plain(text.trim(), kind);
-        let high = (set.size().y / self.scale / self.look.leading).ceil() as usize;
+        let high = (set.size().y / self.scale / self.look.leaf.leading).ceil() as usize;
         self.place(set, self.line, align);
         self.line += high.max(1);
     }
 
+    /// One group of lines on the title page of a printed book: `above` free lines, then the text,
+    /// whose first line is `high` lines high.
+    fn group(&mut self, text: &str, kind: Kind, above: usize, high: usize) {
+        if !text.trim().is_empty() {
+            self.line += above + high - 1;
+            self.heading(text, kind, self.align());
+        }
+    }
+
     fn title_page(&mut self, edition: &Edition) {
         let info = &edition.info;
-        self.open(true);
-        let (align, body) = (self.align(), self.look.body);
-        let big = if self.look.joined { body.scaled(2.1) } else { self.look.title.scaled(1.35) };
-        self.line = self.look.lines / 4;
-        self.heading(&info.series, body.italic().scaled(1.1), align);
-        self.line += 1;
-        self.heading(&info.title, big, align);
-        self.heading(&info.subtitle, body.italic().scaled(1.3), align);
-        self.line += 2;
-        let author = if self.look.print.is_some() { body.caps(0.12).scaled(1.2) } else { body.scaled(1.2) };
-        self.heading(&info.author, author, align);
-        self.line = self.line.max(self.look.lines.saturating_sub(1));
+        let (align, body, title) = (self.align(), self.look.body, self.look.title);
+        let slanted = if self.western() { body.italic() } else { body };
+        if self.look.print.is_some() {
+            // A page with the title alone comes first.
+            if !info.title.trim().is_empty() {
+                self.open(true);
+                self.line = self.look.above;
+                self.group(&info.title, title.scaled(0.72), 0, 2);
+            }
+            self.open(true);
+            self.line = self.look.above;
+            self.group(&info.series, slanted.scaled(1.1), 0, 1);
+            self.group(&info.title, title.scaled(1.35), 0, 3);
+            self.group(&info.subtitle, slanted.scaled(1.3), 0, 2);
+            self.group(&info.author, body.caps(0.12).scaled(1.2), 3, 2);
+        } else {
+            self.open(true);
+            let big = if self.look.joined { body.scaled(2.1) } else { title.scaled(1.35) };
+            self.line = self.look.leaf.lines / 4;
+            self.heading(&info.series, slanted.scaled(1.1), align);
+            self.line += 1;
+            self.heading(&info.title, big, align);
+            self.heading(&info.subtitle, slanted.scaled(1.3), align);
+            self.line += 2;
+            self.heading(&info.author, body.scaled(1.2), align);
+        }
+        self.line = self.line.max(self.look.leaf.lines.saturating_sub(1));
         self.heading(&info.publisher, body, align);
     }
 
     /// What editors look for: whom to write to, how long it is, and the title.
     fn front_page(&mut self, edition: &Edition) {
-        let info = &edition.info;
-        let (author, body) = (info.author.trim(), self.look.body);
+        let FrontPage { contact, length, title, author } = measures::front_page(edition);
+        let body = self.look.body;
         self.open(false);
-        let story = edition.sections.iter().filter(|s| s.kind == SectionKind::Chapter);
-        let words: usize = story.flat_map(|s| &s.paras).map(|p| p.word_count()).sum();
-        let step = match words {
-            0..1_000 => 10,
-            1_000..10_000 => 100,
-            _ => 1_000,
-        };
-        // Like the file, in the language of the book.
-        let words = (words + step / 2) / step * step;
-        let words = within(self.language, || {
-            count!(words, "About {n} word", "About {n} words##on the first page of a manuscript")
-        });
-        let set = self.plain(&words, body);
-        self.place(set, 0, Side::Right);
-        let contact = Some(info.contact.trim()).filter(|c| !c.is_empty()).unwrap_or(author);
-        let set = self.plain(contact, body);
-        self.place(set, 0, Side::Left);
-        self.line = self.look.lines / 2 - 1;
-        self.heading(&info.title, body.scaled(1.2), Side::Center);
-        self.heading(&info.subtitle, body, Side::Center);
-        if !author.is_empty() {
-            let by = within(self.language, || tr!("by {author}##below the title of a book", author = author));
-            self.heading(&by, body, Side::Center);
+        for (text, side) in [(length, Side::Right), (contact, Side::Left)] {
+            let set = self.plain(&text, body);
+            let side = self.mirrored(side);
+            self.place(set, 0, side);
         }
+        self.line = self.look.leaf.lines / 2 - 1;
+        self.heading(&title, body.scaled(1.2), Side::Center);
+        self.heading(&edition.info.subtitle, body, Side::Center);
+        self.heading(&author, body, Side::Center);
     }
 
     /// Returns its first page.
@@ -272,23 +310,31 @@ impl Setter<'_> {
         let mut kind = self.look.body;
         match section.kind {
             Copyright => {
-                kind = kind.scaled(0.85);
-                self.line = self.look.lines / 2;
+                kind = kind.scaled(0.8);
+                self.line = if self.look.print.is_some() { 0 } else { self.look.leaf.lines / 2 };
             }
             Dedication | Epigraph => {
-                kind = kind.scaled(1.05).italic();
-                self.line = self.look.lines / 4;
+                kind = kind.scaled(1.05);
+                kind.italic = self.western();
+                self.line = self.look.leaf.lines / 4;
             }
             _ => self.head(section),
         }
         let story = matches!(section.kind, Part | Chapter | Acknowledgements | AboutAuthor);
         self.paras(&section.paras, kind, story);
+        if section.kind == Copyright && self.look.print.is_some() && self.pages.len() == from + 1 {
+            // It stands at the bottom of the page.
+            let left = self.look.leaf.lines.saturating_sub(self.line) as f32;
+            let down = left * self.look.leaf.leading * self.scale;
+            self.pages[from].pieces.iter_mut().for_each(|p| p.at.y += down);
+        }
         from
     }
 
     fn head(&mut self, section: &Section) {
         let part = section.kind == SectionKind::Part;
-        self.line = self.look.above + if part { self.look.lines / 8 } else { 0 };
+        let sink = if part && self.look.print.is_some() { self.look.leaf.lines / 8 } else { 0 };
+        self.line = self.look.above + sink;
         let align = self.align();
         if self.look.joined {
             self.heading(&section.heading(), self.look.title, align);
@@ -298,7 +344,7 @@ impl Setter<'_> {
                 self.heading(&section.number, self.look.number, align);
             }
             if self.look.print == Some(PdfTheme::Modern) && !section.heading().is_empty() {
-                let y = self.y(self.line) - 0.35 * self.look.leading * self.scale;
+                let y = self.y(self.line) - 0.35 * self.look.leaf.leading * self.scale;
                 let width = self.look.measure() * self.scale;
                 self.page().rules.push((0.0, width, y));
                 self.line += 1;
@@ -307,12 +353,14 @@ impl Setter<'_> {
             let main = if section.title.is_empty() { &section.number } else { &section.title };
             self.heading(main, self.look.title, align);
         }
-        self.line = (self.line + 1).max(self.look.text_at).min(self.look.lines.saturating_sub(2));
+        self.line = (self.line + 1).max(self.look.text_at + sink).min(self.look.leaf.lines.saturating_sub(2));
     }
 
     fn paras(&mut self, paras: &[Arc<Para>], kind: Kind, story: bool) {
         let mut fresh = true;
+        let mut notes = 0;
         for (i, para) in paras.iter().enumerate() {
+            let para = &self.shown(para, story, &mut notes);
             if self.pages.len() > PAGES {
                 return;
             }
@@ -325,7 +373,9 @@ impl Setter<'_> {
                 ParaKind::Heading(_) => {
                     self.line += 1;
                     self.need(3);
-                    self.heading(&para.text, self.look.body.scaled(1.2).italic(), self.align());
+                    let mut kind = self.look.body.scaled(1.2);
+                    kind.italic = self.western();
+                    self.heading(&para.text, kind, self.align());
                     fresh = true;
                     continue;
                 }
@@ -342,18 +392,40 @@ impl Setter<'_> {
             let cap = i == 0 && story && self.look.print == Some(PdfTheme::Romantic);
             if !(cap && self.drop_cap(para, kind)) {
                 let start = matches!(para.align, Side::Auto | Side::Left);
-                if fresh || !story || !start || para.kind != ParaKind::Body {
+                let indent = match para.kind {
+                    ParaKind::Body if story && start => self.look.first_line(self.language, para, !fresh),
+                    _ => 0.0,
+                };
+                if indent == 0.0 {
                     self.flow(para, kind, 0.0, usize::MAX, 0);
                 } else {
-                    self.beside(para, kind, self.look.indent, 1, 0);
+                    self.beside(para, kind, indent, 1, 0);
                 }
             }
             fresh = false;
         }
     }
+    /// The paragraph as it stands on the page: the signs of the footnotes are numbers, and a
+    /// dedication stands like a heading.
+    fn shown(&self, para: &Para, story: bool, notes: &mut usize) -> Para {
+        let mut out = para.like();
+        for (range, format) in para.segments() {
+            for (i, part) in para.text[range].split(NOTE).enumerate() {
+                if i > 0 {
+                    *notes += 1;
+                    out.push(&raised(*notes), format);
+                }
+                out.push(part, format);
+            }
+        }
+        if out.align == Side::Auto && !story {
+            out.align = self.align();
+        }
+        out
+    }
     /// Turns the page if fewer lines are left.
     fn need(&mut self, lines: usize) {
-        if self.line + lines > self.look.lines {
+        if self.line + lines > self.look.leaf.lines {
             self.turn();
         }
     }
@@ -366,7 +438,7 @@ impl Setter<'_> {
             let ends = [(middle - half) * self.scale, (middle + half) * self.scale];
             self.page().rules.push((ends[0], ends[1], y));
         } else {
-            let sign = self.plain(self.look.ornament, self.look.body.scaled(1.1));
+            let sign = self.plain(self.look.ornament, self.look.body.scaled(1.2));
             self.place(sign, line, Side::Center);
         }
         self.line += 3;
@@ -375,17 +447,20 @@ impl Setter<'_> {
     /// Running text from the byte `from` on, over as many pages as it needs, at most `most`
     /// rows. Returns the text and how many of its rows were used.
     fn flow(&mut self, para: &Para, kind: Kind, left: f32, most: usize, from: usize) -> (Arc<Galley>, usize) {
-        let align = para.align;
+        let rtl = is_rtl(&para.text, self.language.rtl());
+        let align = if rtl && para.align == Side::Auto { Side::Right } else { para.align };
         let quote = para.kind == ParaKind::Quote;
+        let side = 1.8 * self.look.body.size;
+        // On the side where the lines begin.
         let left = left
-            + if quote || matches!(para.kind, ParaKind::Bullet | ParaKind::Numbered) { 18.0 } else { 0.0 };
+            + if quote || matches!(para.kind, ParaKind::Bullet | ParaKind::Numbered) { side } else { 0.0 };
         let mut end = (from + LONGEST).min(para.text.len());
         while !para.text.is_char_boundary(end) {
             end -= 1;
         }
         let mut job = LayoutJob::default();
         let mut at = from;
-        let format = |style| self.format(kind, style, self.look.leading);
+        let format = |style| self.format(kind, style, self.look.leaf.leading);
         let add = |job: &mut LayoutJob, range: Range<usize>, style| {
             if let Some(text) = para.text.get(range).filter(|s| !s.is_empty()) {
                 job.append(text, 0.0, format(style));
@@ -402,20 +477,41 @@ impl Setter<'_> {
             }
         }
         add(&mut job, at..end, Style::default());
-        let width = self.look.measure() - left - if quote { 18.0 } else { 0.0 };
+        let width = self.look.measure() - left - if quote { side } else { 0.0 };
+        if has_rtl(&job.text) {
+            // Its lines are put in order first, all in one format.
+            let format = format(Style::default());
+            let text = wrapped(self.ui.ctx(), &job.text, &format, width * self.scale).into_owned();
+            job = LayoutJob::single_section(text, format);
+        }
         let set = self.set(job, width, self.look.justified && align == Side::Auto);
         let count = set.rows.len().min(most);
-        let row_high = self.look.leading * self.scale;
-        let inset = left * self.scale + Self::aligned(align, width * self.scale, set.size().x);
+        let row_high = self.look.leaf.leading * self.scale;
+        let start = if rtl { self.look.measure() - left - width } else { left } * self.scale;
+        let room = width * self.scale;
+        let x = |row: usize| start + Self::aligned(align, room, set.rows[row].row.size.x);
         let mut row = 0;
         while row < count && self.pages.len() <= PAGES {
-            if self.line >= self.look.lines {
+            if self.line >= self.look.leaf.lines {
                 self.turn();
             }
-            let take = (self.look.lines - self.line).min(count - row);
+            let take = (self.look.leaf.lines - self.line).min(count - row);
             let top = self.y(self.line) - base(&set) - row as f32 * row_high;
-            let at = pos2(inset, top);
-            self.page().pieces.push(Piece { text: set.clone(), at, rows: row..row + take });
+            if matches!(align, Side::Auto | Side::Left) {
+                self.page().pieces.push(Piece {
+                    text: set.clone(),
+                    at: pos2(start, top),
+                    rows: row..row + take,
+                });
+            } else {
+                for row in row..row + take {
+                    self.page().pieces.push(Piece {
+                        text: set.clone(),
+                        at: pos2(x(row), top),
+                        rows: row..row + 1,
+                    });
+                }
+            }
             row += take;
             self.line += take;
         }
@@ -426,25 +522,51 @@ impl Setter<'_> {
     /// with an indent, which justified text cannot have by itself.
     fn beside(&mut self, para: &Para, kind: Kind, left: f32, rows: usize, start: usize) {
         let (first, rows) = self.flow(para, kind, left, rows, start);
-        let used: usize = first.rows.iter().take(rows).map(|r| r.char_count_including_newline().0).sum();
-        let from = para.text[start..].char_indices().nth(used).map_or(para.text.len(), |c| start + c.0);
+        let from = start + self.used(&para.text[start..], &first.rows[..rows]);
         if from < para.text.len() {
             self.flow(para, kind, 0.0, usize::MAX, from);
         }
     }
+    /// How many bytes of the text stand in its first rows.
+    fn used(&self, text: &str, rows: &[epaint::text::PlacedRow]) -> usize {
+        let after = |count: usize| text.char_indices().nth(count).map_or(text.len(), |c| c.0);
+        if !matches!(self.language.script(), Script::Arabic | Script::Devanagari) && !has_rtl(text) {
+            return after(rows.iter().map(|r| r.char_count_including_newline().0).sum());
+        }
+        // Letters that join have more or fewer signs than characters, but the spaces stay.
+        let is_space = |c: char| c == ' ';
+        let signs = || rows.iter().flat_map(|r| &r.glyphs).map(|g| g.chr);
+        let breaks = rows.iter().filter(|r| r.ends_with_newline).count();
+        let spaces = signs().filter(|c| is_space(*c)).count() + breaks;
+        let at = match spaces.checked_sub(1) {
+            Some(last) => text.match_indices(is_space).nth(last).map_or(text.len(), |s| s.0 + 1),
+            None => 0,
+        };
+        match signs().next_back() {
+            // The line ends with a hyphen or a dash.
+            Some(c) if !is_space(c) && breaks == 0 => {
+                text[at..].find(c).map_or(text.len(), |found| at + found + c.len_utf8())
+            }
+            _ => at,
+        }
+    }
 
-    /// The first letter over two lines, with the text beside it. `false` if there is no letter.
+    /// The first letter over three lines, with the text beside it. `false` if there is no letter.
     fn drop_cap(&mut self, para: &Para, kind: Kind) -> bool {
-        let Some(first) = para.text.chars().next().filter(|c| c.is_alphabetic()) else { return false };
-        if para.kind != ParaKind::Body || para.text.chars().count() < 120 {
+        let Some(first) = para.text.chars().next().filter(|c| c.is_uppercase() || c.is_lowercase()) else {
+            return false;
+        };
+        if para.kind != ParaKind::Body || para.text.chars().count() < 180 || !self.western() {
             return false;
         }
-        self.need(3);
-        let cap = self.plain(&first.to_string(), Kind { size: self.look.leading * 2.1, ..kind });
+        self.need(4);
+        // Its capitals are 0.65 of the size high.
+        let size = 2.0 * self.look.leaf.leading / 0.65 + kind.size;
+        let cap = self.plain(&first.to_string(), Kind { size, ..kind });
         let wide = cap.size().x / self.scale + 2.5;
         let line = self.line;
-        self.place(cap, line + 1, Side::Left);
-        self.beside(para, kind, wide, 2, first.len_utf8());
+        self.place(cap, line + 2, Side::Left);
+        self.beside(para, kind, wide, 3, first.len_utf8());
         true
     }
 
@@ -459,30 +581,27 @@ impl Setter<'_> {
                 (false, true) => Side::Right,
                 (false, false) => Side::Left,
             };
-            let Look { body, first, leading, lines, print, .. } = self.look;
-            match print {
-                Some(theme) if section.kind != SectionKind::Part => {
-                    self.edge(index, &number, body.scaled(0.92), first + (lines + 1) as f32 * leading, side);
+            let side = self.mirrored(side);
+            let Look { body, folio, running_head, .. } = self.look;
+            let Leaf { first, leading, lines, .. } = self.look.leaf;
+            match self.look.print {
+                Some(_) if section.kind != SectionKind::Part => {
+                    self.edge(index, &number, folio, first + (lines + 1) as f32 * leading, side);
                     if index > from {
                         let head = Some(info.author.trim()).filter(|a| !a.is_empty() && !right);
-                        let kind = match theme {
-                            PdfTheme::Romantic => body.scaled(0.92).italic(),
-                            _ => body.scaled(0.85).caps(0.09),
-                        };
                         self.edge(
                             index,
                             head.unwrap_or(info.title.trim()),
-                            kind,
+                            running_head,
                             first - 2.0 * leading,
                             side,
                         );
                     }
                 }
-                None if self.look.ornament == "#" => {
-                    let name = info.author.split_whitespace().last().unwrap_or("");
-                    let head = [name, &lang::upper(self.language, info.title.trim()), &number];
-                    let head: Vec<_> = head.into_iter().filter(|s| !s.is_empty()).collect();
-                    self.edge(index, &head.join(" / "), body, 44.0, Side::Right);
+                None if self.look.manuscript => {
+                    let head = measures::running_head(edition) + &number;
+                    let side = self.mirrored(Side::Right);
+                    self.edge(index, &head, body, 44.0, side);
                 }
                 _ => {}
             }
@@ -498,65 +617,4 @@ impl Setter<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        sample,
-        theme::{ThemeKind, install_fonts},
-    };
-    use loom_core::Book;
-
-    /// The pages of a format, as she would see them.
-    fn pages(book: &Book, format: Format, pdf: PdfOptions) -> Sheets {
-        let ctx = Context::default();
-        install_fonts(&ctx);
-        let edition = Edition::of(book, book.first());
-        let mut out = None;
-        for _ in 0..3 {
-            let made = |ui: &mut Ui| {
-                out = Sheets::new(ui, &Theme::of(ThemeKind::Light), &edition, format, &pdf, 250.0);
-            };
-            ctx.run_ui(RawInput::default(), made).textures_delta.clear();
-        }
-        out.unwrap()
-    }
-    fn words(page: &Page) -> String {
-        let rows = page.pieces.iter().flat_map(|p| &p.text.rows[p.rows.clone()]);
-        rows.map(|r| r.text() + " ").collect()
-    }
-
-    #[test]
-    fn the_story_begins_on_a_right_page_and_no_word_is_lost() {
-        let mut b = sample::book();
-        let first = b.scenes()[0];
-        let long: String = (0..2000).map(|i| format!("w{i} ")).collect();
-        b.node_mut(first).text = long.trim().into();
-        for theme in [PdfTheme::Classic, PdfTheme::Modern, PdfTheme::Romantic] {
-            let sheets = pages(&b, Format::Pdf, PdfOptions { theme, ..PdfOptions::default() });
-            assert_eq!(sheets.story % 2, 0, "{theme:?}");
-            assert_eq!(sheets.spread(sheets.spread_of(sheets.story))[1], Some(sheets.story));
-            let text: String = sheets.pages.iter().map(words).collect();
-            let missing: Vec<_> =
-                (1..2000).filter(|i| !text.split_whitespace().any(|w| w == format!("w{i}"))).collect();
-            assert!(missing.is_empty(), "{theme:?}: {missing:?}");
-        }
-    }
-
-    #[test]
-    fn text_stays_on_the_page() {
-        for format in [Format::Manuscript, Format::Reading, Format::Epub, Format::Pdf] {
-            let sheets = pages(&sample::book(), format, PdfOptions::default());
-            assert!(sheets.pages.len() > 2);
-            let measure = sheets.size.x - sheets.inner - sheets.outer;
-            for page in &sheets.pages {
-                for piece in &page.pieces {
-                    for row in &piece.text.rows[piece.rows.clone()] {
-                        let (x, y) = (piece.at.x + row.row.size.x, piece.at.y + row.pos.y);
-                        assert!(piece.at.x > -1.0 && x < measure + 2.0, "{format:?} {x} {measure}");
-                        assert!(y > 0.0 && y + row.row.size.y < sheets.size.y, "{format:?} {y}");
-                    }
-                }
-            }
-        }
-    }
-}
+mod tests;

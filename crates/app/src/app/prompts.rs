@@ -107,13 +107,12 @@ pub fn explain(error: &StoreError) -> (String, String) {
     let (head, body) = match error {
         StoreError::NeedsPassword => (tr("This book has a password"), tr("Type its password to open it.")),
         StoreError::WrongPassword => (tr("The password is not right"), tr("Try it again.")),
-        StoreError::Damaged(what) => {
-            let body = tr!(
-                "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})",
-                details = what
-            );
-            return (tr("This book is damaged").into(), body);
-        }
+        StoreError::Damaged(_) => (
+            tr("This book is damaged"),
+            tr(
+                "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine.",
+            ),
+        ),
         StoreError::TooNew => (
             tr("This book needs a newer StoryLoom"),
             tr(
@@ -153,6 +152,17 @@ pub fn explain(error: &StoreError) -> (String, String) {
                 tr("StoryLoom may not use this folder"),
                 tr(
                     "The system does not allow it to read or write there. Choose another folder, or allow it in the settings of the system.",
+                ),
+            ),
+            ErrorKind::FileTooLarge => (
+                tr("This book is too big"),
+                tr("It cannot be saved like this. Take out some pictures or use smaller copies of them."),
+            ),
+            // Not from the system: the words are in English and help nobody.
+            _ if e.raw_os_error().is_none() => (
+                tr("The file cannot be used"),
+                tr(
+                    "Something went wrong inside StoryLoom. Save the book in another place, then start the program again.",
                 ),
             ),
             _ => {
@@ -474,5 +484,21 @@ impl App {
                 ui.label(widgets::text(text, 14.0, 500.0, t.text));
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_are_told_in_her_words() {
+        let too_big = explain(&StoreError::Io(ErrorKind::FileTooLarge.into()));
+        assert_eq!(too_big.0, "This book is too big");
+        let damaged = explain(&StoreError::Damaged("unexpected end of file".into()));
+        let inside = explain(&StoreError::Io(std::io::Error::other("unexpected end of file")));
+        for (head, body) in [damaged, inside] {
+            assert!(!head.contains("unexpected") && !body.contains("unexpected"), "{body}");
+        }
     }
 }

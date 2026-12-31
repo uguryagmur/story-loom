@@ -8,7 +8,7 @@ use crate::{
     views::publish::books::{Shelved, shelf},
 };
 use jiff::civil::Date;
-use loom_core::{Book, Counts, Day, NodeId, NodeKind, Rgb, progress};
+use loom_core::{Book, Counts, Day, Language, NodeId, NodeKind, Rgb, progress};
 
 /// Weeks in the calendar.
 pub const WEEKS: usize = 53;
@@ -40,6 +40,8 @@ pub struct Volume {
 
 #[derive(Default)]
 pub struct Facts {
+    /// It decides whether words or characters are counted.
+    pub language: Language,
     /// The books that are looked at: one, or all of the series.
     pub books: Vec<Volume>,
     pub words: usize,
@@ -99,6 +101,7 @@ impl Facts {
         let pace = pace(&days);
         let left = goal.map_or(0, |g| g.saturating_sub(words));
         Self {
+            language: book.language,
             longest: days.chunk_by(|a, b| (a.1.added > 0) == (b.1.added > 0)).map(row).max().unwrap_or(0),
             arrival: arrival(today, left, pace),
             pace,
@@ -129,20 +132,32 @@ impl Facts {
     pub fn forecast(&self) -> Option<String> {
         let arrival = self.arrival?;
         let day = clock::spoken(&arrival.to_string());
-        let way = if self.shared {
-            count!(
+        let characters = self.language.counts_characters();
+        let way = match (self.shared, characters) {
+            (true, false) => count!(
                 self.pace,
                 "If you stay with this book at your pace of {n} word a day, you reach the goal around {day}.",
                 "If you stay with this book at your pace of {n} words a day, you reach the goal around {day}.",
                 day = day
-            )
-        } else {
-            count!(
+            ),
+            (true, true) => count!(
+                self.pace,
+                "If you stay with this book at your pace of {n} character a day, you reach the goal around {day}.",
+                "If you stay with this book at your pace of {n} characters a day, you reach the goal around {day}.",
+                day = day
+            ),
+            (false, false) => count!(
                 self.pace,
                 "At your pace of {n} word a day you reach the goal around {day}.",
                 "At your pace of {n} words a day you reach the goal around {day}.",
                 day = day
-            )
+            ),
+            (false, true) => count!(
+                self.pace,
+                "At your pace of {n} character a day you reach the goal around {day}.",
+                "At your pace of {n} characters a day you reach the goal around {day}.",
+                day = day
+            ),
         };
         let due = self.deadline.as_ref().and_then(|d| d.parse::<Date>().ok());
         let early = due.and_then(|due| usize::try_from(arrival.until(due).ok()?.get_days()).ok());
@@ -171,9 +186,23 @@ impl Facts {
         if self.words >= goal {
             return tr("You have reached your goal. What a moment!").into();
         }
-        let left = count!(goal - self.words, "{n} word to go.", "{n} words to go.");
+        let characters = self.language.counts_characters();
+        let left = match characters {
+            true => count!(
+                goal - self.words,
+                "{n} character to go.##length of a text",
+                "{n} characters to go.##length of a text"
+            ),
+            false => count!(goal - self.words, "{n} word to go.", "{n} words to go."),
+        };
         let Some(day) = self.deadline.as_deref().map(clock::spoken) else { return left };
         let then = match self.needed {
+            Some(n) if characters => count!(
+                n,
+                "{n} character a day gets you there by {day}.##length of a text",
+                "{n} characters a day get you there by {day}.##length of a text",
+                day = day
+            ),
             Some(n) => count!(
                 n,
                 "{n} word a day gets you there by {day}.",

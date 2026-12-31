@@ -9,7 +9,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, LabelId, Sheet, SheetKind, lang};
+use loom_core::{Book, LabelId, Sheet, SheetKind, find::Words, lang};
 use std::collections::{BTreeSet, HashMap};
 
 const ROW: f32 = 60.0;
@@ -97,8 +97,8 @@ impl List {
         self.labels.retain(|l| book.labels.contains_key(l));
         self.all = all(book, tab);
         self.scenes = scenes(book);
-        let wanted = lang::lower(book.language, self.query.trim());
-        let has = |s: &str| lang::lower(book.language, s).contains(&wanted);
+        let wanted = Words::new(&self.query, book.language);
+        let has = |s: &str| wanted.are_in(s);
         let passes = |item: &Item| match item {
             Item::Sheet(id) => book.sheets.get(id).is_some_and(|s| {
                 (self.labels.is_empty() || !self.labels.is_disjoint(&s.labels))

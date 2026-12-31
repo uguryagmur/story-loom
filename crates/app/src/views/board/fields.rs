@@ -6,6 +6,7 @@ use crate::{
     filter_bar::pick,
     i18n::{msg, tr},
     icons,
+    views::write::volume::goal_name,
     widgets::{self, Choice, Pick},
 };
 use eframe::egui::*;
@@ -185,9 +186,10 @@ pub fn input(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, id: NodeId, field: Field
     let n = cx.book.node(id);
     if field == Field::Goal {
         let mut goal = n.word_goal;
-        let r = widgets::number_field(ui, tr("Word goal"), tr("No goal"), &mut goal);
+        let (name, undo) = goal_name(cx.book.language);
+        let r = widgets::number_field(ui, name, tr("No goal"), &mut goal);
         if r.changed() {
-            cx.edit_run("word goal", None, |b| b.node_mut(id).word_goal = goal);
+            cx.edit_run(undo, None, |b| b.node_mut(id).word_goal = goal);
         }
         desk.take_focus(&r, field);
         return r;

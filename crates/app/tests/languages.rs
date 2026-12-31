@@ -54,6 +54,10 @@ fn collect(source: &str, out: &mut BTreeSet<Vec<String>>) {
         ("edit(", 1),
         ("edit_run(", 1),
         ("cx.field(", 1),
+        ("typed(", 1),
+        ("long_field(", 1),
+        ("each(", 1),
+        ("commit(", 1),
         ("count!(", 2),
     ] {
         for (at, _) in source.match_indices(call) {
@@ -62,8 +66,13 @@ fn collect(source: &str, out: &mut BTreeSet<Vec<String>>) {
             }
             let mut rest = source[at + call.len()..].trim_start();
             rest = rest.strip_prefix("cx, ").unwrap_or(rest);
-            // The first argument is something else.
-            if matches!(call, "cx.field(" | "tr_in(") {
+            // The first arguments are something else.
+            let others = match call {
+                "cx.field(" | "tr_in(" | "typed(" => 1,
+                "long_field(" => 2,
+                _ => 0,
+            };
+            for _ in 0..others {
                 rest = rest.split_once(',').map_or("", |r| r.1.trim_start());
             }
             if texts == 2 {
@@ -102,7 +111,10 @@ fn messages() -> BTreeSet<Vec<String>> {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                walk(&path, out);
+                // Tests in a folder of their own are not for anybody either.
+                if !path.ends_with("tests") {
+                    walk(&path, out);
+                }
             } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") {
                 collect(&fs::read_to_string(&path).unwrap().replace("\r\n", "\n"), out);
             }
@@ -238,5 +250,17 @@ fn one_and_several_are_the_same_sentence() {
             let plain = form.split("##").next().unwrap_or_default();
             assert_eq!(said(n), plain.replace("{n}", &n.to_string()));
         }
+    }
+}
+
+#[test]
+fn the_names_of_all_steps_are_found() {
+    let all = messages();
+    for label in ["synopsis", "before", "after", "field name", "field##undo", "highlight", "book title"] {
+        assert!(all.contains(&vec![label.to_string()]), "{label}");
+    }
+    // They mean other things in other places, so translators need to know which.
+    for label in ["move", "duplicate"] {
+        assert!(!all.contains(&vec![label.to_string()]), "{label}");
     }
 }

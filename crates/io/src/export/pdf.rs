@@ -2,6 +2,7 @@ mod bidi;
 mod breaks;
 mod design;
 mod draw;
+mod extent;
 mod flow;
 mod fonts;
 mod hyphen;
@@ -17,7 +18,9 @@ mod text;
 mod word;
 
 pub use signs::{Spot, Unprintable, unprintable};
+pub use text::first_line;
 
+use super::measures::{Leaf, Letters, Print};
 use crate::{Edition, FontFile, IoError};
 use loom_core::{Book, NodeId};
 
@@ -79,4 +82,26 @@ pub fn pdf(
         .ok_or_else(|| IoError::Failed("the fonts of the program are damaged".into()))?;
     let layout = layout::lay_out(book, &edition, &design, &fonts)?;
     draw::write(layout, &fonts, &edition.info)
+}
+
+/// See [`super::measures::print`].
+pub fn measures(edition: &Edition, options: &PdfOptions) -> Option<Print> {
+    let design = design::Design::new(options, edition.language).ok()?;
+    let design::Page { width, height, inner, outer, first, leading, lines, .. } =
+        extent::expected_page(edition, &design);
+    let letters = |kind: line::Type| Letters {
+        size: kind.size,
+        bold: kind.face.bold,
+        italic: kind.face.italic,
+        capitals: (kind.face.caps == fonts::Caps::All).then_some(kind.track),
+    };
+    Some(Print {
+        leaf: Leaf { width, height, inner, outer, first, leading, lines },
+        body: letters(design.body),
+        number: letters(design.number()),
+        title: letters(design.title()),
+        running_head: letters(design.running_head()),
+        folio: letters(design.folio()),
+        centred: design.centred(),
+    })
 }

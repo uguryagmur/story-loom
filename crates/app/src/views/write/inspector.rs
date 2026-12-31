@@ -4,7 +4,7 @@ mod book;
 mod group;
 mod summary;
 
-use super::{comments::Comments, volume::words_of};
+use super::{comments::Comments, volume};
 use crate::tree;
 use crate::{
     cx::Cx,
@@ -308,18 +308,20 @@ fn picker<K: Clone + PartialEq>(
 
 fn goal(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let t: Theme = cx.theme;
-    widgets::section(ui, &t, tr("Word goal"));
+    let language = cx.book.language;
+    let (name, undo) = volume::goal_name(language);
+    widgets::section(ui, &t, name);
     let mut goal = cx.book.node(id).word_goal;
-    let r = widgets::number_field(ui, tr("Word goal"), tr("No goal"), &mut goal);
+    let r = widgets::number_field(ui, name, tr("No goal"), &mut goal);
     if r.changed() {
-        cx.edit_run("word goal", None, |b| b.node_mut(id).word_goal = goal);
+        cx.edit_run(undo, None, |b| b.node_mut(id).word_goal = goal);
     }
     if let Some(goal) = goal {
         let words = cx.counts.words(cx.book, id);
         ui.add_space(2.0);
         let width = ui.available_width();
         widgets::progress(ui, &t, words as f32 / goal as f32, width);
-        let of = words_of(&widgets::number(words), goal as usize);
+        let of = volume::length_of(language, &widgets::number(words), goal as usize);
         ui.label(widgets::text(of, 11.5, 400.0, t.muted));
     }
 }

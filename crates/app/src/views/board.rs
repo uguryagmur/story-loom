@@ -143,7 +143,7 @@ impl BoardView {
                         }
                     });
                 }
-                Mode::Outline => self.outline.columns.menu(ui, &t),
+                Mode::Outline => self.outline.columns.menu(ui, &t, cx.book.language),
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let add = widgets::primary(ui, &t, icons::PLUS, tr("Add##verb"));

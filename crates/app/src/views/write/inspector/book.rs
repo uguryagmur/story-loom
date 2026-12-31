@@ -17,7 +17,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     ui.spacing_mut().item_spacing.y = 5.0;
     ui.add_space(6.0);
     let scenes = volume::scenes(cx.book.scenes_in(id).len());
-    let words = volume::words(cx.counts.words(cx.book, id));
+    let words = volume::length(cx.book.language, cx.counts.words(cx.book, id));
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
         volume::spine(ui.painter(), &t, rect, t.tint(tree::color_of(cx.book, id)));
@@ -56,7 +56,14 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     }
     let written = cx.counts.words(cx.book, id);
     if let Some(words) = progress::words_per_day(cx.book, id, &clock::today(), written).filter(|w| *w > 0) {
-        let pace = count!(words as usize, "{n} word a day until then", "{n} words a day until then");
+        let pace = match cx.book.language.counts_characters() {
+            true => count!(
+                words as usize,
+                "{n} character a day until then##length of a text",
+                "{n} characters a day until then##length of a text"
+            ),
+            false => count!(words as usize, "{n} word a day until then", "{n} words a day until then"),
+        };
         ui.label(widgets::text(pace, 11.5, 400.0, t.muted));
     }
     include(ui, cx, id);

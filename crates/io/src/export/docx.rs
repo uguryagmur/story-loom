@@ -3,10 +3,11 @@ mod inner;
 mod run;
 mod style;
 
+use super::measures::{FrontPage, Leaf};
 use super::{Parts, escape, family_first, pack, title_of};
 use crate::{Edition, IoError, SectionKind, words::words};
 use body::{Body, Remarked};
-use loom_core::{Book, Comment, Edit, NodeId, Para, lang};
+use loom_core::{Book, Comment, Edit, Language, NodeId, Para, lang};
 use run::text_runs;
 use std::fmt::Write;
 use style::Layout;
@@ -138,8 +139,8 @@ fn properties(edition: &Edition, layout: &Layout) -> String {
     )
 }
 
-/// Contact details and word count at the top, title and author in the middle.
-fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
+/// The words of the first page of a manuscript.
+pub fn front(edition: &Edition) -> FrontPage {
     let own = words(edition.language);
     let author = edition.info.author.trim();
     let contact = match edition.info.contact.trim() {
@@ -148,10 +149,27 @@ fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
     };
     let chapters = edition.sections.iter().filter(|s| s.kind == SectionKind::Chapter);
     let count = |p: &Para| if own.in_characters { characters(p) } else { p.word_count() };
-    let words = match rounded(chapters.flat_map(|s| &s.paras).map(|p| count(p)).sum()) {
+    let length = match rounded(chapters.flat_map(|s| &s.paras).map(|p| count(p)).sum()) {
         0 => String::new(),
         n => own.length.replace("{n}", &thousands(n, own.thousands)),
     };
+    FrontPage {
+        contact: contact.into(),
+        length,
+        title: title_of(edition).into(),
+        author: if author.is_empty() { String::new() } else { own.by.replace("{name}", author) },
+    }
+}
+
+/// The page for a book in this language, and what stands between its scenes.
+pub fn page_of(language: Language, style: DocxStyle) -> (Leaf, &'static str) {
+    let layout = Layout { style, language, has_parts: false, title_page: false };
+    (layout.leaf(), layout.scene_break())
+}
+
+/// Contact details and word count at the top, title and author in the middle.
+fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
+    let FrontPage { contact, length: words, title, author } = front(edition);
     let mut lines = 0;
     for (i, line) in contact.lines().chain(contact.is_empty().then_some("")).enumerate() {
         let count = if i == 0 && !words.is_empty() { format!("\t{words}") } else { String::new() };
@@ -160,13 +178,13 @@ fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
     }
     // One line of contact details is about 276 twips high.
     let before = (layout.text_height() / 2).saturating_sub(700 + lines * 276).max(480);
-    body.line("Title", Some(before), title_of(edition));
+    body.line("Title", Some(before), &title);
     let subtitle = edition.info.subtitle.trim();
     if !subtitle.is_empty() {
         body.line("Subtitle", None, subtitle);
     }
     if !author.is_empty() {
-        body.line("Author", None, &own.by.replace("{name}", author));
+        body.line("Author", None, &author);
     }
     body.new_page();
 }
@@ -199,7 +217,7 @@ fn thousands(n: usize, mark: &str) -> String {
 }
 
 /// "Yılmaz / GECE TRENİ / ", before the page number.
-fn running_head(edition: &Edition) -> String {
+pub fn running_head(edition: &Edition) -> String {
     let title = title_of(edition);
     let title = title.split_once([':', '：']).map_or(title, |(main, _)| main).trim();
     let mut short = String::new();

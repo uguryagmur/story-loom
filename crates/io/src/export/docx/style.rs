@@ -1,7 +1,7 @@
 //! The look of the document: page, styles, lists. Lengths are twips (1/20 point).
 
 use super::super::{hyphenated, indent, slanted};
-use super::{DocxStyle, HEAD, W};
+use super::{DocxStyle, HEAD, Leaf, W};
 use loom_core::{Language, Screen, Script};
 use std::fmt::Write;
 
@@ -107,10 +107,10 @@ impl Layout {
         let first = if more.contains("w:hanging") { "" } else { " w:firstLine=\"0\"" };
         format!("<w:ind{more}{characters}{first}/>")
     }
-    /// Whether breaks between scenes are a "#", as manuscripts in English have them.
-    pub fn hash_breaks(&self) -> bool {
-        self.style == DocxStyle::Manuscript
-            && matches!(self.language, Language::EnglishUs | Language::EnglishUk | Language::Turkish)
+    /// Between two scenes. Manuscripts in English have a "#".
+    pub fn scene_break(&self) -> &'static str {
+        let hash = matches!(self.language, Language::EnglishUs | Language::EnglishUk | Language::Turkish);
+        if hash && self.style == DocxStyle::Manuscript { "#" } else { "* * *" }
     }
     pub fn text_width(&self) -> u32 {
         let p = self.paper();
@@ -119,6 +119,28 @@ impl Layout {
     pub fn text_height(&self) -> u32 {
         let p = self.paper();
         p.height - 2 * p.edge
+    }
+    /// The page in points.
+    pub fn leaf(&self) -> Leaf {
+        let Page { width, height, side, edge } = self.paper();
+        let points = |twips: u32| twips as f32 / 20.0;
+        let Lines { height: line, exact } = self.lines();
+        let size = self.size() as f32 / 2.0;
+        // "Single" is about 1.15 times the size of the letters.
+        let leading = if exact { points(line) } else { line as f32 / 240.0 * size * 1.15 };
+        Leaf {
+            width: points(width),
+            height: points(height),
+            inner: points(side),
+            outer: points(side),
+            first: points(edge) + size,
+            leading,
+            lines: (points(self.text_height()) / leading) as usize,
+        }
+    }
+    /// Of the running text, in half points.
+    fn size(&self) -> u32 {
+        if self.style == DocxStyle::Manuscript { 24 } else { 21 }
     }
     pub fn code(&self) -> &'static str {
         self.language.locale()
@@ -130,6 +152,10 @@ impl Layout {
 
     /// The settings of a section. The first one also has the header or footer, which the
     /// others take over.
+    ///
+    /// Every section says itself that its footnotes start at 1: Word ignores this in the settings of
+    /// the document. LibreOffice (26.8) shows "0" from the second chapter on, until its own setting
+    /// for footnotes is changed; what helps there numbers wrongly in Word.
     pub fn page(&self, first: bool) -> String {
         let Page { width, height, side, edge: margin } = self.paper();
         let edge = if self.style == DocxStyle::Manuscript { "header" } else { "footer" };
@@ -197,7 +223,7 @@ impl Layout {
             if book { reading } else { manuscript }
         }
         let Fonts { western, eastern, complex } = self.fonts();
-        let size = choose(book, 24, 21);
+        let size = self.size();
         let size_of_letter = size * 10;
         // Arabic letters look small beside others of the same size.
         let size_complex = if self.language.rtl() { size + 4 } else { size };

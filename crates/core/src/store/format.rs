@@ -85,10 +85,7 @@ struct Limited<W> {
 }
 impl<W: Write> Write for Limited<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.left = self
-            .left
-            .checked_sub(bytes.len() as u64)
-            .ok_or_else(|| io::Error::other("the book is too big to be saved"))?;
+        self.left = self.left.checked_sub(bytes.len() as u64).ok_or(io::ErrorKind::FileTooLarge)?;
         self.to.write_all(bytes)?;
         Ok(bytes.len())
     }
@@ -102,7 +99,7 @@ pub fn encode(book: &Book) -> io::Result<Zeroizing<Vec<u8>>> {
     mend_numbers(&mut book);
     let images: u64 = book.assets.values().map(|a| a.bytes.len() as u64).sum();
     if images > MAX_IMAGES {
-        return Err(io::Error::other("the pictures of the book are too big to be saved"));
+        return Err(io::ErrorKind::FileTooLarge.into());
     }
     // Room for a very long novel: a buffer that never moves leaves no text behind in memory.
     let out = Vec::with_capacity(images as usize + (8 << 20));

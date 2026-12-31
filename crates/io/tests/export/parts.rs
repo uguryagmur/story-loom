@@ -42,7 +42,12 @@ fn footnotes_are_footnotes_of_word() {
             "One</w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"1\"/>",
         ],
     );
-    has(doc, &["<w:footnotePr><w:numRestart w:val=\"eachSect\"/></w:footnotePr>"]);
+    // Word looks for it in every section, and nowhere else.
+    let sections: Vec<&str> = doc.split("<w:sectPr>").skip(1).collect();
+    assert!(sections.len() > 1);
+    for section in sections {
+        has(section, &["<w:footnotePr><w:numRestart w:val=\"eachSect\"/></w:footnotePr><w:type"]);
+    }
     has_not(doc, &["\u{fffc}", "First."]);
     for id in
         ["w:type=\"separator\" w:id=\"-1\"", "w:type=\"continuationSeparator\" w:id=\"0\"", "w:id=\"3\""]

@@ -12,7 +12,7 @@ use crate::tree::{self, Row};
 use crate::views::write::volume::{self, Length};
 use crate::{
     cx::{Command, Cx},
-    i18n::{count, tr},
+    i18n::tr,
     icons,
     theme::mix,
     widgets,
@@ -252,7 +252,7 @@ impl Outline {
             let mut info = WidgetInfo::labeled(
                 Role::Cell,
                 true,
-                tr!("{label}: {value}", label = column.name(), value = name),
+                tr!("{label}: {value}", label = column.name(cx.book.language), value = name),
             );
             info.current_text_value = Some(match column {
                 Column::Text(Field::Title) => name.clone(),
@@ -332,7 +332,8 @@ impl Outline {
             length = Length { words, goal: None };
         }
         let width = x.end() - x.start();
-        let words = widgets::line(ui, widgets::text(length.spoken(), 11.5, 450.0, t.muted), width);
+        let words =
+            widgets::line(ui, widgets::text(length.spoken(cx.book.language), 11.5, 450.0, t.muted), width);
         let bar = Rect::from_min_size(pos2(*x.start(), y + 9.0), vec2(words.size().x, 3.0));
         widgets::paint_line(ui, *x.start(), y, words);
         if let Some(part) = length.part() {
@@ -530,12 +531,12 @@ impl Outline {
         ui.painter().rect_filled(area, 0.0, t.panel);
         let back = ui.interact(area, Id::unique("outline-header"), Sense::CLICK);
         let menu = Popup::context_menu(&back).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-        menu.show(|ui| self.columns.list(ui, &t));
+        menu.show(|ui| self.columns.list(ui, &t, cx.book.language));
         for (column, cell) in table.cells(area.y_range()) {
             if column == TITLE {
                 ui.painter().rect_filled(cell, 0.0, t.panel);
             }
-            let name = widgets::text(column.name(), 12.0, 600.0, t.muted);
+            let name = widgets::text(column.name(cx.book.language), 12.0, 600.0, t.muted);
             let name = widgets::line(ui, name, cell.width() - PAD - 4.0);
             let right = cell.right() - PAD - name.size().x;
             let x = if column.numeric() { right } else { cell.left() + PAD };
@@ -545,7 +546,11 @@ impl Outline {
             let id = Id::unique(("outline-column", column));
             let r = ui.interact(edge, id, Sense::CLICK | Sense::DRAG);
             r.widget_info(|| {
-                WidgetInfo::labeled(Role::Splitter, true, tr!("Width: {column}", column = column.name()))
+                WidgetInfo::labeled(
+                    Role::Splitter,
+                    true,
+                    tr!("Width: {column}", column = column.name(cx.book.language)),
+                )
             });
             if r.dragged() {
                 self.columns.resize(column, r.drag_delta().x);
@@ -588,7 +593,7 @@ fn footer(ui: &mut Ui, cx: &Cx, table: &Table, area: Rect, total: Total) {
         "{name}: {scenes}, {words}##such as: Whole book: 8 scenes, 900 words",
         name = name,
         scenes = scene_count(total.scenes),
-        words = count!(total.words, "{n} word", "{n} words")
+        words = volume::length(cx.book.language, total.words)
     );
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &all));
     let words_seen =
@@ -609,8 +614,11 @@ fn footer(ui: &mut Ui, cx: &Cx, table: &Table, area: Rect, total: Total) {
             TITLE => {
                 let name = widgets::text(name, 13.0, 650.0, t.text);
                 let name = widgets::line(ui, name, cell.width() - 2.0 * PAD);
-                let sums =
-                    if words_seen { scene_count(total.scenes) } else { sums(total.scenes, total.words) };
+                let sums = if words_seen {
+                    scene_count(total.scenes)
+                } else {
+                    sums(cx.book.language, total.scenes, total.words)
+                };
                 let sums = widgets::line(ui, widgets::text(sums, 12.5, 450.0, t.muted), 280.0);
                 let x = cell.left() + PAD + name.size().x + 12.0;
                 let end = (x + sums.size().x + PAD).max(cell.right());
