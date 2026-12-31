@@ -6,7 +6,7 @@
 
 use super::layout::{Laid, Look, lay};
 use crate::cx::Cx;
-use eframe::egui::{Context, vec2};
+use eframe::egui::{Color32, Context, FontId, Galley, vec2};
 use loom_core::{Book, Para, ParaKind, Text, TextRef};
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
@@ -123,18 +123,19 @@ pub struct Flow {
     /// A paragraph with text of an input method that is not final yet.
     preedit: Option<(At, Arc<Para>)>,
     laid: usize,
-    atlas: f32,
+    marker: Option<Arc<Galley>>,
 }
 
 impl Flow {
     /// Brings everything up to date with the book. Returns whether other texts are shown now.
     pub fn sync(&mut self, ctx: &Context, book: &Book, texts: &[TextRef], look: Look) -> bool {
-        // egui empties its glyph texture when it is nearly full; set text points into it.
-        let atlas = ctx.fonts_mut(|f| f.font_atlas_fill_ratio());
-        if atlas < self.atlas {
+        // egui drops its glyph texture and all its set text when the texture is nearly full or the
+        // theme changes. Our lines point into it, so a new marker means they must be set again.
+        let marker = ctx.fonts_mut(|f| f.layout_no_wrap("m".into(), FontId::default(), Color32::PLACEHOLDER));
+        if self.marker.as_ref().is_some_and(|m| !Arc::ptr_eq(m, &marker)) {
             self.slots().for_each(|s| s.laid = None);
         }
-        self.atlas = atlas;
+        self.marker = Some(marker);
 
         let live = || texts.iter().copied().filter(|t| book.text(*t).is_some());
         let other = !self.pieces.iter().map(|p| p.at).eq(live());

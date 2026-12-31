@@ -78,7 +78,7 @@ pub fn book() -> Book {
                     light,
                     &[search, sisters],
                     Some(clue),
-                    "The key was heavier than it looked, and it fitted nothing.\nEla tried it in the front door, the cellar door and the little iron door of the stove. Then she sat down on the lowest step of the lighthouse and laughed, because that was exactly the kind of thing her father would have left her: an answer, carefully wrapped, without the question.\n“He was not well at the end,” said Suna from the window.\n“He was never well. He was *accurate*.”",
+                    "The key was heavier than it looked, and it fitted nothing.\nEla tried it in the front door, the cellar door and the little iron door of the stove. Then she sat down on the lowest step of the lighthouse and laughed, because that was exactly the kind of thing her father would have left her: an answer, carefully wrapped, without the question.\n“He was not well at the end,” said Suna from the window.\n“He was never well. He was accurate.”",
                 ),
                 (
                     "Suna counts the cost",

@@ -741,7 +741,8 @@ mod tests {
         for paras in 11..40 {
             let layout = made(&book(1, paras), &PdfOptions::default());
             let signs = layout.sheets.iter().flat_map(texts).filter(|t| t == "❦").count();
-            assert_eq!(signs, paras / 10, "{paras}");
+            // A break at the very end of a chapter separates nothing and is left out.
+            assert_eq!(signs, (paras - 1) / 10, "{paras}");
         }
     }
 

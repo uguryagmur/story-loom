@@ -6,7 +6,7 @@ use crate::{
     session::Session,
     theme::{self, Theme, ThemeKind},
 };
-use eframe::egui::{Event, PointerButton, Vec2, epaint::Shape};
+use eframe::egui::{Color32, Event, FontId, Galley, PointerButton, Vec2, epaint::Shape};
 use egui_kittest::{Harness, kittest::Queryable};
 use loom_core::{Language, NodeKind, Para};
 use std::sync::Arc;
@@ -51,6 +51,8 @@ fn window(desk: Desk, size: Vec2, ppp: f32) -> Harness<'static, Desk> {
             theme.apply(ui.ctx());
             return ui.ctx().request_repaint();
         }
+        // As in the app: egui follows in the next frame.
+        theme.apply(ui.ctx());
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme.bg);
         for (para, word) in &d.wrong {
             if let Some(slot) = d.editor.flow.slot(At { text: 0, para: *para }) {
@@ -110,7 +112,8 @@ fn misspelled_words_are_marked_unless_they_are_being_typed() {
 #[test]
 fn the_menu_teaches_the_dictionary_a_word() {
     let mut d = desk(vec![("", "Bir yanlıs kelime".into())]);
-    d.wrong = vec![(0, "yanlıs")];
+    d.session.book.language = Language::Turkish;
+    d.session.speller = loom_spell::Speller::new(Language::Turkish);
     let mut h = window(d, vec2(900.0, 600.0), 1.0);
     h.run_steps(4);
     let e = &h.state().editor;
@@ -122,13 +125,40 @@ fn the_menu_teaches_the_dictionary_a_word() {
         h.event(Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers });
     }
     h.run_steps(3);
-    assert!(h.query_by_label("No suggestions").is_some());
+    assert!(h.query_by_label("yanlış").is_some(), "the right word is suggested");
     h.get_by_label("Add to dictionary").click();
     h.run_steps(4);
     let session = &h.state().session;
     assert!(session.book.dictionary.contains("yanlıs"));
     assert_eq!(session.history.undo_label(), Some("add to dictionary"));
     assert!(h.state().editor.known.contains("yanlıs"));
+}
+
+/// Pictures of letters move when egui rebuilds its texture, as it does between light and dark.
+#[test]
+fn letters_survive_a_change_of_theme() {
+    let mut h =
+        window(desk(vec![("", "Rüzgâr adanın öbür yüzünden esiyordu.".into())]), vec2(900.0, 600.0), 1.0);
+    h.run_steps(4);
+    for kind in [ThemeKind::Dark, ThemeKind::Parchment, ThemeKind::Light, ThemeKind::Dark] {
+        h.state_mut().prefs.theme = kind;
+        h.run_steps(2);
+        // Other letters come first in the new texture.
+        for size in 20..40 {
+            let font = FontId::proportional(size as f32);
+            h.ctx.fonts_mut(|f| f.layout_no_wrap("Başka harfler".into(), font, Color32::WHITE));
+        }
+        h.run_steps(2);
+        for shown in &h.state().editor.flow.shown {
+            let galley = shown.laid.galley.clone().unwrap();
+            let fresh = h.ctx.fonts_mut(|f| f.layout_job((*galley.job).clone()));
+            let uv = |g: &Galley| -> Vec<_> {
+                g.rows.iter().flat_map(|r| r.visuals.mesh.vertices.iter().map(|v| v.uv)).collect()
+            };
+            assert!(!uv(&fresh).is_empty());
+            assert!(uv(&galley) == uv(&fresh), "letters come from the wrong place: {kind:?}");
+        }
+    }
 }
 
 #[test]
