@@ -1,14 +1,341 @@
 //! Brings a Word, Markdown or text manuscript, or an Excel workbook, into the open book.
+//!
+//! First a file, then what was found in it, then what was added. The book changes only at the
+//! last step, and as one step for undo.
 
-use crate::cx::Cx;
-use eframe::egui::Context;
+mod manuscript;
+mod read;
+mod table;
 
-#[derive(Default)]
-pub struct Import {}
+use crate::{
+    cx::{Command, Cx, View},
+    i18n::tr,
+    icons,
+    theme::Theme,
+    views::publish::job::Job,
+    widgets,
+};
+use eframe::egui::{Layout as Flow, *};
+use loom_core::{NodeId, SheetId};
+use manuscript::Plan;
+use read::Found;
+use std::path::PathBuf;
+use table::Tables;
+
+/// Height of the row with the buttons.
+const FOOTER: f32 = 46.0;
+
+pub struct Import {
+    /// Asks for a file. Tests answer it themselves.
+    pub choose: Box<dyn FnMut() -> Option<PathBuf>>,
+    step: Step,
+    /// Name of the chosen file.
+    file: String,
+}
+
+enum Step {
+    /// With the reason why the last file could not be read.
+    Choose(Option<String>),
+    Reading(Job<Result<Found, String>>),
+    Manuscript(Box<Plan>),
+    Tables(Box<Tables>),
+    Done(Added),
+}
+
+/// What an import has added or would add.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Added {
+    pub parts: usize,
+    pub chapters: usize,
+    pub scenes: usize,
+    pub words: usize,
+    pub characters: usize,
+    pub places: usize,
+    pub notes: usize,
+    pub plotlines: usize,
+    /// Sheets and scenes that were there already and know more now.
+    pub completed: usize,
+    pub first_node: Option<NodeId>,
+    pub first_sheet: Option<SheetId>,
+}
+
+impl Added {
+    /// "24 characters", "61 scenes" and so on, without what is not there.
+    fn list(&self) -> Vec<(&'static str, String)> {
+        let all = [
+            (icons::LAYERS, self.parts, tr("part"), tr("parts")),
+            (icons::BOOKMARK, self.chapters, tr("chapter"), tr("chapters")),
+            (icons::USERS, self.characters, tr("character"), tr("characters")),
+            (icons::MAP_PIN, self.places, tr("place"), tr("places")),
+            (icons::STICKY_NOTE, self.notes, tr("note"), tr("notes")),
+            (icons::FILE_TEXT, self.scenes, tr("scene"), tr("scenes")),
+            (icons::WAYPOINTS, self.plotlines, tr("plotline"), tr("plotlines")),
+            (icons::PEN_LINE, self.words, tr("word"), tr("words")),
+        ];
+        all.into_iter().filter(|a| a.1 > 0).map(|(icon, n, one, many)| (icon, count(n, one, many))).collect()
+    }
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{} {}", widgets::number(n), if n == 1 { one } else { many })
+}
+
+impl Default for Import {
+    fn default() -> Self {
+        Self { choose: Box::new(ask_file), step: Step::Choose(None), file: String::new() }
+    }
+}
+
+fn ask_file() -> Option<PathBuf> {
+    let dialog = rfd::FileDialog::new().set_title(tr("Choose a file to import"));
+    dialog.add_filter(tr("Manuscripts and tables"), &read::ENDINGS).pick_file()
+}
 
 impl Import {
     pub fn ui(&mut self, ctx: &Context, cx: &mut Cx) -> bool {
-        _ = (ctx, cx);
-        false
+        self.receive(ctx, cx);
+        let width = match &self.step {
+            Step::Manuscript(_) => 760.0,
+            Step::Tables(_) => 940.0,
+            _ => 540.0,
+        };
+        let height = (ctx.content_rect().height() - 90.0).min(620.0);
+        let mut escape = ctx.input(|i| i.key_pressed(Key::Escape));
+        if escape
+            && let Step::Manuscript(plan) = &mut self.step
+            && plan.escape()
+        {
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+            escape = false;
+        }
+        // A click beside the window must not throw away what she has set right in the preview.
+        let holds = !escape && matches!(self.step, Step::Manuscript(_) | Step::Tables(_) | Step::Reading(_));
+        widgets::dialog(ctx, "import", width, |ui| self.step(ui, cx, height)).unwrap_or(holds)
     }
+
+    fn read(&mut self, ctx: &Context, path: PathBuf) {
+        self.file = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+        self.step = Step::Reading(Job::start(ctx, move || read::read(&path)));
+    }
+
+    /// Dropped files and results of the reading thread.
+    fn receive(&mut self, ctx: &Context, cx: &Cx) {
+        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()));
+        if let Some(path) = dropped {
+            self.read(ctx, path);
+        }
+        if let Step::Reading(job) = &self.step
+            && let Some(result) = job.poll()
+        {
+            self.step = match result {
+                Ok(Ok(Found::Manuscript(plan))) => Step::Manuscript(plan),
+                Ok(Ok(Found::Tables(tables))) => Step::Tables(tables),
+                Ok(Err(why)) => Step::Choose(Some(why)),
+                Err(_) => {
+                    Step::Choose(Some(tr("This file has something in it that nobody expected.").into()))
+                }
+            };
+        }
+        if let Step::Tables(tables) = &mut self.step {
+            tables.count(ctx, cx);
+        }
+    }
+
+    /// Returns whether the dialog stays open.
+    fn step(&mut self, ui: &mut Ui, cx: &mut Cx, height: f32) -> bool {
+        let t = cx.theme;
+        let top = ui.cursor().top();
+        let head = match self.step {
+            Step::Choose(_) | Step::Reading(_) => tr("Import"),
+            Step::Manuscript(_) | Step::Tables(_) => tr("This is what was found"),
+            Step::Done(_) => tr("It is in your book"),
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(widgets::title(head, 22.0, t.text));
+            let below = match self.step {
+                Step::Choose(_) => tr("Bring in what you have already written. Your file stays as it is."),
+                _ => &self.file,
+            };
+            ui.add(Label::new(widgets::text(below, 13.0, 400.0, t.muted)).truncate());
+        });
+        ui.add_space(6.0);
+        let rest = height - (ui.cursor().top() - top);
+        let next = match &mut self.step {
+            Step::Choose(why) => {
+                let (chosen, stays) = choose(ui, &t, &self.file, why.as_deref());
+                if chosen && let Some(path) = (self.choose)() {
+                    self.read(ui.ctx(), path);
+                }
+                return stays;
+            }
+            Step::Reading(_) => {
+                let mut stays = true;
+                ui.vertical_centered(|ui| {
+                    ui.add_space(60.0);
+                    ui.add(Spinner::new().size(30.0).color(t.accent));
+                    ui.add_space(6.0);
+                    ui.label(widgets::text(
+                        tr("Looking for chapters, scenes and tables…"),
+                        13.5,
+                        450.0,
+                        t.muted,
+                    ));
+                    ui.add_space(60.0);
+                });
+                footer(ui, |ui| stays = !widgets::secondary(ui, &t, "", tr("Cancel")).clicked());
+                return stays;
+            }
+            Step::Manuscript(plan) => match plan.ui(ui, cx, rest) {
+                Some(true) => Step::Done(plan.apply(cx)),
+                Some(false) => Step::Choose(None),
+                None => return true,
+            },
+            Step::Tables(tables) => match tables.ui(ui, cx, rest) {
+                Some(true) => match tables.apply(cx) {
+                    Some(added) => Step::Done(added),
+                    None => return true,
+                },
+                Some(false) => Step::Choose(None),
+                None => return true,
+            },
+            Step::Done(added) => return done(ui, cx, added),
+        };
+        if matches!(next, Step::Done(_)) {
+            // Texts and pictures with the numbers of an undone import may still be remembered.
+            cx.images.clear();
+        }
+        self.step = next;
+        ui.ctx().request_repaint();
+        true
+    }
+}
+
+/// The buttons at the bottom, from right to left.
+fn footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), FOOTER), Flow::right_to_left(Align::Max), |ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        add(ui);
+    });
+}
+
+/// Returns whether she wants to choose a file, and whether the dialog stays open.
+fn choose(ui: &mut Ui, t: &Theme, file: &str, why: Option<&str>) -> (bool, bool) {
+    if let Some(why) = why {
+        let frame = Frame::new().fill(t.hover).corner_radius(10).inner_margin(Margin::symmetric(14, 12));
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.label(widgets::text(icons::CIRCLE_ALERT, 18.0, 400.0, t.danger));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let head = format!("“{file}” {}", tr("could not be read"));
+                    ui.add(Label::new(widgets::text(head, 13.5, 600.0, t.text)).truncate());
+                    ui.add(Label::new(widgets::text(why, 13.0, 400.0, t.muted)).wrap());
+                });
+            });
+        });
+        ui.add_space(4.0);
+    }
+    let over = ui.input(|i| !i.raw.hovered_files.is_empty());
+    let (zone, _) = ui.allocate_exact_size(vec2(ui.available_width(), 170.0), Sense::hover());
+    ui.painter().rect_filled(zone, 12.0, if over { t.selection } else { t.panel });
+    let line = Stroke::new(if over { 2.0 } else { 1.2 }, if over { t.accent } else { t.faint });
+    let r = zone.shrink(1.0);
+    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    ui.painter().extend(Shape::dashed_line(&corners, line, 5.0, 5.0));
+    let font = FontId::proportional(32.0);
+    let at = zone.center_top() + vec2(0.0, 42.0);
+    ui.painter().text(at, Align2::CENTER_CENTER, icons::FILE_UP, font, t.accent);
+    let mut chosen = false;
+    let mut inside = ui.new_child(UiBuilder::new().max_rect(zone.with_min_y(zone.top() + 70.0)));
+    inside.vertical_centered(|ui| {
+        let words = if over { tr("Let go to read it") } else { tr("Drop a file here, or") };
+        ui.label(widgets::text(words, 13.5, 450.0, t.muted));
+        ui.add_space(2.0);
+        chosen = widgets::primary(ui, t, icons::FOLDER_OPEN, tr("Choose a file…")).clicked();
+    });
+    ui.add_space(8.0);
+    ui.columns(2, |ui| {
+        let body = tr("Word, Markdown or text. Parts, chapters and scenes are found for you.");
+        kind(&mut ui[0], t, icons::FILE_TEXT, tr("A manuscript"), body);
+        let body = tr("Excel. Tables become characters, places and scenes for the plot.");
+        kind(&mut ui[1], t, icons::FILE_SPREADSHEET, tr("Notes and plot"), body);
+    });
+    let mut stays = true;
+    footer(ui, |ui| stays = !widgets::secondary(ui, t, "", tr("Cancel")).clicked());
+    (chosen, stays)
+}
+
+fn kind(ui: &mut Ui, t: &Theme, icon: &str, head: &str, body: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(widgets::text(icon, 20.0, 400.0, t.accent));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(widgets::text(head, 13.5, 600.0, t.text));
+            ui.add(Label::new(widgets::text(body, 12.5, 400.0, t.muted)).wrap());
+        });
+    });
+}
+
+/// What was added and the way there. Returns whether the dialog stays open.
+fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
+    let t = cx.theme;
+    let frame = Frame::new().fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(10);
+    frame.inner_margin(16).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let mut lines = added.list();
+        if added.completed > 0 {
+            let more = count(added.completed, tr("entry was completed"), tr("entries were completed"));
+            lines.push((icons::CIRCLE_CHECK, more));
+        }
+        for (icon, line) in lines {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                ui.label(widgets::text(icon, 16.0, 400.0, t.accent));
+                ui.label(widgets::text(line, 14.0, 500.0, t.text));
+            });
+        }
+    });
+    let hint = tr("If something is not right, one undo takes the whole import back.");
+    ui.label(widgets::text(hint, 12.5, 400.0, t.muted));
+    let mut stays = true;
+    footer(ui, |ui| {
+        let manuscript = added.words > 0 || (added.scenes == 0 && added.chapters > 0);
+        if let Some(id) = added.first_node.filter(|_| manuscript) {
+            if widgets::primary(ui, &t, icons::PEN_LINE, tr("Go to the text")).clicked() {
+                cx.commands.push(Command::Write(id));
+                stays = false;
+            }
+        } else {
+            let look =
+                if added.characters > 0 { tr("Look at the characters") } else { tr("Look at the sheets") };
+            if let Some(id) = added.first_sheet
+                && widgets::primary(ui, &t, icons::USERS, look).clicked()
+            {
+                cx.commands.push(Command::OpenSheet(id));
+                stays = false;
+            }
+            if let Some(id) = added.first_node {
+                let sheets = added.first_sheet.is_some();
+                let button = if sheets { widgets::secondary } else { widgets::primary };
+                if button(ui, &t, icons::CHART_GANTT, tr("See the plot")).clicked() {
+                    (cx.nav.node, cx.nav.view) = (Some(id), View::Timeline);
+                    stays = false;
+                }
+            }
+        }
+        if widgets::secondary(ui, &t, "", tr("Close")).clicked() {
+            stays = false;
+        }
+        ui.with_layout(Flow::left_to_right(Align::Max), |ui| {
+            if widgets::quiet(ui, &t, icons::UNDO_2, tr("Take it back")).clicked() {
+                cx.commands.push(Command::Undo);
+                stays = false;
+            }
+        });
+    });
+    stays
 }
