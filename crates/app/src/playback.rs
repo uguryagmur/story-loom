@@ -50,70 +50,112 @@ fn advance(p: &mut Playhead, scenes: usize, time: f64) -> Option<f64> {
 /// Shows the bar and returns the moment to show. Clicking a scene's name opens it.
 /// `follow` adds the choice of one character whose journey is shown.
 pub fn bar(ui: &mut Ui, cx: &mut Cx, follow: bool) -> Moment {
-    let t = cx.theme;
     let count = cx.nav.playhead.order.scenes(cx.book).len();
     if let Some(wait) = advance(&mut cx.nav.playhead, count, ui.input(|i| i.time)) {
         ui.ctx().request_repaint_after_secs(wait as f32);
     }
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(count > 0, |ui| {
-            let last = count.saturating_sub(1);
-            let p = &mut cx.nav.playhead;
-            if widgets::icon_button(ui, &t, icons::SKIP_BACK, tr("Previous scene"), false).clicked() {
-                (p.at, p.playing) = (Some(p.at.unwrap_or(0).saturating_sub(1)), false);
-            }
-            let (icon, name) =
-                if p.playing { (icons::PAUSE, tr("Pause")) } else { (icons::PLAY, tr("Play")) };
-            if widgets::icon_button(ui, &t, icon, name, p.playing).clicked() {
-                (p.playing, p.since) = (!p.playing, 0.0);
-                if p.playing && p.at.is_none_or(|at| at >= last) {
-                    p.at = Some(0);
-                }
-            }
-            if widgets::icon_button(ui, &t, icons::SKIP_FORWARD, tr("Next scene"), false).clicked() {
-                (p.at, p.playing) = (Some(p.at.map_or(0, |at| (at + 1).min(last))), false);
-            }
-            slider(ui, cx, count);
-            if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Whole story"), cx.nav.playhead.at.is_none())
-                .clicked()
-            {
-                (cx.nav.playhead.at, cx.nav.playhead.playing) = (None, false);
-            }
-        });
-        let moment = Moment::of(cx);
-        let mut order = cx.nav.playhead.order;
-        let orders = [(Order::Story, "", tr("Story order")), (Order::Reading, "", tr("Reading order"))];
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if follow {
-                follow_menu(ui, cx);
-            }
-            if widgets::segmented(ui, &t, &mut order, &orders) {
-                // Stay on the same scene.
-                let at = moment.scene().and_then(|s| order.scenes(cx.book).iter().position(|o| *o == s));
-                (cx.nav.playhead.order, cx.nav.playhead.at) = (order, at);
-            }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let label = match moment.scene().and_then(|id| cx.book.get(id)) {
-                    Some(n) if n.title.is_empty() => tr("Untitled scene").to_owned(),
-                    Some(n) => n.title.clone(),
-                    None => tr("The whole story").to_owned(),
-                };
-                let text = widgets::text(label, 13.5, 600.0, t.text);
-                let r = ui.add(Label::new(text).truncate().sense(Sense::click()));
-                if let Some(id) = moment.scene()
-                    && r.on_hover_cursor(CursorIcon::PointingHand).clicked()
-                {
-                    cx.commands.push(crate::cx::Command::Write(id));
-                }
-            });
+    let (row, wide) = (vec2(ui.available_width(), 34.0), ui.available_width() > 860.0);
+    ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_height(row.y);
+        let before = Moment::of(cx);
+        if follow {
+            follow_menu(ui, cx, if wide { 150.0 } else { 124.0 });
+        }
+        if let Some(order) = order_choice(ui, cx, wide) {
+            // Stay on the same scene.
+            let at = before.scene().and_then(|s| order.scenes(cx.book).iter().position(|o| *o == s));
+            (cx.nav.playhead.order, cx.nav.playhead.at) = (order, at);
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.add_enabled_ui(count > 0, |ui| controls(ui, cx, count));
+            name(ui, cx, count);
         });
     });
     Moment::of(cx)
 }
 
+fn controls(ui: &mut Ui, cx: &mut Cx, count: usize) {
+    let (t, last) = (cx.theme, count.saturating_sub(1));
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let p = &mut cx.nav.playhead;
+    if widgets::icon_button(ui, &t, icons::SKIP_BACK, tr("Previous scene"), false).clicked() {
+        (p.at, p.playing) = (Some(p.at.unwrap_or(0).saturating_sub(1)), false);
+    }
+    let (icon, label) = if p.playing { (icons::PAUSE, tr("Pause")) } else { (icons::PLAY, tr("Play")) };
+    if widgets::icon_button(ui, &t, icon, label, p.playing).clicked() {
+        (p.playing, p.since) = (!p.playing, 0.0);
+        if p.playing && p.at.is_none_or(|at| at >= last) {
+            p.at = Some(0);
+        }
+    }
+    if widgets::icon_button(ui, &t, icons::SKIP_FORWARD, tr("Next scene"), false).clicked() {
+        (p.at, p.playing) = (Some(p.at.map_or(0, |at| (at + 1).min(last))), false);
+    }
+    slider(ui, cx, count);
+    let whole = cx.nav.playhead.at.is_none();
+    if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Whole story"), whole).clicked() {
+        (cx.nav.playhead.at, cx.nav.playhead.playing) = (None, false);
+    }
+}
+
+/// The scene of the moment and which one it is, as far as there is room.
+fn name(ui: &mut Ui, cx: &mut Cx, count: usize) {
+    let (t, moment) = (cx.theme, Moment::of(cx));
+    let scene = moment.scene().and_then(|id| Some((id, cx.book.get(id)?)));
+    let label = match scene {
+        Some((_, n)) if n.title.trim().is_empty() => tr("Untitled scene"),
+        Some((_, n)) => &n.title,
+        None => tr("The whole story"),
+    };
+    if ui.available_width() < 60.0 {
+        return;
+    }
+    if let Some(now) = moment.now {
+        let place = format!("{} {} {count}", now + 1, tr("of"));
+        ui.label(widgets::text(place, 12.0, 450.0, t.muted));
+    }
+    if ui.available_width() < 60.0 {
+        return;
+    }
+    let sense = if scene.is_some() { Sense::click() } else { Sense::hover() };
+    let r = ui.add(Label::new(widgets::text(label, 13.5, 600.0, t.text)).truncate().sense(sense));
+    if let Some((id, _)) = scene {
+        let r = r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tr("Open in the editor"));
+        if r.clicked() {
+            cx.commands.push(crate::cx::Command::Write(id));
+        }
+    }
+}
+
+/// Story or reading order: both side by side, or a menu when there is little room.
+fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
+    let (t, mut order) = (cx.theme, cx.nav.playhead.order);
+    let orders = [(Order::Story, "", tr("Story order")), (Order::Reading, "", tr("Reading order"))];
+    if wide {
+        // The surrounding row runs from right to left.
+        let row = Layout::left_to_right(Align::Center);
+        let changed = ui.allocate_ui_with_layout(vec2(212.0, 32.0), row, |ui| {
+            widgets::segmented(ui, &t, &mut order, &orders)
+        });
+        return changed.inner.then_some(order);
+    }
+    let label = orders.iter().find(|o| o.0 == order).map_or("", |o| o.2);
+    let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, 128.0);
+    let mut picked = None;
+    widgets::menu(&button, 160.0, |ui| {
+        for (o, _, label) in orders {
+            if widgets::menu_choice(ui, &t, "", label, o == order).clicked() && o != order {
+                picked = Some(o);
+            }
+        }
+    });
+    picked
+}
+
 fn slider(ui: &mut Ui, cx: &mut Cx, count: usize) {
     let t = cx.theme;
-    let width = (ui.available_width() * 0.35).clamp(80.0, 380.0);
+    // Leaves room for the button beside it and the name of the scene.
+    let width = ((ui.available_width() - 40.0) * 0.55).clamp(80.0, 380.0);
     let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
     let last = count.saturating_sub(1);
     let track = Rect::from_center_size(rect.center(), vec2(width - 16.0, 4.0));
@@ -149,7 +191,7 @@ fn slider(ui: &mut Ui, cx: &mut Cx, count: usize) {
     });
 }
 
-fn follow_menu(ui: &mut Ui, cx: &mut Cx) {
+fn follow_menu(ui: &mut Ui, cx: &mut Cx, width: f32) {
     let t = cx.theme;
     let mut people: Vec<_> = cx
         .book
@@ -166,7 +208,7 @@ fn follow_menu(ui: &mut Ui, cx: &mut Cx) {
         icons::ROUTE,
         tr("Follow a character"),
         now.as_deref().unwrap_or(tr("Everyone")),
-        150.0,
+        width,
     );
     widgets::menu(&button, 200.0, |ui| {
         if widgets::menu_choice(ui, &t, "", tr("Everyone"), now.is_none()).clicked() {
