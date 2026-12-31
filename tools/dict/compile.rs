@@ -10,6 +10,8 @@ use std::rc::Rc;
 pub struct Lists<'a> {
     /// Words the source lacks, some with another word whose endings they take.
     pub extra: &'a str,
+    /// The same for words that are right, but not worth suggesting.
+    pub rare: &'a str,
     /// Wrong words the source has.
     pub reject: &'a str,
     /// The most used words, each with a level.
@@ -17,6 +19,9 @@ pub struct Lists<'a> {
     /// For a source that does not say what compounds are made of: a word is taken for a part of
     /// others when it begins or ends this many in the list.
     pub compounds: Option<(u32, u32)>,
+    /// Words that can end any Korean noun, as other nouns can: the received of `고통받다`, a pain
+    /// received.
+    pub helpers: &'a [&'a str],
 }
 
 /// How a word is written decides under which key it is kept; see `crates/spell/src/lexicon.rs`.
@@ -69,6 +74,16 @@ pub fn compile(lang: Language, sources: &[Hunspell], lists: &Lists) -> Vec<u8> {
         (builder, words) = words_of(lang, source, lists.extra, builder);
         root = builder.merge(root, words);
     }
+    if !lists.rare.is_empty() {
+        for source in sources {
+            let source = source.as_rare();
+            let mut rare = Compiler::new(lang, &source, builder);
+            rare.add_extra(lists.rare);
+            let words;
+            (builder, words) = rare.finish();
+            root = builder.merge(root, words);
+        }
+    }
     if let Some(often) = lists.compounds {
         let ends;
         (root, ends) = with_compounds(&mut builder, root, often);
@@ -78,22 +93,47 @@ pub fn compile(lang: Language, sources: &[Hunspell], lists: &Lists) -> Vec<u8> {
             root = builder.merge(root, words);
         }
     }
+    if !lists.helpers.is_empty() {
+        let nouns = nouns(&builder, root, sources, &[lists.extra, lists.rare].concat());
+        root = with_words(&mut builder, root, nouns.iter().map(|noun| format!("{noun}#b")));
+        let helpers = lists.helpers.iter().map(|word| spelled(lang, word).into_iter().collect());
+        let helpers = helpers.chain(nouns).collect();
+        for source in sources {
+            let words;
+            (builder, words) = words_of(lang, &source.as_ends(&helpers), "", builder);
+            root = builder.merge(root, words);
+        }
+    }
     let root = with_lists(lang, &mut builder, root, lists);
     builder.finish(root)
 }
 
+fn with_words(builder: &mut Builder, root: u32, words: impl Iterator<Item = String>) -> u32 {
+    let words: BTreeSet<String> = words.collect();
+    let words = builder.words(words.iter().map(String::as_str));
+    builder.merge(root, words)
+}
+
+/// The Korean words of two syllables or more that can be an object.
+fn nouns(builder: &Builder, root: u32, sources: &[Hunspell], extra: &str) -> BTreeSet<String> {
+    let particles = ["을", "를"].map(|p| spelled(Language::Korean, p).into_iter().collect::<String>());
+    let ours =
+        lines(extra).filter_map(|l| l.split_once(' ')).map(|(word, _)| spelled(Language::Korean, word));
+    let theirs = sources.iter().flat_map(Hunspell::entries).map(|(word, _)| word.clone());
+    theirs
+        .chain(ours.map(String::from_iter))
+        .filter(|word| word.chars().filter(|c| matches!(c, '\u{1100}'..='\u{1112}')).count() > 1)
+        .filter(|word| particles.iter().any(|p| builder.has(root, &format!("{word}{p}"))))
+        .collect()
+}
+
 fn words_of(lang: Language, source: &Hunspell, extra: &str, builder: Builder) -> (Builder, u32) {
-    let mut all = Compiler {
-        lang,
-        source,
-        builder,
-        starts: vec![],
-        reach: HashMap::new(),
-        endings: HashMap::new(),
-        tails: HashMap::new(),
-        shared: HashMap::new(),
-    };
+    let mut all = Compiler::new(lang, source, builder);
+    let better = all.add_extra(extra);
     for (word, flags) in source.entries() {
+        if better.contains(word) {
+            continue;
+        }
         // BELGIË is forbidden in capitals only; the keys here cannot say that.
         if kind(word) == Kind::Mixed && source.is_forbidden(flags) {
             continue;
@@ -105,21 +145,10 @@ fn words_of(lang: Language, source: &Hunspell, extra: &str, builder: Builder) ->
             all.add(&word, flags);
         }
     }
-    let extra: Vec<_> = lines(extra).filter_map(|l| l.split_once(' ')).collect();
-    let spelled = |word: &str| spelled(lang, word).into_iter().collect::<String>();
-    for (word, like) in extra.into_iter().map(|(word, like)| (spelled(word), spelled(like))) {
-        for (_, flags) in source.entries().iter().filter(|(other, _)| *other == like) {
-            all.add(&word, flags);
-        }
-    }
     for rule in source.compounds() {
         all.add_compounds(rule);
     }
-    let Compiler { mut builder, mut starts, .. } = all;
-    starts.sort_unstable();
-    starts.dedup();
-    let root = builder.join(starts.iter().map(|(s, whole, node)| (s.as_str(), *whole, *node)));
-    (builder, root)
+    all.finish()
 }
 
 fn lines(list: &str) -> impl Iterator<Item = &str> {
@@ -165,6 +194,44 @@ fn split(word: &str, letters: usize) -> (&str, &str) {
 }
 
 impl<'a> Compiler<'a> {
+    fn new(lang: Language, source: &'a Hunspell, builder: Builder) -> Self {
+        Self {
+            lang,
+            source,
+            builder,
+            starts: vec![],
+            reach: HashMap::new(),
+            endings: HashMap::new(),
+            tails: HashMap::new(),
+            shared: HashMap::new(),
+        }
+    }
+
+    fn finish(self) -> (Builder, u32) {
+        let Compiler { mut builder, mut starts, .. } = self;
+        starts.sort_unstable();
+        starts.dedup();
+        let root = builder.join(starts.iter().map(|(s, whole, node)| (s.as_str(), *whole, *node)));
+        (builder, root)
+    }
+
+    /// The words of our list that bend like another one. Returned, as they are better than those
+    /// of the source.
+    fn add_extra(&mut self, extra: &str) -> HashSet<String> {
+        let spelled = |word: &str| spelled(self.lang, word).into_iter().collect::<String>();
+        let extra = lines(extra).filter_map(|l| l.split_once(' '));
+        let extra: Vec<_> = extra.map(|(word, like)| (spelled(word), spelled(like))).collect();
+        let models: HashSet<&str> = extra.iter().map(|(_, like)| like.as_str()).collect();
+        let source = self.source;
+        let models: Vec<_> = source.entries().iter().filter(|(w, _)| models.contains(w.as_str())).collect();
+        for (word, like) in &extra {
+            for (_, flags) in models.iter().filter(|(other, _)| other == like) {
+                self.add_like(word, like, flags);
+            }
+        }
+        extra.into_iter().map(|(word, _)| word).collect()
+    }
+
     fn add(&mut self, word: &str, flags: &'a [Flag]) {
         let kind = kind(word);
         let (reach, simple) = self.reach(flags);
@@ -199,6 +266,18 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+    }
+
+    /// A word with the endings of another one, which has no prefixes.
+    fn add_like(&mut self, word: &str, like: &str, flags: &'a [Flag]) {
+        let alike = word.chars().rev().zip(like.chars().rev()).take_while(|(a, b)| a == b).count();
+        let (_, end) = split(like, self.reach(flags).0);
+        let (own, same) = split(end, alike);
+        let (whole, node) = self.tail(end, flags, Kind::Plain, true);
+        let after = if own.is_empty() { Some((whole, node)) } else { self.builder.after(node, own) };
+        let (whole, node) = after.unwrap_or_else(|| panic!("{word} cannot bend like {like}"));
+        let start = word.strip_suffix(same).expect("both end alike");
+        self.start(start.into(), whole, node, kind(word));
     }
 
     /// The words a rule allows to be written together: numbers, a verb and its helper.

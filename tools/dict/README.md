@@ -33,7 +33,8 @@ described in `crates/spell/src/dawg.rs`, the marks of a word in `lexicon.rs`.
 
 The other sources are Hunspell dictionaries. `hunspell.rs` reads them, `compile.rs` puts all their forms into one file.
 What a language needs beyond words, such as l’homme, compounds and the endings of names, is in
-`crates/spell/src/grammar.rs`. `crates/spell/tests/world.rs` measures each language with a page of prose and common slips.
+`crates/spell/src/grammar.rs`; forms that no dictionary lists are in `forms.rs`. Korean gets more nouns from another
+list, see `korean.rs`. `crates/spell/tests/world.rs` measures each language with a page of prose and common slips.
 
 To replace or add a language: its source in `sources.sh` and `WORLD` in `main.rs`, a page and slips in
 `crates/spell/tests`, its place in `loom_spell::place`, and its licence in `assets/LICENSES.md` and

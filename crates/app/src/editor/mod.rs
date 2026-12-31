@@ -45,8 +45,8 @@ use flow::{At, Flow};
 pub use hover::{what, who};
 use layout::Look;
 use loom_core::{
-    Align, AssetId, Book, CommentId, Format, Highlight, Inner, ParaKind, Part, Place, Pos, Style, TextRef,
-    lang,
+    Align, AssetId, Book, CommentId, Format, Highlight, Inner, Language, ParaKind, Part, Place, Pos, Style,
+    TextRef, lang,
 };
 pub use notes::{KEY as NOTE_KEY, SIGN};
 use selection::Cursor;
@@ -140,6 +140,8 @@ pub struct Editor {
     /// Lower-case words the speller accepts, and the revision of the book they are from.
     known: HashSet<String>,
     known_at: Option<u64>,
+    /// The language of the dictionary the marks are from, and whether it was there already.
+    speller: Option<(Language, bool)>,
     /// Scroll position of the last frame, and the one egui should use in the next.
     offset: Option<f32>,
     correct: Option<f32>,
@@ -371,6 +373,12 @@ impl Editor {
 
     /// The book's dictionary and the names of all sheets are spelled correctly.
     fn learn_words(&mut self, cx: &Cx) {
+        // A dictionary from a file comes some frames after its book.
+        let speller = Some((cx.speller.language(), cx.speller.is_ready()));
+        if self.speller != speller {
+            self.speller = speller;
+            self.flow.forget_spelling();
+        }
         if self.known_at == Some(*cx.revision) {
             return;
         }

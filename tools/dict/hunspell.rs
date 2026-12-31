@@ -189,6 +189,18 @@ impl Hunspell {
         all
     }
 
+    /// Lets every ending that closes with `old` close with `new`, too.
+    pub fn vary(&mut self, old: &str, new: &str) {
+        for rules in self.suffixes.values_mut() {
+            let more = rules.iter().filter_map(|rule| {
+                let add = format!("{}{new}", rule.add.strip_suffix(old)?);
+                Some(Rule { add, ..rule.clone() })
+            });
+            let more: Vec<_> = more.collect();
+            rules.extend(more);
+        }
+    }
+
     fn plain(&self, word: &str) -> String {
         word.chars().filter(|c| !self.ignore.contains(c)).collect()
     }
@@ -298,6 +310,15 @@ impl Hunspell {
         out.special.end = Some(END);
         out.entries.retain(|(word, _)| words.contains(word));
         out.entries.iter_mut().for_each(|(_, flags)| flags.push(END));
+        out
+    }
+
+    /// The same, but no form is to be suggested.
+    pub fn as_rare(&self) -> Self {
+        const RARE: Flag = Flag::MAX;
+        let mut out = self.clone();
+        out.special.taboo = Some(RARE);
+        out.entries.iter_mut().for_each(|(_, flags)| flags.push(RARE));
         out
     }
 

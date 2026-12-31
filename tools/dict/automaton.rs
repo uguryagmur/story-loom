@@ -127,14 +127,16 @@ impl Builder {
 
     /// Whether the word is in the automaton of a node.
     pub fn has(&self, node: u32, word: &str) -> bool {
-        let mut at = node;
-        let mut ends = false;
-        for c in word.chars() {
+        self.after(node, word).is_some_and(|(ends, _)| ends)
+    }
+
+    /// What follows these letters: whether a word ends there, and the node of the longer ones.
+    pub fn after(&self, node: u32, letters: &str) -> Option<(bool, u32)> {
+        letters.chars().try_fold((false, node), |(_, at), c| {
             let edges = &self.nodes[at as usize];
-            let Ok(i) = edges.binary_search_by_key(&c, |e| e.letter) else { return false };
-            (at, ends) = (edges[i].to, edges[i].word);
-        }
-        ends
+            let edge = &edges[edges.binary_search_by_key(&c, |e| e.letter).ok()?];
+            Some((edge.word, edge.to))
+        })
     }
 
     /// The words of a node, shortest beginnings first.

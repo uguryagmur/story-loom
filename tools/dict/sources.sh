@@ -36,3 +36,8 @@ fetch vi vi/vi_VN
 curl -fsSL -o fi.xpi https://github.com/fginter/hunspell-fi/releases/download/0.2/fi-spell-0.2.xpi
 unzip -p fi.xpi dictionaries/fi_FI/fi_FI.aff > fi.aff
 unzip -p fi.xpi dictionaries/fi_FI/fi_FI.dic > fi.dic
+
+mecab=mecab-ko-dic-2.1.1-20180720
+curl -fsSL -o $mecab.tar.gz https://bitbucket.org/eunjeon/mecab-ko-dic/downloads/$mecab.tar.gz
+tar -xzf $mecab.tar.gz $mecab/NNG.csv $mecab/Foreign.csv
+cat $mecab/NNG.csv $mecab/Foreign.csv | cut -d, -f1 | LC_ALL=C sort -u > ko-nouns.txt

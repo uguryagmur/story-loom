@@ -6,6 +6,7 @@
 
 mod dawg;
 mod files;
+mod forms;
 mod grammar;
 mod home;
 mod letters;

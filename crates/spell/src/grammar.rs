@@ -30,7 +30,8 @@ pub fn elisions(lang: Language) -> &'static [&'static str] {
 /// The least letters of a part of a compound, None if the language writes no words together.
 pub fn shortest_part(lang: Language) -> Option<usize> {
     match lang {
-        Language::German | Language::Swedish => Some(2),
+        // Of Korean the letters inside of a syllable: 고통받다, 생활적.
+        Language::German | Language::Swedish | Language::Korean => Some(2),
         Language::Dutch | Language::Norwegian | Language::Finnish => Some(3),
         _ => None,
     }
@@ -403,6 +404,19 @@ pub fn free_endings(lang: Language) -> &'static [&'static str] {
         }
         // What follows numbers, and pairs of particles.
         Language::Korean => &[
+            "만",
+            "요",
+            "뿐만",
+            "에다",
+            "에다가",
+            "에게로",
+            "한테로",
+            "까지나",
+            "로부터",
+            "으로부터",
+            "만으로",
+            "만으로는",
+            "만으로도",
             "씩",
             "씩은",
             "씩을",

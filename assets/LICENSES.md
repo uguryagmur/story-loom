@@ -37,6 +37,7 @@ https://github.com/LibreOffice/dictionaries at the commit 79195b017e6d7015133785
 | Indonesian | `id/id_ID` | 2022.09.21 | LGPL 3 |
 | Italian | `it_IT/it_IT` | 5.1.1 | GPL 3 |
 | Korean | `ko_KR/ko_KR` | 0.7.92 | GPL 3 |
+| Korean, more nouns | https://bitbucket.org/eunjeon/mecab-ko-dic | 2.1.1-20180720 | Apache 2.0 |
 | Norwegian (Bokmål) | `no/nb_NO` | 3.0 | CC BY 4.0, CLARIN PUB +BY; of its GPL 2 affix file nothing is used |
 | Polish | `pl_PL/pl_PL` | 2017.05.14 | GPL, LGPL, MPL, Apache 2.0 or CC SA 1.0 |
 | Portuguese (Brazil) | `pt_BR/pt_BR` | 3.3.0 | LGPL 3 or MPL |

@@ -4,6 +4,7 @@
 mod automaton;
 mod compile;
 mod hunspell;
+mod korean;
 #[allow(dead_code)]
 #[path = "../../crates/spell/src/letters.rs"]
 mod letters;
@@ -62,6 +63,10 @@ const AMERICA: &[(&str, &str, &str)] = &[
     ("es-AR", "e9a96514295f8664db270d024c345700ccb9410a384eb71aec0fe5f0931d8c70", "4fe3e193425bb3841ee218d36a9fc95d85b8daa8909363bdbba55a2f9f4e3d1d"),
     ("es-MX", "d966cb748e4a688ed75ec84b50c0835ac438e5325ee4fce703a093794f9cba7e", "44ce35af220962c68f97962776639bef271f7d90a85ba924b539a36e33315f82"),
 ];
+/// Nouns the Korean source lacks, one in a line.
+const NOUNS: &str = "a4fa3f1fb46621e4931bb8fdf652d24a4dff2179e298b123ae4f085feecb76c8";
+/// Korean writes these together with the noun before them.
+const HELPERS: &[&str] = &["하다", "되다", "받다", "당하다", "시키다", "드리다", "적", "님"];
 const AT_ONCE: usize = 4;
 
 /// These sources do not say what compounds are made of: how many words of the list a part has to
@@ -120,8 +125,19 @@ fn abroad(downloads: &Path, code: &str, files: [(&str, &str); 2]) {
             hunspell::Hunspell::new(&aff, &dic, &clean)
         }));
     }
-    let (extra, reject, common) = (list("extra"), list("reject"), list("common"));
-    let lists = Lists { extra: &extra, reject: &reject, common: &common, compounds: compounds(code) };
+    let (mut extra, reject, common) = (list("extra"), list("reject"), list("common"));
+    let (mut rare, mut helpers): (String, &[&str]) = (String::new(), &[]);
+    if language == Language::Korean {
+        helpers = HELPERS;
+        let nouns = verified(downloads, "ko-nouns", "txt", NOUNS);
+        let more;
+        [rare, more] = korean::nouns(&nouns, sources[0].entries(), &reject, &common);
+        extra += &more;
+        // 가려던 is missing where 가려는 is not.
+        sources[0].vary(&clean("려는"), &clean("려던"));
+    }
+    let compounds = compounds(code);
+    let lists = Lists { extra: &extra, rare: &rare, reject: &reject, common: &common, compounds, helpers };
     let bytes = compile::compile(language, &sources, &lists);
     let mut file = GzEncoder::new(vec![], Compression::best());
     file.write_all(&bytes).unwrap();

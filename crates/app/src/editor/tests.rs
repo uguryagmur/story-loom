@@ -114,6 +114,19 @@ fn misspelled_words_are_marked_unless_they_are_being_typed() {
 }
 
 #[test]
+fn a_dictionary_that_comes_later_marks_what_is_there() {
+    let mut d = desk(vec![("", "Der Schlüsel war schwehr".into())]);
+    d.session.book.language = Language::German;
+    d.session.speller = loom_spell::Speller::new(Language::German);
+    let mut h = window(d, vec2(900.0, 600.0), 1.0);
+    h.run_steps(4);
+    assert!(dots(&h).is_none(), "without a dictionary nothing is marked");
+    h.state_mut().session.speller = loom_spell::Speller::open(Language::German);
+    h.run_steps(2);
+    assert!(dots(&h).is_some());
+}
+
+#[test]
 fn the_menu_teaches_the_dictionary_a_word() {
     let mut d = desk(vec![("", "Bir yanlıs kelime".into())]);
     d.session.book.language = Language::Turkish;

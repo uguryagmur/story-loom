@@ -6,7 +6,7 @@ while it runs and holds nothing of them itself; any of them can be left out or r
 All are changed forms of other works. `tools/dict` of StoryLoom made them: it unites all forms of a Hunspell
 dictionary, adds the words in its lists `<language>-extra.txt`, takes out those in `<language>-reject.txt`, and marks
 how common a word is. The source of a file is the original below, these lists and that program. The originals, except
-the Finnish one, are in https://github.com/LibreOffice/dictionaries at the commit
+the Finnish one and the Korean nouns, are in https://github.com/LibreOffice/dictionaries at the commit
 79195b017e6d70151337856c59e7d13d311d6630; `tools/dict/sources.sh` fetches them.
 
 | File | By | Licence |
@@ -21,7 +21,7 @@ the Finnish one, are in https://github.com/LibreOffice/dictionaries at the commi
 | `hi` | GNU Aspell Hindi, © 2005 Swapnil Hajare, Swapnil Sant | GPL 2 |
 | `id` | © 2004-2022 hunspell-id Authors, https://github.com/shuLhan/hunspell-id | LGPL 3 |
 | `it` | © 2020-2022 LibreItalia, Marina Latini, and © 2001-2015 others, Andrea Pescetti among them | GPL 3 |
-| `ko` | Changwoo Ryu, https://github.com/spellcheck-ko/hunspell-dict-ko | GPL 3 |
+| `ko` | Changwoo Ryu, https://github.com/spellcheck-ko/hunspell-dict-ko, with nouns of mecab-ko-dic by Yongwoon Lee and Yungho Yu, https://bitbucket.org/eunjeon/mecab-ko-dic | GPL 3, the nouns Apache 2.0 |
 | `nb` | Ordbanken of the Nasjonalbiblioteket and Nyordsliste (hdl.handle.net/11509/152) of CLARINO Bergen, put together by Lars Bungum | CC BY 4.0, CLARIN PUB +BY |
 | `nl` | Stichting OpenTaal, https://www.opentaal.org | BSD, below (also CC BY 3.0) |
 | `pl` | sjp.pl, Marek Futrega and others | MPL 2.0 (also GPL, LGPL, Apache 2.0, CC SA 1.0) |

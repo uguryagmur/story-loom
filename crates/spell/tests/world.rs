@@ -74,10 +74,8 @@ fn prose_is_right_and_slips_are_found() {
         );
         println!("    of {words} words marked: {wrong:?}\n    missed: {missed:?}");
         let n = slips.len();
-        // The Korean list lacks many nouns, and the page is from 1936.
-        let least = if lang == Language::Korean { 94.0 } else { 97.0 };
         if words < 240
-            || accepted < least
+            || accepted < 97.0
             || n < 14
             || marked * 10 < n * 9
             || five * 10 < n * 8
@@ -118,21 +116,50 @@ fn what_belongs_to_a_language_is_right() {
         (Arabic, "وَالكِتَابُ بالبيت، وللمدرسة كتابٌ جديد. الـكـتاب"),
         (Hindi, "ज़िंदगी, जिंदगी, लड़का, किताबें, जाऊँगा।"),
         (Vietnamese, "Hòa bình, hoà bình, thủy, thuỷ, NGƯỜI VIỆT."),
-        (Korean, "사람들은 학교에서 책을 읽었다. 만 원짜리 두 장씩."),
+        (
+            Korean,
+            "사람들은 학교에서 책을 읽었다. 만 원짜리 두 장씩. 그들은 불을 켰다. 문득 떠올랐다. 어두워졌다.",
+        ),
+        (
+            Korean,
+            "고통받는 사람, 여성차별, 생활적인 이야기, 죄송합니다만 둘이서 가려던 길입니다. 안녕히 계십시오.",
+        ),
         (Indonesian, "Anak-anak, rumahnya, bukuku, pertanyaannya."),
         (Czech, "Řekl bych, že ne-li, česko-slovenský, NEJKRÁSNĚJŠÍ."),
+        // Talk, short forms and what many words can become.
+        (German, "Hab’ ich’s nicht gesagt? Wie geht’s? Er hat ’ne Idee, ’nen Plan. Ich könnt’ schwören."),
+        (German, "Toms Auto, rübergehen, runtergefallen, usw. bzw. Dr. Weiß. Hm, hmm, pst, psst."),
+        (
+            Spanish,
+            "¿Podés venir? Vámonos, permítame, hagámoslo, confesarlo, diciéndole, dárselo, Uds. y Sra. Gil.",
+        ),
+        (Spanish, "Gatito, niñita, golpecitos, poquito, cariñito, dignísimo, tristísimo."),
+        (Portuguese, "Rapazinhos, devagarzinho, belíssima, Sr. e Sra. Lima."),
+        (Greek, "Στ’ αλήθεια, είν’ εδώ, να ’ρθεις, να ’χω, φέρ’ το, πάρ’ το, κ.λπ."),
+        (Russian, "Умён, впечатлён, изумлён."),
+        (Norwegian, "Soveromsdøren, soveromsdøra."),
+        (Hindi, "जानेवाला, करनेवाले."),
+        (Finnish, "Yht’äkkiä, vaa’an, esim. jne."),
+        (Czech, "Např. atd. apod."),
     ];
     for (lang, text) in right {
         let marked = found(&speller(lang), text, &[]);
         assert!(marked.is_empty(), "{lang:?}: {marked:?}");
     }
     let wrong = [
+        (German, "Ich’s geht, gehtt’s", "gehtt’s"),
+        (German, "bzw das", "bzw"),
+        (Spanish, "mirandolo, mirándolo", "mirandolo"),
+        (Spanish, "gattito", "gattito"),
+        (Greek, "είνθ’ εδώ", "είνθ"),
+        (Russian, "умьён", "умьён"),
         (French, "l’homne", "homne"),
         (Italian, "dell’aqcua", "aqcua"),
         (German, "Haustürschlüsel", "Haustürschlüsel"),
         (Dutch, "keukentaffel", "keukentaffel"),
         (Greek, "σπιτι", "σπιτι"),
         (Vietnamese, "ngưòi", "ngưòi"),
+        (Korean, "떠오랐다", "떠오랐다"),
         (Arabic, "المدرصة", "المدرصة"),
     ];
     for (lang, text, word) in wrong {
@@ -179,6 +206,9 @@ fn corrections_keep_the_case() {
     assert_eq!(first(Dutch, "Ijsbeg"), "IJsberg");
     assert_eq!(first(German, "Haustührschlüssel"), "Haustürschlüssel", "a compound that is in no list");
     assert_eq!(first(French, "l’homne"), "l’homme");
+    assert_eq!(first(French, "Soeur"), "Sœur");
+    assert_eq!(first(Portuguese, "Derrepente"), "De repente");
+    assert_eq!(first(Korean, "몇일"), "며칠");
 }
 
 #[test]

@@ -2,12 +2,12 @@
 //! special to one is in [`crate::grammar`].
 
 use crate::dawg::Node;
-use crate::grammar;
 use crate::home::{LONGEST, SHORT_CAPITALS, is_roman};
-use crate::letters::{is_apostrophe, is_own, lower_char, spelled, upper_char, written};
+use crate::letters::{fold, is_apostrophe, is_own, lower_char, spelled, upper_char, written};
 use crate::lexicon::Lexicon;
 use crate::suggest::{Cost, EDIT, Found, Part, SWAP, Search, score};
 use crate::words::{self, Shape};
+use crate::{forms, grammar};
 use flate2::read::GzDecoder;
 use loom_core::{Language, Script};
 use std::io::Read;
@@ -17,6 +17,8 @@ use std::ops::Range;
 const LARGEST: u64 = 32 << 20;
 /// The dot below a letter of Hindi.
 const DOT: char = '\u{93c}';
+/// So short a name with an ending could be anything.
+const SHORTEST_NAME: usize = 3;
 /// Compounds of more parts are rather mistakes.
 const MOST_PARTS: usize = 4;
 /// A made-up compound is less likely than a word of the list.
@@ -110,6 +112,9 @@ impl World {
             return None;
         }
         let lower = self.lower(&raw);
+        if self.is_shortened(&lower, before, after) || forms::is_sound(self.lang, &lower) {
+            return None;
+        }
         // Haupt- und Nebensatz, Nord-Süd
         let begins = joined.1 || after.is_some_and(words::is_hyphen);
         let ends = joined.0 || before.is_some_and(words::is_hyphen);
@@ -123,6 +128,17 @@ impl World {
             return None;
         }
         (raw.len() > LONGEST || !self.known_with_ending(&lower, known)).then(|| range.clone())
+    }
+
+    /// Whether the characters around a word say that a part of it is missing.
+    fn is_shortened(&self, lower: &[char], before: Option<char>, after: Option<char>) -> bool {
+        let is_any = |list: &[&str]| list.iter().any(|w| w.chars().eq(lower.iter().copied()));
+        let (starts, ends) = forms::left_out(self.lang);
+        after == Some('.') && is_any(forms::abbreviations(self.lang))
+            || before.is_some_and(is_apostrophe)
+                && starts.iter().any(|s| self.own.contains(s.chars().chain(lower.iter().copied())))
+            || after.is_some_and(is_apostrophe)
+                && ends.iter().any(|e| self.own.contains(lower.iter().copied().chain(e.chars())))
     }
 
     /// Where the word begins that follows an elision: the h of l’homme.
@@ -146,6 +162,53 @@ impl World {
             || self.is_compound(raw)
             || self.has_free_ending(raw)
             || self.lang == Language::Hindi && self.accepts_without_dot(raw)
+            || self.is_formed(raw)
+    }
+
+    /// Forms by the rules of one language that its list does not have.
+    fn is_formed(&self, raw: &[char]) -> bool {
+        let lower = self.lower(raw);
+        let is_word = |word: &[char]| self.own.contains(word.iter().copied());
+        let shortest = forms::shortest_stem(self.lang);
+        // Toms Auto
+        let of_name = || match raw {
+            [name @ .., 's'] => name.len() >= SHORTEST_NAME && self.english.is_name(name),
+            _ => false,
+        };
+        self.with_endings(&lower, forms::derived(self.lang), 1, &|stem| {
+            stem.len() >= shortest && is_word(stem)
+        }) || self.before_pronouns(&lower, 2)
+            || match self.lang {
+                // Geht’s, ich’s; rübergehen is short for herübergehen.
+                Language::German => {
+                    lower.strip_suffix(&['\'', 's']).is_some_and(is_word)
+                        || lower.starts_with(&['r']) && is_word(&[&['h', 'e'], &lower[..]].concat())
+                        || of_name()
+                }
+                Language::Dutch | Language::Swedish | Language::Norwegian => of_name(),
+                // Most lists and most people write е for ё.
+                Language::Russian => {
+                    let plain = lower.iter().map(|&c| if c == 'ё' { 'е' } else { c });
+                    lower.contains(&'ё') && self.own.contains(plain)
+                }
+                _ => false,
+            }
+    }
+
+    /// Diciéndole, dárselo, vámonos: the accent keeps its place when the word grows.
+    fn before_pronouns(&self, word: &[char], left: usize) -> bool {
+        left > 0
+            && forms::pronouns(self.lang).iter().any(|pronoun| {
+                let pronoun: Vec<char> = pronoun.chars().collect();
+                let Some(verb) = word.strip_suffix(&pronoun[..]).filter(|verb| verb.len() > 2) else {
+                    return false;
+                };
+                let plain: Vec<char> = verb.iter().map(|&c| fold(self.lang, c)).collect();
+                let is_open = plain != verb || verb.ends_with(&['r']);
+                let is_word = |word: &[char]| self.own.contains(word.iter().copied());
+                is_open && (is_word(&plain) || is_word(verb) || is_word(&[&plain[..], &['s']].concat()))
+                    || self.before_pronouns(verb, left - 1)
+            })
     }
 
     fn has_free_ending(&self, raw: &[char]) -> bool {
@@ -262,7 +325,9 @@ impl World {
             let stem = written(self.lang, stem.iter().copied());
             known(&stem)
         };
-        let stem = |stem: &[char]| self.with_endings(stem, grammar::chain(self.lang), &is_known);
+        let stem = |stem: &[char]| {
+            self.with_endings(stem, grammar::endings(self.lang), grammar::chain(self.lang), &is_known)
+        };
         stem(lower)
             || grammar::prefixes(self.lang).iter().any(|prefix| {
                 let prefix: Vec<char> = prefix.chars().collect();
@@ -272,16 +337,22 @@ impl World {
             })
     }
 
-    fn with_endings(&self, word: &[char], left: usize, known: &dyn Fn(&[char]) -> bool) -> bool {
+    fn with_endings(
+        &self,
+        word: &[char],
+        endings: &[(&str, &[&str])],
+        left: usize,
+        known: &dyn Fn(&[char]) -> bool,
+    ) -> bool {
         left > 0
-            && grammar::endings(self.lang).iter().any(|(ending, before)| {
+            && endings.iter().any(|(ending, before)| {
                 let ending = spelled(self.lang, ending);
                 let Some(stem) = word.strip_suffix(&ending[..]).filter(|stem| stem.len() > 1) else {
                     return false;
                 };
                 before.iter().any(|last| {
                     let stem: Vec<char> = stem.iter().copied().chain(last.chars()).collect();
-                    known(&stem) || self.with_endings(&stem, left - 1, known)
+                    known(&stem) || self.with_endings(&stem, endings, left - 1, known)
                 })
             })
     }
@@ -316,6 +387,7 @@ impl World {
         for f in &mut found {
             f.score += i32::from(f.name && shape == Shape::Lower) * 3;
         }
+        found.extend(self.known_mistake(&lower));
         found.sort_by(|a, b| (a.score, &a.letters).cmp(&(b.score, &b.letters)));
         let mut out: Vec<String> = vec![];
         for f in found {
@@ -343,6 +415,22 @@ impl World {
             _ => found.letters.clone(),
         };
         written(self.lang, letters)
+    }
+
+    /// What a common mistake stands for, before all others.
+    fn known_mistake(&self, word: &[char]) -> Option<Found> {
+        let right =
+            match forms::mistakes(self.lang).iter().find(|(wrong, _)| spelled(self.lang, wrong) == word) {
+                Some((_, right)) => spelled(self.lang, right),
+                // Few keyboards have the letter of cœur.
+                None if self.lang == Language::French => {
+                    let right: Vec<char> =
+                        word.iter().collect::<String>().replace("oe", "œ").chars().collect();
+                    Some(right).filter(|right| self.own.contains(right.iter().copied()))?
+                }
+                None => return None,
+            };
+        Some(Found { score: i32::MIN, letters: right, name: false })
     }
 
     /// garnicht: gar nicht.
