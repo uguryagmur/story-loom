@@ -3,6 +3,8 @@
 mod charts;
 pub mod date;
 mod facts;
+mod tapestry;
+mod way;
 
 use crate::{
     clock,
@@ -59,16 +61,39 @@ impl ProgressView {
                     cx.open_volume(id);
                     self.all = false;
                 }
+                if way::shown(f) {
+                    let pace = format!("{} {}", number(f.pace), tr("words a day in the last four weeks"));
+                    card(ui, cx, tr("The way to the goal"), &pace, |ui, cx| way::chart(ui, &cx.theme, f));
+                }
                 goals(ui, cx, volume);
                 weeks(ui, cx, f);
-                let note = if series { tr("All books") } else { "" };
-                card(ui, cx, tr("Your year"), note, |ui, cx| charts::year(ui, &cx.theme, &f.days, f.daily));
+                card(ui, cx, tr("Your year"), &year_note(f, series), |ui, cx| {
+                    tapestry::year(ui, &cx.theme, &f.days, f.daily);
+                });
                 chapters(ui, cx, f);
                 scenes(ui, cx, f);
             });
             ui.add_space(24.0);
         });
     }
+}
+
+/// "All books · 130 days of writing · at most 12 in a row"
+fn year_note(f: &Facts, series: bool) -> String {
+    let wrote = f.days.iter().filter(|d| d.1.added > 0).count();
+    let mut parts = vec![];
+    if series {
+        parts.push(tr("All books").into());
+    }
+    match wrote {
+        0 => parts.push(tr("Every day you write is woven in here").into()),
+        1 => parts.push(format!("1 {}", tr("day of writing"))),
+        n => parts.push(format!("{n} {}", tr("days of writing"))),
+    }
+    if f.longest > 1 {
+        parts.push(format!("{} {} {}", tr("at most"), f.longest, tr("in a row")));
+    }
+    parts.join(" · ")
 }
 
 /// One book of the series or all of them, and which one.
@@ -108,7 +133,8 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     widgets::card(&t).inner_margin(Margin::symmetric(28, 24)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            charts::ring(ui, &t, f.part(), 176.0);
+            let today = f.daily.map(|goal| written(&f.today) as f32 / goal as f32);
+            charts::ring(ui, &t, f.part(), today, 176.0);
             ui.add_space(24.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
@@ -131,6 +157,9 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
                 }
                 ui.label(text(f.outlook(), 14.0, 450.0, t.muted));
+                if let Some(forecast) = f.forecast() {
+                    ui.label(text(forecast, 14.0, 450.0, t.muted));
+                }
                 ui.add_space(14.0);
                 ui.columns(3, |ui| {
                     let today = written(&f.today);
@@ -142,31 +171,33 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                     };
                     let series = cx.book.is_series();
                     let head = if series { tr("Today, all books") } else { tr("Today") };
-                    figure(&mut ui[0], cx, head, &value, &note);
-                    if let Some(goal) = f.daily {
-                        let width = ui[0].available_width().min(150.0);
-                        ui[0].add_space(5.0);
-                        widgets::progress(&mut ui[0], &t, today as f32 / goal as f32, width);
-                    }
+                    figure(&mut ui[0], cx, head, &value, &note, f.daily.is_some());
                     let days = if f.streak == 1 { tr("day") } else { tr("days") };
                     let note = if f.streak == 0 { tr("start whenever you like") } else { tr("of writing") };
-                    figure(&mut ui[1], cx, tr("In a row"), &format!("{} {days}", f.streak), note);
+                    figure(&mut ui[1], cx, tr("In a row"), &format!("{} {days}", f.streak), note, false);
                     let note = match f.today.minutes {
                         0 if series => tr("with this series").into(),
                         0 => tr("with this book").into(),
                         m => format!("{} {}", duration(m.into()), tr("of it today")),
                     };
-                    figure(&mut ui[2], cx, tr("Time spent"), &duration(f.minutes), &note);
+                    figure(&mut ui[2], cx, tr("Time spent"), &duration(f.minutes), &note, false);
                 });
             });
         });
     });
 }
 
-fn figure(ui: &mut Ui, cx: &Cx, head: &str, value: &str, note: &str) {
+/// `ring` marks the figure that the inner ring shows.
+fn figure(ui: &mut Ui, cx: &Cx, head: &str, value: &str, note: &str, ring: bool) {
     let t = cx.theme;
     ui.spacing_mut().item_spacing.y = 3.0;
-    ui.label(text(head, 12.0, 600.0, t.muted));
+    ui.horizontal(|ui| {
+        ui.label(text(head, 12.0, 600.0, t.muted));
+        if ring {
+            let (sign, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+            ui.painter().circle_stroke(sign.center(), 3.5, Stroke::new(2.2, t.good));
+        }
+    });
     ui.label(widgets::title(value, 21.0, t.text));
     ui.label(text(note, 12.0, 450.0, t.muted));
 }

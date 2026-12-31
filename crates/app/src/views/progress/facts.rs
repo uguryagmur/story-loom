@@ -50,6 +50,14 @@ pub struct Facts {
     pub today: Day,
     pub daily: Option<usize>,
     pub streak: usize,
+    /// The most days in a row in the calendar.
+    pub longest: usize,
+    /// Words per day of the last four weeks, or since the first day.
+    pub pace: usize,
+    /// When the goal is reached at this pace.
+    pub arrival: Option<Date>,
+    /// The days belong to more books than the one looked at.
+    pub shared: bool,
     pub minutes: u64,
     /// Full weeks from Monday on, the last day is today.
     pub days: Vec<(String, Day)>,
@@ -78,24 +86,32 @@ impl Facts {
                 book: b,
             })
             .collect();
-        let words = volumes.iter().map(|v| v.words).sum();
+        let words: usize = volumes.iter().map(|v| v.words).sum();
+        // The goal of a series is known when every book has one.
+        let goal: Option<usize> = volumes.iter().map(|v| v.goal).sum();
         let weekday = today.parse::<Date>().map_or(0, |d| d.weekday().to_monday_zero_offset() as usize);
         let scenes: Vec<NodeId> = volumes.iter().flat_map(|v| book.scenes_in(v.book.id)).collect();
         let mut statuses = [0; 5];
         for s in &scenes {
             statuses[book.node(*s).status as usize] += 1;
         }
+        let days = progress::last_days(book, today, (WEEKS - 1) * 7 + weekday + 1);
+        let pace = pace(&days);
+        let left = goal.map_or(0, |g| g.saturating_sub(words));
         Self {
+            longest: days.chunk_by(|a, b| (a.1.added > 0) == (b.1.added > 0)).map(row).max().unwrap_or(0),
+            arrival: arrival(today, left, pace),
+            pace,
+            shared: volume.is_some() && book.is_series(),
             words,
-            // The goal of a series is known when every book has one.
-            goal: volumes.iter().map(|v| v.goal).sum(),
+            goal,
             deadline: volume.and_then(|v| book.volume(v).deadline.clone()),
             needed: volume.and_then(|v| progress::words_per_day(book, v, today, words)).map(|n| n as usize),
             today: book.days.get(today).copied().unwrap_or_default(),
             daily: book.goals.daily_words.filter(|n| *n > 0).map(|n| n as usize),
             streak: progress::streak(book, today),
             minutes: book.days.values().map(|d| u64::from(d.minutes)).sum(),
-            days: progress::last_days(book, today, (WEEKS - 1) * 7 + weekday + 1),
+            days,
             chapters: volume.map_or(vec![], |v| chapters(book, v, counts)),
             scenes: scenes.len(),
             statuses,
@@ -107,6 +123,32 @@ impl Facts {
 
     pub fn part(&self) -> Option<f32> {
         self.goal.filter(|g| *g > 0).map(|g| self.words as f32 / g as f32)
+    }
+
+    /// Where the pace of the last weeks leads to.
+    pub fn forecast(&self) -> Option<String> {
+        let arrival = self.arrival?;
+        let start = if self.shared {
+            tr("If you stay with this book at your pace of")
+        } else {
+            tr("At your pace of")
+        };
+        let word = if self.pace == 1 { tr("word a day") } else { tr("words a day") };
+        let day = clock::spoken(&arrival.to_string());
+        let mut out =
+            format!("{start} {} {word} {} {day}", number(self.pace), tr("you reach the goal around"));
+        if let Some(due) = self.deadline.as_ref().and_then(|d| d.parse::<Date>().ok())
+            && let Ok(span) = arrival.until(due)
+        {
+            let days = span.get_days();
+            let word = if days.abs() == 1 { tr("day") } else { tr("days") };
+            out += &match days {
+                0 => format!(", {}", tr("right on the day")),
+                1.. => format!(", {} {word} {}", number(days as usize), tr("before the deadline")),
+                _ => String::new(),
+            };
+        }
+        Some(out + ".")
     }
 
     /// One friendly sentence about what is ahead.
@@ -140,6 +182,26 @@ impl Facts {
             (None, _) => left,
         }
     }
+}
+
+/// The length of a stretch of days, if she wrote on them.
+fn row(days: &[(String, Day)]) -> usize {
+    if days[0].1.added > 0 { days.len() } else { 0 }
+}
+
+fn pace(days: &[(String, Day)]) -> usize {
+    let days = &days[days.len().saturating_sub(28)..];
+    let days = &days[days.iter().position(|d| d.1.added > 0).unwrap_or(days.len())..];
+    days.iter().map(|d| written(&d.1)).sum::<usize>() / days.len().max(1)
+}
+
+/// `None` when nothing is left, nothing gets written, or it would take many years.
+fn arrival(today: &str, left: usize, pace: usize) -> Option<Date> {
+    if left == 0 || pace == 0 {
+        return None;
+    }
+    let days = i64::try_from(left.div_ceil(pace)).ok().filter(|d| *d < 3650)?;
+    today.parse::<Date>().ok()?.checked_add(jiff::Span::new().days(days)).ok()
 }
 
 fn chapters(book: &Book, volume: NodeId, counts: &mut Counts) -> Vec<Chapter> {
@@ -237,6 +299,32 @@ mod tests {
         b.node_mut(first).word_goal = Some(4);
         assert!(facts(&b).outlook().starts_with("You have reached"));
         assert_eq!(facts(&b).part(), Some(1.0));
+    }
+
+    #[test]
+    fn the_pace_leads_to_a_day() {
+        let mut b = Book::new("", "", Language::EnglishUk);
+        let (first, scene) = (b.first(), b.scenes()[0]);
+        b.node_mut(scene).text = "one two three four".into();
+        b.node_mut(first).word_goal = Some(1004);
+        assert_eq!(facts(&b).forecast(), None, "nothing written lately");
+        for day in ["2027-03-01", "2027-03-02", "2027-03-04"] {
+            b.days.insert(day.into(), Day { net: 100, added: 100, minutes: 5 });
+        }
+        let f = facts(&b);
+        assert_eq!((f.pace, f.streak, f.longest), (75, 1, 2), "over the four days since the first one");
+        assert_eq!(
+            f.forecast().unwrap(),
+            "At your pace of 75 words a day you reach the goal around 18 March 2027."
+        );
+        b.volume_mut(first).deadline = Some("2027-03-20".into());
+        assert!(facts(&b).forecast().unwrap().ends_with("18 March 2027, 2 days before the deadline."));
+        b.add_volume(1, "Two");
+        assert!(facts(&b).forecast().unwrap().starts_with("If you stay with this book"));
+        b.node_mut(first).word_goal = Some(u32::MAX);
+        assert_eq!(facts(&b).forecast(), None, "too far away to say");
+        b.node_mut(first).word_goal = Some(4);
+        assert_eq!(facts(&b).forecast(), None);
     }
 
     #[test]

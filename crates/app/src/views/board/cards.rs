@@ -4,7 +4,8 @@ use super::{
     card::{self, Face},
     desk::{self, Desk},
     fields::{self, Field, Look, Set},
-    layout::{Block, GAP, Grid, STRIP, card_target, chapter_target, layout, place_of, takes_cards},
+    layout::{Block, GAP, Gap, Grid, STRIP, card_target, chapter_target, layout, place_of, takes_cards},
+    pinned,
 };
 use crate::tree::{self, Row};
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
@@ -76,6 +77,8 @@ pub struct Cards {
     pub color: ColorBy,
     /// Where the cards were when one was dropped, and when: they glide to their new places.
     settle: Option<(HashMap<NodeId, Pos2>, f64)>,
+    /// Where the card in the hand would land.
+    gap: Option<Gap>,
 }
 
 impl Cards {
@@ -94,16 +97,17 @@ impl Cards {
             if std::mem::take(&mut desk.reveal)
                 && let Some(r) = cx.nav.node.and_then(|id| place_of(rows, &blocks, &grid, id))
             {
-                ui.scroll_to_rect(r.translate(offset).expand(GAP), None);
+                let place = r.translate(offset).expand(GAP);
+                ui.scroll_to_rect(place.with_min_y(place.top() - pinned::HEIGHT), None);
             }
             let settling = self.settling(ui);
             // An input that is not drawn would lose the keyboard.
             let edited = desk.edit.map(|e| e.id);
-            let shown = |b: &&Block| {
+            let shown = |b: &Block| {
                 (b.bottom >= view.top() && b.top <= view.bottom())
                     || b.head.is_some_and(|i| Some(rows[i].id) == edited)
             };
-            for b in blocks.iter().filter(shown) {
+            for (n, b) in blocks.iter().enumerate().filter(|(_, b)| shown(b)) {
                 self.heading(ui, cx, desk, rows, b, origin, grid.card.x * grid.columns as f32);
                 if !takes_cards(b, rows) {
                     continue;
@@ -116,6 +120,10 @@ impl Cards {
                         rect = Rect::from_min_size(from.lerp(rect.min, how), rect.size());
                     }
                     if rect.bottom() >= view.top() && rect.top() <= view.bottom() {
+                        let push = self.gap.map_or(0.0, |gap| gap.push(n, slot, &grid));
+                        let id = Id::unique(("board-aside", rows[*i].id));
+                        let push = ui.ctx().animate_value_with_time(id, push, 0.15);
+                        let rect = rect.translate(vec2(push, 0.0));
                         self.card(ui, cx, desk, &rows[*i], rect.translate(offset));
                     }
                 }
@@ -123,6 +131,7 @@ impl Cards {
             }
             self.end(ui, cx, desk, pos2(origin.x, origin.y + height - 48.0));
             self.edited(ui, cx, desk, rows, &blocks, &grid, offset);
+            pinned::heading(ui, cx, desk, rows, &blocks, area, view.top());
             self.drag(ui, cx, desk, rows, &blocks, &grid, area, origin, height);
         });
     }
@@ -272,6 +281,7 @@ impl Cards {
         origin: Pos2,
         height: f32,
     ) {
+        self.gap = None;
         let Some((id, pointer, released)) = desk.dragged(ui, area) else { return };
         let Some(row) = tree::find(rows, id).map(|i| rows[i]) else { return };
         let t = cx.theme;
@@ -295,6 +305,7 @@ impl Cards {
             return;
         }
         if let Some(to) = target {
+            self.gap = to.gap;
             let line = to.line.map(|p| origin + p.to_vec2());
             ui.painter().line_segment(line, Stroke::new(3.0, t.accent));
             for end in line {
@@ -316,13 +327,17 @@ impl Cards {
         };
         let rect = Rect::from_min_size(pointer - vec2(grid.card.x * 0.5, 20.0), grid.card);
         let layer = LayerId::new(Order::Tooltip, Id::unique("board-drag"));
-        let mut over = Ui::new(
+        let over = Ui::new(
             ui.ctx().clone(),
             Id::unique("board-drag"),
             UiBuilder::new().layer_id(layer).max_rect(rect),
         );
-        over.set_opacity(0.9);
+        // It lies nearer to the eye than the others: larger, with a deeper shadow.
+        over.painter().add(t.shadow(36).as_shape(rect.translate(vec2(0.0, 4.0)), 10));
         card::paint(&over, cx.book, &t, rect, &face);
+        const LIFT: f32 = 1.04;
+        let nearer = emath::TSTransform::new(pointer.to_vec2() * (1.0 - LIFT), LIFT);
+        ui.ctx().transform_layer_shapes(layer, nearer);
     }
 }
 

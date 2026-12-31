@@ -1,10 +1,11 @@
-//! What the book can become, the name of the file, and writing it.
+//! What the book can become, the measures of its pages, the name of the file, and writing it.
 
 use crate::{i18n::tr, icons};
+use eframe::egui::{Vec2, vec2};
 use loom_core::{Book, Language, NodeId};
 use loom_io::{
     IoError,
-    export::{self, DocxStyle, PdfOptions},
+    export::{self, DocxStyle, PdfOptions, PdfTheme},
 };
 use std::{
     fs::{self, OpenOptions},
@@ -224,6 +225,153 @@ pub fn pages(pdf: &[u8]) -> Option<usize> {
     let at = head.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
     let digits: String = head[at..].iter().map(|b| *b as char).take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
+}
+
+#[derive(Clone, Copy)]
+pub struct Kind {
+    pub garamond: bool,
+    pub size: f32,
+    pub weight: f32,
+    pub italic: bool,
+    /// Capitals, with this much room between them.
+    pub caps: Option<f32>,
+}
+impl Kind {
+    pub fn scaled(self, by: f32) -> Self {
+        Self { size: self.size * by, ..self }
+    }
+    pub fn italic(self) -> Self {
+        Self { italic: true, ..self }
+    }
+    pub fn caps(self, track: f32) -> Self {
+        Self { caps: Some(track), ..self }
+    }
+}
+
+/// The measures of a page, in points.
+pub struct Look {
+    pub page: Vec2,
+    pub inner: f32,
+    pub outer: f32,
+    /// Base line of the first line of text.
+    pub first: f32,
+    pub leading: f32,
+    pub lines: usize,
+    pub body: Kind,
+    pub number: Kind,
+    pub title: Kind,
+    /// Number and title on one line, like in the Word files.
+    pub joined: bool,
+    pub centred: bool,
+    pub justified: bool,
+    pub indent: f32,
+    /// Lines above the head of a chapter, and the line its text starts at.
+    pub above: usize,
+    pub text_at: usize,
+    pub ornament: &'static str,
+    /// The design of a printed book; its pages lie side by side.
+    pub print: Option<PdfTheme>,
+}
+
+impl Look {
+    pub fn of(format: Format, pdf: &PdfOptions, language: Language) -> Option<Self> {
+        let us = language == Language::EnglishUs;
+        let plain = |garamond, size| Kind { garamond, size, weight: 400.0, italic: false, caps: None };
+        // The layout of the Word files: the same margin on all sides.
+        let word = |page: Vec2, margin: f32, body: Kind, leading: f32, title: Kind, above: f32| Self {
+            page,
+            inner: margin,
+            outer: margin,
+            first: margin + body.size,
+            leading,
+            lines: ((page.y - 2.0 * margin) / leading) as usize,
+            body,
+            number: title,
+            title,
+            joined: true,
+            centred: true,
+            justified: false,
+            indent: 36.0,
+            above: (above / leading) as usize,
+            text_at: ((above + 24.0) / leading) as usize + 2,
+            ornament: "#",
+            print: None,
+        };
+        Some(match format {
+            Format::Manuscript => {
+                let page = if us { vec2(612.0, 792.0) } else { vec2(595.0, 842.0) };
+                let body = plain(true, 12.6);
+                word(page, 72.0, body, 27.6, body, 180.0)
+            }
+            Format::Reading => {
+                let page = if us { vec2(396.0, 612.0) } else { vec2(419.5, 595.0) };
+                let body = plain(false, 10.0);
+                let look = word(page, 54.0, body, 14.3, body.scaled(1.62), 75.0);
+                Self { justified: true, indent: 17.0, ornament: "* * *", ..look }
+            }
+            Format::Epub => {
+                let body = plain(false, 12.0);
+                let look = word(vec2(330.0, 470.0), 26.0, body, 17.4, body.scaled(1.6), 52.0);
+                Self {
+                    joined: false,
+                    number: body.scaled(1.04).caps(0.08),
+                    justified: true,
+                    indent: 16.8,
+                    ornament: "* * *",
+                    ..look
+                }
+            }
+            Format::Pdf => Self::print(pdf),
+            Format::Markdown | Format::Text => return None,
+        })
+    }
+
+    /// The measures of `loom_io::export::pdf`.
+    fn print(o: &PdfOptions) -> Self {
+        let (width, height, size) = (o.paper.width, o.paper.height, o.font_size);
+        let modern = o.theme == PdfTheme::Modern;
+        let kind = |size, weight| Kind { garamond: !modern, size, weight, italic: false, caps: None };
+        let (body, leading) =
+            if modern { (kind(size * 0.88, 400.0), size * 1.38) } else { (kind(size, 400.0), size * 1.34) };
+        let gutter = 0.7 * 72.0;
+        let edge = 0.11 * width;
+        let spare = (width - gutter - edge - 31.0 * size).max(0.0);
+        let edges = 2.0 * leading + 22.0;
+        let first = (0.105 * height).max(edges).min(0.6 * height);
+        let last = (0.885 * height).min(height - edges);
+        let lines = ((last - first) / leading).max(0.0) as usize + 1;
+        let (number, title) = match o.theme {
+            PdfTheme::Classic => (body.caps(0.14), body.scaled(2.0)),
+            PdfTheme::Modern => (body.scaled(0.95).caps(0.12), Kind { weight: 700.0, ..body.scaled(1.75) }),
+            PdfTheme::Romantic => (body.scaled(1.2).italic(), body.scaled(2.3).italic()),
+        };
+        Self {
+            page: vec2(width, height),
+            inner: (gutter + spare * 0.45).min(width * 0.3),
+            outer: (edge + spare * 0.55).min(width * 0.3),
+            first,
+            leading,
+            lines,
+            body,
+            number,
+            title,
+            joined: false,
+            centred: !modern,
+            justified: true,
+            indent: 1.4 * body.size,
+            above: lines / 5,
+            text_at: (lines as f32 * 0.4) as usize,
+            ornament: match o.theme {
+                PdfTheme::Classic => "❦",
+                PdfTheme::Modern => "",
+                PdfTheme::Romantic => "❧",
+            },
+            print: Some(o.theme),
+        }
+    }
+    pub fn measure(&self) -> f32 {
+        self.page.x - self.inner - self.outer
+    }
 }
 
 #[cfg(test)]

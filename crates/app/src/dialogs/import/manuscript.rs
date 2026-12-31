@@ -2,7 +2,7 @@
 
 mod list;
 
-use super::{Added, count, footer};
+use super::{Added, count, footer, main_button};
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, tree, views::publish::books, widgets};
 use eframe::egui::{Layout as Flow, *};
 use list::rows;
@@ -299,7 +299,7 @@ impl Plan {
         let any = self.kept().next().is_some();
         footer(ui, |ui| {
             ui.add_enabled_ui(any, |ui| {
-                if widgets::primary(ui, &t, icons::IMPORT, tr("Import")).clicked() {
+                if main_button(ui, &t, icons::IMPORT, tr("Import")).clicked() {
                     out = Some(true);
                 }
             });
@@ -307,7 +307,7 @@ impl Plan {
                 out = Some(false);
             }
             if self.changed {
-                ui.with_layout(Flow::left_to_right(Align::Max), |ui| {
+                ui.with_layout(Flow::left_to_right(Align::Center), |ui| {
                     if widgets::quiet(ui, &t, icons::ROTATE_CCW, tr("Undo my changes here")).clicked() {
                         self.start_over();
                     }

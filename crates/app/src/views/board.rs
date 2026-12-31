@@ -9,8 +9,9 @@ mod fields;
 mod headings;
 mod layout;
 mod outline;
+mod pinned;
 
-use crate::tree;
+use crate::tree::{self, Row};
 use crate::{cx::Cx, filter_bar, i18n::tr, icons, widgets};
 use cards::{Cards, ColorBy, Size};
 use desk::{Desk, NEW_CHAPTER, NEW_SCENE};
@@ -72,11 +73,11 @@ impl BoardView {
         if *cx.revision != revision {
             rows = tree::rows(cx.book);
         }
-        if filtered {
-            let matching = filter_bar::matching(ui.ctx(), cx, &self.filter);
-            rows = tree::matching(&rows, |r| {
-                r.kind == NodeKind::Scene && (matching.contains(&r.id) || self.desk.keeps(r.id))
-            });
+        rows = self.matching(ui, cx, rows);
+        let revision = *cx.revision;
+        self.desk.move_keys(ui, cx, &rows);
+        if *cx.revision != revision {
+            rows = self.matching(ui, cx, tree::rows(cx.book));
         }
         CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
             if rows.is_empty() {
@@ -93,6 +94,17 @@ impl BoardView {
                 Mode::Outline => self.outline.ui(ui, cx, &mut self.desk, &rows, filtered),
             }
         });
+    }
+
+    /// The rows the filter leaves.
+    fn matching(&self, ui: &Ui, cx: &mut Cx, rows: Vec<Row>) -> Vec<Row> {
+        if self.filter.is_empty() {
+            return rows;
+        }
+        let matching = filter_bar::matching(ui.ctx(), cx, &self.filter);
+        tree::matching(&rows, |r| {
+            r.kind == NodeKind::Scene && (matching.contains(&r.id) || self.desk.keeps(r.id))
+        })
     }
 
     fn tools(&mut self, ui: &mut Ui, cx: &mut Cx) {

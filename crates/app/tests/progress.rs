@@ -26,7 +26,7 @@ fn open_at(book: Book, size: Vec2, theme: ThemeKind) -> Ui {
     h
 }
 fn open(book: Book) -> Ui {
-    open_at(book, vec2(1280.0, 1500.0), ThemeKind::Light)
+    open_at(book, vec2(1280.0, 1900.0), ThemeKind::Light)
 }
 fn session(h: &mut Ui) -> &mut Session {
     h.state_mut().as_mut().unwrap().session.as_mut().unwrap()
@@ -268,7 +268,7 @@ fn pictures() {
     for (theme, suffix) in
         [(ThemeKind::Light, "light"), (ThemeKind::Dark, "dark"), (ThemeKind::Parchment, "parchment")]
     {
-        let mut h = open_at(rich(), vec2(1280.0, 1560.0), theme);
+        let mut h = open_at(rich(), vec2(1280.0, 1900.0), theme);
         shoot(&mut h, &format!("progress-rich-{suffix}"));
     }
     for (theme, suffix) in
@@ -286,7 +286,7 @@ fn pictures() {
         click(&mut h, "Book: The Salt Road");
         shoot(&mut h, &format!("progress-series-small-{suffix}"));
     }
-    let mut h = open_at(rich(), vec2(820.0, 1900.0), ThemeKind::Light);
+    let mut h = open_at(rich(), vec2(820.0, 2300.0), ThemeKind::Light);
     let chart = h.get_by_label("Words of the last weeks").rect();
     h.hover_at(chart.center());
     shoot(&mut h, "progress-small");

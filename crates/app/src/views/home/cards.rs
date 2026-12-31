@@ -1,5 +1,6 @@
 //! The author's books as covers: the last one large, the others in rows.
 
+use super::threads;
 use crate::{
     app::{Action, day_name, names},
     clock,
@@ -48,6 +49,16 @@ pub fn list(
 fn hero(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool, action: &mut Option<Action>) {
     widgets::card(t).corner_radius(16).inner_margin(24).shadow(t.shadow(20)).show(ui, |ui| {
         ui.set_width(ui.available_width().min(760.0));
+        let inner = ui.max_rect();
+        if inner.width() > 560.0 && !gone {
+            // Beside the button, where the text never comes.
+            let place = Rect::from_min_size(
+                pos2(inner.right() - 190.0, inner.top() + 206.0 - 36.0),
+                vec2(182.0, 22.0),
+            );
+            let colors: Vec<_> = threads_of(book).map(|c| mix(t.raised, t.tint(c), 0.6)).collect();
+            threads::braid(ui.painter(), place, &colors, 1.6, t.raised);
+        }
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 28.0;
             let (rect, cover_click) = ui.allocate_exact_size(vec2(138.0, 206.0), Sense::click());
@@ -120,7 +131,9 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
         ui.add(Label::new(widgets::text(s, 12.5, 450.0, color)).truncate());
     };
     if gone {
-        return quiet(ui, format!("{}  {}", icons::TRIANGLE_ALERT, tr("The file is missing")), t.danger);
+        let label = format!("{}  {}", icons::TRIANGLE_ALERT, tr("The file is missing"));
+        ui.add(Label::new(widgets::text(label, 12.5, 450.0, t.danger)).wrap());
+        return;
     }
     if book.locked {
         quiet(ui, format!("{}  {}", icons::LOCK, tr("With a password")), t.muted);
@@ -177,6 +190,24 @@ fn menu(r: &Response, t: &Theme, book: &Recent, action: &mut Option<Action>, con
     }
 }
 
+/// The colours of its books, at least three, so that there is something to weave.
+fn threads_of(book: &Recent) -> impl Iterator<Item = Rgb> {
+    let first = Rgb::PALETTE.iter().position(|c| *c == own_color(book)).unwrap_or(0);
+    let more = (1..).map(move |i| Rgb::nth((first + 3 * i) % Rgb::PALETTE.len()));
+    let own: Vec<Rgb> = if book.colors.is_empty() { vec![own_color(book)] } else { book.colors.clone() };
+    let count = own.len().clamp(3, 5);
+    own.into_iter().chain(more).take(count)
+}
+
+/// The colour of the first book, or one that always stays the same.
+fn own_color(book: &Recent) -> Rgb {
+    book.colors.first().copied().unwrap_or_else(|| {
+        let key = if book.uid.is_empty() { book.path.to_string_lossy() } else { (&book.uid).into() };
+        let nth = key.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+        Rgb::nth(nth % 10)
+    })
+}
+
 /// Text of at most some lines, cut off with "…".
 fn clamped(ui: &mut Ui, text: RichText, rows: usize) {
     let job = WidgetText::from(text).into_layout_job(ui.style(), FontSelection::Default, Align::Min);
@@ -200,12 +231,7 @@ fn stack(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, gone: bool) {
         let back = front.translate(vec2(step.x, -step.y) * i as f32);
         binding(ui.painter(), t, back, cloth(t, book.colors[i], gone));
     }
-    let first = book.colors.first().copied().unwrap_or_else(|| {
-        let key = if book.uid.is_empty() { book.path.to_string_lossy() } else { (&book.uid).into() };
-        let nth = key.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
-        Rgb::nth(nth % 10)
-    });
-    cover(ui, t, front, book, cloth(t, first, gone), gone);
+    cover(ui, t, front, book, cloth(t, own_color(book), gone), gone);
 }
 
 fn cloth(t: &Theme, color: Rgb, gone: bool) -> Color32 {
@@ -229,7 +255,7 @@ fn binding(p: &Painter, t: &Theme, rect: Rect, cloth: Color32) -> f32 {
 /// A cloth-bound book. The colour belongs to the book and is the same every time.
 fn cover(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, cloth: Color32, gone: bool) {
     let gold = mix(BRAND_GOLD, Color32::WHITE, 0.35);
-    let gold = if gone { mix(gold, cloth, 0.4) } else { gold };
+    let gold = if gone { mix(t.text, cloth, 0.2) } else { gold };
     let p = ui.painter();
     let hinge = binding(p, t, rect, cloth);
     let inner = Rect::from_min_max(pos2(hinge + 9.0, rect.top() + 11.0), rect.max - vec2(11.0, 11.0));
@@ -252,8 +278,18 @@ fn cover(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, cloth: Color32, gone: bo
     let top = inner.top() + inner.height() * 0.2;
     let height = title.size().y;
     p.galley(pos2(x, top), title, gold);
-    let rule = top + height + 10.0;
-    p.hline(x - 12.0..=x + 12.0, rule, Stroke::new(1.0, mix(cloth, gold, 0.7)));
+    let colors: Vec<_> = threads_of(book)
+        .map(|c| {
+            let [r, g, b] = c.0;
+            mix(mix(Color32::from_rgb(r, g, b), gold, 0.45), cloth, if gone { 0.6 } else { 0.0 })
+        })
+        .collect();
+    let weave = vec2(inner.width() * 0.62, inner.height() * 0.075);
+    let middle = (top + height + 12.0 + weave.y / 2.0).max(inner.top() + inner.height() * 0.6);
+    if middle + weave.y < inner.bottom() - 34.0 {
+        let place = Rect::from_center_size(pos2(x, middle), weave);
+        threads::braid(p, place, &colors, rect.width() / 105.0, cloth);
+    }
     if book.locked {
         let at = pos2(x, inner.bottom() - 22.0);
         p.text(at, Align2::CENTER_CENTER, icons::LOCK, FontId::proportional(rect.width() * 0.12), gold);

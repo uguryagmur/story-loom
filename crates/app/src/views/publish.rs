@@ -6,6 +6,7 @@ mod details;
 mod formats;
 pub(crate) mod job;
 mod pages;
+mod preview;
 mod specimen;
 
 use crate::{
@@ -23,6 +24,7 @@ use job::Job;
 use loom_core::{Book, NodeId};
 use loom_io::export::{PaperSize, PdfOptions, PdfTheme};
 use pages::Pages;
+use specimen::Viewer;
 use std::path::{Path, PathBuf};
 
 /// Below this width the details are a tab and not a panel.
@@ -122,6 +124,7 @@ pub struct PublishView {
     on_side: bool,
     details: Details,
     pages: Pages,
+    viewer: Viewer,
     survey: Option<((u64, NodeId), Survey)>,
     /// The open project, to start afresh with another one.
     book: String,
@@ -264,80 +267,91 @@ impl PublishView {
         }
     }
 
+    /// The chosen format: what there is to decide on the left, its pages on the right.
     fn options(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        const LEFT: f32 = 272.0;
         let t = cx.theme;
         widgets::card(&t).inner_margin(20).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
-            ui.label(widgets::title(self.format.name(), 18.0, t.text));
-            ui.label(widgets::text(self.format.details(), 13.0, 400.0, t.muted));
-            if self.format == Format::Pdf {
-                ui.add_space(4.0);
-                self.pdf_options(ui, cx);
-            }
-            ui.add_space(6.0);
-            let working = matches!(self.export, Some(Export::Working(_)));
-            let has_story = self.survey.as_ref().is_some_and(|s| s.1.has_story);
-            ui.horizontal(|ui| {
-                let r = ui.add_enabled_ui(!working && has_story, |ui| {
-                    widgets::primary(ui, &t, icons::DOWNLOAD, self.format.action())
+            let has_story = self.survey.as_ref().is_some_and(|s| !s.1.opening.text.is_empty());
+            let pages = has_story && Viewer::shows(self.format);
+            if pages && ui.available_width() > 600.0 {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(LEFT);
+                        self.choices(ui, cx);
+                    });
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| self.viewer.ui(ui, cx, self.format, &self.pdf));
                 });
-                if r.inner.clicked() {
-                    self.start(ui.ctx(), cx);
+            } else {
+                self.choices(ui, cx);
+                if pages {
+                    ui.add_space(8.0);
+                    self.viewer.ui(ui, cx, self.format, &self.pdf);
                 }
-                if working {
-                    ui.add(Spinner::new().size(18.0).color(t.accent));
-                    ui.label(widgets::text(tr("Making your book…"), 13.0, 450.0, t.muted));
-                } else if !has_story {
-                    let body = tr("There is no text to export yet.");
-                    ui.label(widgets::text(body, 13.0, 400.0, t.muted));
-                }
-            });
+            }
             self.result(ui, &t);
         });
     }
 
+    fn choices(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let t = cx.theme;
+        ui.label(widgets::title(self.format.name(), 18.0, t.text));
+        ui.label(widgets::text(self.format.details(), 13.0, 400.0, t.muted));
+        if self.format == Format::Pdf {
+            ui.add_space(4.0);
+            self.pdf_options(ui, cx);
+        }
+        ui.add_space(6.0);
+        let working = matches!(self.export, Some(Export::Working(_)));
+        let has_story = self.survey.as_ref().is_some_and(|s| s.1.has_story);
+        let r = ui.add_enabled_ui(!working && has_story, |ui| {
+            widgets::primary(ui, &t, icons::DOWNLOAD, self.format.action())
+        });
+        if r.inner.clicked() {
+            self.start(ui.ctx(), cx);
+        }
+        if working {
+            ui.horizontal(|ui| {
+                ui.add(Spinner::new().size(18.0).color(t.accent));
+                ui.label(widgets::text(tr("Making your book…"), 13.0, 450.0, t.muted));
+            });
+        } else if !has_story {
+            ui.label(widgets::text(tr("There is no text to export yet."), 13.0, 400.0, t.muted));
+        }
+    }
+
     fn pdf_options(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
-        let survey = self.survey.as_ref().map(|s| &s.1.opening);
-        let opening = survey.cloned().unwrap_or_default();
-        let width = (ui.available_width() - 24.0) / 3.0;
-        ui.horizontal(|ui| {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.set_max_width(ui.available_width().min(340.0));
             for theme in [PdfTheme::Classic, PdfTheme::Modern, PdfTheme::Romantic] {
-                let on = self.pdf.theme == theme;
-                if specimen::card(ui, &t, theme, &opening, cx.book.language, on, width).clicked() {
+                if specimen::choice(ui, &t, theme, self.pdf.theme == theme).clicked() {
                     self.pdf.theme = theme;
                 }
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 28.0;
-            ui.vertical(|ui| {
-                ui.set_width(190.0);
-                widgets::section(ui, &t, tr("Page size"));
-                let r = widgets::dropdown(ui, &t, "", tr("Page size"), self.pdf.paper.name, 190.0);
-                ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-                widgets::menu(&r, 190.0, |ui| {
-                    for paper in PaperSize::ALL {
-                        let on = paper == self.pdf.paper;
-                        if widgets::menu_choice(ui, &t, "", paper.name, on).clicked() {
-                            self.pdf.paper = paper;
-                        }
-                    }
-                });
-            });
-            ui.vertical(|ui| {
-                let size = format!("{} · {} pt", tr("Text size"), self.pdf.font_size);
-                widgets::section(ui, &t, &size);
-                let sizes = [
-                    (10.0, "", tr("Small")),
-                    (11.0, "", tr("Normal")),
-                    (12.5, "", tr("Large")),
-                    (16.0, "", tr("Large print")),
-                ];
-                widgets::segmented(ui, &t, &mut self.pdf.font_size, &sizes);
-            });
+        widgets::section(ui, &t, tr("Page size"));
+        let r = widgets::dropdown(ui, &t, "", tr("Page size"), self.pdf.paper.name, 190.0);
+        ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        widgets::menu(&r, 190.0, |ui| {
+            for paper in PaperSize::ALL {
+                if widgets::menu_choice(ui, &t, "", paper.name, paper == self.pdf.paper).clicked() {
+                    self.pdf.paper = paper;
+                }
+            }
         });
+        widgets::section(ui, &t, &format!("{} · {} pt", tr("Text size"), self.pdf.font_size));
+        let sizes = [
+            (10.0, "", tr("Small")),
+            (11.0, "", tr("Normal")),
+            (12.5, "", tr("Large")),
+            (16.0, "", tr("Large print")),
+        ];
+        widgets::segmented(ui, &t, &mut self.pdf.font_size, &sizes);
     }
 
     fn start(&mut self, ctx: &Context, cx: &mut Cx) {
