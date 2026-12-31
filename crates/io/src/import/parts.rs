@@ -3,7 +3,7 @@
 use super::archive::Archive;
 use super::notice::{Problem, damaged};
 use super::{encoding, styles::attr, words::fold};
-use loom_core::lang;
+use loom_core::{NOTE, lang};
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
@@ -139,13 +139,14 @@ pub fn words(xml: &str) -> Result<Option<String>, Problem> {
     Ok(out.contains(char::is_alphabetic).then_some(out))
 }
 
-/// The text in an event, with `&amp;` and the like resolved.
+/// The text in an event, with `&amp;` and the like resolved and without signs of footnotes.
 pub fn characters(event: &Event) -> Option<String> {
+    let words = |s: &str| lang::composed(s).replace(NOTE, "");
     Some(match event {
-        Event::Text(t) => lang::composed(&t.xml10_content()),
-        Event::CData(t) => lang::composed(&t.xml10_content()),
+        Event::Text(t) => words(&t.xml10_content()),
+        Event::CData(t) => words(&t.xml10_content()),
         Event::GeneralRef(r) => match r.resolve_char_ref() {
-            Ok(Some(c)) => c.into(),
+            Ok(Some(c)) => words(c.encode_utf8(&mut [0; 4])),
             _ => match &**r {
                 "amp" => "&".into(),
                 "lt" => "<".into(),

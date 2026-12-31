@@ -2,7 +2,12 @@
 
 use loom_core::{Align, Book, Format, Language, NodeKind, Para, ParaKind, Style, Text};
 use loom_io::export::{PaperSize, PdfOptions, PdfTheme, pdf};
-use std::{path::PathBuf, process::Command, sync::Arc, time::Instant};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::{Arc, LazyLock},
+    time::Instant,
+};
 
 #[path = "pdf/kinds.rs"]
 mod kinds;
@@ -19,12 +24,28 @@ fn file(name: &str, bytes: &[u8]) -> PathBuf {
     path
 }
 
-/// The output of a tool, or `None` if it is not installed.
+/// Whether the tools of poppler are there. Git for Windows brings a `pdftotext` of xpdf, which knows
+/// neither places nor the letters of the world, and counts as none. The computers that test every
+/// change must have the right one, or nobody would notice that these tests do nothing.
+fn has_poppler() -> bool {
+    static FOUND: LazyLock<bool> = LazyLock::new(|| {
+        let out = Command::new("pdftotext").arg("-v").output();
+        let found =
+            out.is_ok_and(|o| String::from_utf8_lossy(&[o.stderr, o.stdout].concat()).contains("Poppler"));
+        let needed = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
+        assert!(found || !needed, "pdftotext of poppler is missing: install poppler-utils");
+        found
+    });
+    *FOUND
+}
+
+/// The output of a tool of poppler, or `None` if it is not installed.
 fn tool(name: &str, args: &[&str], path: &PathBuf) -> Option<String> {
-    let out = match Command::new(name).args(args).arg(path).arg("-").output() {
-        Ok(out) => out,
-        Err(_) => return None,
-    };
+    if !has_poppler() {
+        return None;
+    }
+    let out = Command::new(name).args(args).arg(path).arg("-").output().unwrap();
+    assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 /// The text of every page.

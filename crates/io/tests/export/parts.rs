@@ -272,11 +272,20 @@ fn a_screenplay_in_the_other_files() {
             "<p class=\"dialogue\">Is he here?</p>",
         ],
     );
-    let b = play(Language::EnglishUs);
-    let speech = "ISTASYON – GECE\n\nIşıl waits.\n\n                    IŞIL\n               (quietly)\n          \
-                  Is he here?\n          Is he?\n\n";
-    has(&text(&b, b.first()), &[speech]);
+    let mut b = play(Language::EnglishUs);
+    let speech = "ISTASYON – GECE\n\nIşıl waits.\n\nIŞIL\n(quietly)\nIs he here?\nIs he?\n\nCUT TO:\n";
+    has(&text(&b, b.first()), &["Title: Title\nAuthor: Author\n\n", speech]);
     has(&markdown(&b, b.first()), &["IŞIL  \n(quietly)  \nIs he here?  \nIs he?\n\nCUT TO:"]);
+    // In a novel, the lines stand where a typewriter would set them, without signs.
+    let s = b.scenes()[0];
+    let mut novel = b.node(s).text.clone();
+    novel.insert(novel.end()..novel.end(), &"\nShe closed the script.".repeat(9), Format::default());
+    b.node_mut(s).text = novel;
+    for i in 7..16 {
+        b.node_mut(s).text.para_mut(i).kind = ParaKind::Body;
+    }
+    let speech = "Işıl waits.\n\n                    IŞIL\n               (quietly)\n          Is he here?\n          Is he?";
+    has(&text(&b, b.first()), &["Title\n\nAuthor\n\n", speech]);
 }
 
 // --- remarks of an editor ----------------------------------------------------------------

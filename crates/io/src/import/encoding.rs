@@ -1,7 +1,7 @@
 //! Text files from any editor, as characters.
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
-use encoding_rs::{Encoding, WINDOWS_1252, WINDOWS_1254};
+use encoding_rs::{Encoding, WINDOWS_1250, WINDOWS_1252, WINDOWS_1254};
 
 /// Text in UTF-16, with a mark at the start or recognised by its many zero bytes.
 pub fn utf16(bytes: &[u8]) -> Option<String> {
@@ -41,15 +41,24 @@ pub fn decode(bytes: &[u8]) -> String {
         return String::from_utf8_lossy(bytes).into_owned();
     }
     let turkish = WINDOWS_1254.decode_without_bom_handling(bytes).0;
-    if is_turkish(&turkish) {
-        return turkish.into_owned();
+    if is_turkish(&turkish) && !is_icelandic(&turkish) {
+        // Two places are empty in this encoding, and what stands there would vanish as a control character.
+        return turkish.replace('\u{8e}', "Ž").replace('\u{9e}', "ž");
     }
     let encoding = guess(bytes);
-    // Both are the same but for six letters, which only Icelandic has.
-    if encoding == WINDOWS_1252 {
-        return turkish.into_owned();
+    let text = encoding.decode_without_bom_handling(bytes).0;
+    let western = encoding == WINDOWS_1252
+        || encoding == WINDOWS_1254
+        || encoding == WINDOWS_1250 && !is_central(&text);
+    if !western {
+        return text.into_owned();
     }
-    encoding.decode_without_bom_handling(bytes).0.into_owned()
+    // The Turkish encoding differs in Ž and ž, which it does not have, and in six letters: those of
+    // Turkish names, or those of Icelandic.
+    if turkish.contains(['\u{8e}', '\u{9e}']) || is_icelandic(&turkish) {
+        return WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned();
+    }
+    turkish.into_owned()
 }
 
 fn guess(bytes: &[u8]) -> &'static Encoding {
@@ -71,6 +80,28 @@ fn is_turkish(text: &str) -> bool {
         }
     }
     own > 0 && others * 10 <= own + shared
+}
+
+/// Whether a text read as one from Central Europe is one. The à, å and ï of the West become letters
+/// that are rare there.
+fn is_central(text: &str) -> bool {
+    let count = |letters: &[char]| text.matches(letters).count();
+    let accents = text.chars().filter(|c| c.is_alphabetic() && !c.is_ascii()).count();
+    count(&['ŕ', 'ĺ', 'ď']) * 8 <= accents || count(&['ě', 'ř']) > 0
+}
+
+/// Whether the ğ of a text read as Turkish is the ð of Icelandic, which often follows a consonant.
+fn is_icelandic(text: &str) -> bool {
+    let (mut all, mut icelandic) = (0, 0);
+    let mut before = ' ';
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if c == 'ğ' {
+            all += 1;
+            icelandic += usize::from(before.is_ascii_alphabetic() && !"aeiou".contains(before));
+        }
+        before = c;
+    }
+    icelandic * 10 > all
 }
 
 #[cfg(test)]
@@ -102,6 +133,43 @@ mod tests {
         assert_eq!(decode(b"\xC5\x9Fi\xC5\x9F \xFF \xC4\x9F"), "şiş \u{FFFD} ğ");
         assert_eq!(decode(b""), "");
         assert_eq!(decode(&[0xFF, 0xFE, 0x41]), "");
+    }
+
+    /// Which of two neighbours it is shows in the letters that only one of them has.
+    #[test]
+    fn letters_decide_between_the_encodings_of_the_west() {
+        for (encoding, text) in [
+            (WINDOWS_1252, "Il lisait Žižek à côté."),
+            (WINDOWS_1252, "Il lisait Žižek près de Seyðisfjörður, là où il était né."),
+            (
+                WINDOWS_1252,
+                "Der alte Fischer las Žižek am Fenster. „Es ist spät“, sagte er müde und schloß die Tür.",
+            ),
+            (WINDOWS_1252, "El señor leía a Žižek. —¿Dónde estás, niña? —preguntó—. ¡Mañana será tarde!"),
+            (WINDOWS_1252, "He read Žižek in the café. “It’s late,” said the naïve boy."),
+            (
+                WINDOWS_1252,
+                "Hann stóð við gluggann og horfði á hafið. Það var orðið seint, þreyttur maður og ský.",
+            ),
+            (WINDOWS_1252, "Þórður stand müde am Fenster und blickte über die Dächer von Seyðisfjörður."),
+            (
+                WINDOWS_1254,
+                "Şule était très fatiguée après l’été passé là-bas. « Où est Işık ? » demanda Doğan.",
+            ),
+            (
+                WINDOWS_1254,
+                "Işık stand müde am Fenster in Beyoğlu. „Es ist spät“, sagte Şule und schloß die Tür.",
+            ),
+            (WINDOWS_1254, "Işık miró el mar. —¿Dónde estás, niña? —preguntó Şule—. ¡Mañana será tarde!"),
+            (WINDOWS_1254, "Ayşe sat in the café. “It’s late,” said Işık, naïve as ever, and left Beyoğlu."),
+        ] {
+            let (bytes, _, lost) = encoding.encode(text);
+            assert!(!lost, "{text}");
+            assert_eq!(decode(&bytes), text, "{}", encoding.name());
+        }
+        // A sign that is none in Turkish does not make the rest foreign.
+        let bytes = b"\xDEi\xFEli'de \x9E \xFD\xF0\xFC\xF6\xE7 \xDD\xD0 g\xFCn\xFC";
+        assert_eq!(decode(bytes), "Şişli'de ž ığüöç İĞ günü");
     }
 
     /// A few lines as a novel has them, in the encoding of old Windows or DOS files.

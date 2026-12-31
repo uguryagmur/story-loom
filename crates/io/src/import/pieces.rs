@@ -96,10 +96,14 @@ pub fn bytes(p: &Para) -> usize {
         + inner.map(|p| size_of::<Para>() + bytes(p)).sum::<usize>()
 }
 
+/// What is longer is no word, and only its start or end counts.
+const LONG: usize = 500;
+
 /// The first word of a text, with the signs around it.
 pub fn first_word(text: &str) -> Range<usize> {
     let start = text.len() - text.trim_start().len();
-    let word = text[start..].find(char::is_whitespace).map_or(text.len(), |i| start + i);
+    let end = text[start..].char_indices().enumerate().find(|(n, (_, c))| *n == LONG || c.is_whitespace());
+    let word = end.map_or(text.len(), |(_, (i, _))| start + i);
     // Without spaces between the words it would be the whole sentence.
     let short = text[start..word].char_indices().take_while(|(_, c)| words::is_spaceless(*c)).count();
     let short = text[start..word].char_indices().nth(short.min(2)).filter(|_| short > 0);
@@ -109,7 +113,8 @@ pub fn first_word(text: &str) -> Range<usize> {
 /// The last word of a text, with the signs around it. Empty if there is none.
 pub fn last_word(text: &str) -> Range<usize> {
     let text = text.trim_end();
-    let word = text.char_indices().rfind(|(_, c)| c.is_whitespace()).map_or(0, |(i, c)| i + c.len_utf8());
+    let before = text.char_indices().rev().enumerate().find(|(n, (_, c))| *n == LONG || c.is_whitespace());
+    let word = before.map_or(0, |(_, (i, c))| i + c.len_utf8());
     let short = text[word..].chars().rev().take_while(|c| words::is_spaceless(*c)).count().min(2);
     let start = text.char_indices().rev().nth(short.max(1) - 1).map_or(word, |(i, _)| i);
     (if short > 0 { start } else { word })..text.len()
@@ -131,6 +136,8 @@ mod tests {
         ] {
             assert_eq!((&text[first_word(text)], &text[last_word(text)]), (first, last), "{text}");
         }
+        let long = "ş".repeat(LONG + 9);
+        assert_eq!((first_word(&long), last_word(&long)), (0..LONG * 2, 18..long.len()));
     }
 
     #[test]

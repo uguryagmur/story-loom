@@ -26,7 +26,10 @@ pub fn emphasised(kind: ParaKind, words: &str) -> Para {
         }
         let sign = SIGNS.iter().enumerate().find(|(n, (sign, _))| {
             let after = rest.strip_prefix(sign).and_then(|r| r.chars().next()).unwrap_or(' ');
+            // The lines in "a_b_c" are part of a name.
+            let inside = c == '_' && before.is_alphanumeric() && after.is_alphanumeric();
             rest.starts_with(sign)
+                && !inside
                 && if open[*n] { !before.is_whitespace() } else { !after.is_whitespace() && last[*n] > at }
         });
         let used = match sign {
@@ -69,6 +72,7 @@ mod tests {
             ("_a *b*_", "u(a )iu(b)"),
             ("2 * 3 * 4, *open", "2 * 3 * 4, *open"),
             ("\\*a\\* 5_", "*a* 5_"),
+            ("a_b_c _d_e_ _f_’s", "a_b_c u(d_e) u(f)’s"),
         ] {
             assert_eq!(shown(words), want);
         }

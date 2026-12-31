@@ -8,7 +8,7 @@ mod archive;
 mod dates;
 mod docx;
 mod encoding;
-mod fountain;
+pub(crate) mod fountain;
 mod markdown;
 mod notice;
 mod parts;

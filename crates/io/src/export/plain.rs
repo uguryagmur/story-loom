@@ -1,34 +1,60 @@
 mod table;
 
 use super::{printed, runs};
-use crate::{Edition, SectionKind};
-use loom_core::{Book, NOTE, NodeId, Para, ParaKind, Screen, Style, Text};
+use crate::{Edition, SectionKind, import::fountain};
+use loom_core::{Align, Book, Info, NOTE, NodeId, Para, ParaKind, Screen, Style, Text};
 use std::{iter::repeat_n, sync::Arc};
 
 /// CommonMark, with strikethrough as on GitHub and `<u>` for underline. Small capitals have no
 /// Markdown form and become normal letters.
 pub fn markdown(book: &Book, volume: NodeId) -> String {
-    write(book, volume, true)
+    write(&Edition::of(book, volume), Form::Markdown)
 }
 
 /// Plain text with a blank line between paragraphs. A screenplay is a Fountain file.
 pub fn text(book: &Book, volume: NodeId) -> String {
-    write(book, volume, false)
+    let edition = Edition::of(book, volume);
+    let paras = || edition.sections.iter().flat_map(|s| &s.paras).filter(|p| !p.text.trim().is_empty());
+    let screen = paras().filter(|p| matches!(p.kind, ParaKind::Screen(_))).count();
+    if screen * 2 > paras().count() {
+        let file = write(&edition, Form::Fountain);
+        // Without scenes or speeches it would be read as a novel, with all the signs in its text.
+        if fountain::is_screenplay(&file) {
+            return file;
+        }
+    }
+    write(&edition, Form::Text)
 }
 
-fn write(book: &Book, volume: NodeId, md: bool) -> String {
-    let edition = Edition::of(book, volume);
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Markdown,
+    Text,
+    Fountain,
+}
+
+fn write(edition: &Edition, form: Form) -> String {
+    let (md, play) = (form == Form::Markdown, form == Form::Fountain);
     let has = |kind| edition.sections.iter().any(|s| s.kind == kind);
-    let titled = has(SectionKind::Title) && !edition.info.title.trim().is_empty();
+    // A title page in Fountain is no heading.
+    let titled = !play && has(SectionKind::Title) && !edition.info.title.trim().is_empty();
     let line = |s: &str| styled(&Para::plain(s.split_whitespace().collect::<Vec<_>>().join(" ")), md);
-    let heading = |level: usize, s: String| match md {
-        true if !s.is_empty() => repeat_n('#', level.min(6)).chain([' ']).chain(s.chars()).collect(),
-        _ => s,
+    let heading = |level: usize, s: String| match form {
+        _ if s.is_empty() => s,
+        Form::Markdown => repeat_n('#', level.min(6)).chain([' ']).chain(s.chars()).collect(),
+        Form::Fountain => fountain::heading(level.min(6), &s),
+        Form::Text => s,
     };
 
     let mut out = Blocks { text: String::new(), last: ParaKind::Body };
+    if play {
+        out.add(ParaKind::Body, &title_page(&edition.info, line), "\n\n");
+    }
     let mut notes = Notes { md, before: 0, found: vec![] };
     for s in &edition.sections {
+        if s.kind == SectionKind::Title && play {
+            continue;
+        }
         if s.kind == SectionKind::Title {
             let info = &edition.info;
             out.add(ParaKind::Body, &heading(1, line(&info.title)), "\n\n");
@@ -42,14 +68,26 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
         let gap = if md { "\n\n" } else { "\n\n\n" };
         out.add(ParaKind::Heading(0), &heading(level, line(&s.heading())), gap);
         let mut number = 0;
-        for p in &s.paras {
+        for (i, p) in s.paras.iter().enumerate() {
+            let next = || s.paras[i + 1..].iter().find(|p| p.is_block() || !p.text.trim().is_empty());
             number = if p.kind == ParaKind::Numbered { number + 1 } else { 0 };
             let body = notes.number(styled(&printed(edition.language, p), md), p);
             let (block, gap) = match p.kind {
+                // The heading of the next scene says it.
+                ParaKind::SceneBreak
+                    if play && next().is_some_and(|p| p.kind == ParaKind::Screen(Screen::Scene)) =>
+                {
+                    continue;
+                }
                 ParaKind::SceneBreak => ("* * *".into(), "\n\n"),
                 ParaKind::Table => {
                     if let Some(table) = &p.table {
                         let table = if md { table::markdown(table) } else { table::text(table) };
+                        let table = if play {
+                            table.lines().map(action).collect::<Vec<_>>().join("\n")
+                        } else {
+                            table
+                        };
                         out.add(p.kind, &table, "\n\n");
                     }
                     (body, "\n\n")
@@ -59,6 +97,7 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
                 ParaKind::Quote if md => (format!("> {body}"), "\n>\n"),
                 ParaKind::Quote => (format!("    {body}"), "\n\n"),
                 ParaKind::Bullet => (format!("{} {body}", if md { '-' } else { '•' }), "\n"),
+                ParaKind::Numbered if play => (action(&format!("{number}. {body}")), "\n"),
                 ParaKind::Numbered => (format!("{number}. {body}"), "\n"),
                 ParaKind::Screen(line) => {
                     let speech = matches!(line, Screen::Parenthetical | Screen::Dialogue)
@@ -66,7 +105,21 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
                             out.last,
                             ParaKind::Screen(Screen::Character | Screen::Parenthetical | Screen::Dialogue)
                         );
-                    let block = if md { body } else { format!("{}{body}", " ".repeat(margin(line))) };
+                    let follows = || {
+                        next().is_some_and(|p| {
+                            matches!(p.kind, ParaKind::Screen(Screen::Parenthetical | Screen::Dialogue))
+                        })
+                    };
+                    let block = match form {
+                        Form::Markdown => body,
+                        Form::Text => format!("{}{body}", " ".repeat(margin(line))),
+                        Form::Fountain if line == Screen::Action && p.align == Align::Center => {
+                            format!("> {} <", fountain::words_with_signs(&body))
+                        }
+                        Form::Fountain => {
+                            fountain::line(line, &body, speech, line != Screen::Character || !follows())
+                        }
+                    };
                     if speech {
                         // Two spaces keep the lines apart in Markdown.
                         out.continues(p.kind, &block, if md { "  \n" } else { "\n" });
@@ -74,6 +127,7 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
                     }
                     (block, "\n\n")
                 }
+                ParaKind::Body | ParaKind::Image(_) if play => (action(&body), "\n\n"),
                 ParaKind::Body | ParaKind::Image(_) => (body, "\n\n"),
             };
             out.add(p.kind, &block, gap);
@@ -86,6 +140,26 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
         out.text.push('\n');
     }
     out.text
+}
+
+/// A line that is not of the screenplay, but would be read as one of its lines. Others can be below.
+fn action(words: &str) -> String {
+    let line = fountain::line(Screen::Action, words, false, true);
+    if line == words.trim() { fountain::line(Screen::Action, words, false, false) } else { line }
+}
+
+/// The title and what stands below it. The title is always there: it shows that this is a screenplay.
+fn title_page(info: &Info, line: impl Fn(&str) -> String) -> String {
+    let title = format!("Title: {}", line(&info.title));
+    let mut out = vec![title.trim_end().to_owned()];
+    out.extend(Some(line(&info.author)).filter(|a| !a.is_empty()).map(|a| format!("Author: {a}")));
+    let more = [&info.subtitle, &info.series, &info.publisher].map(|s| line(s));
+    let more: Vec<String> = more.into_iter().filter(|s| !s.is_empty()).map(|s| format!("    {s}")).collect();
+    if !more.is_empty() {
+        out.push("Notes:".into());
+        out.extend(more);
+    }
+    out.join("\n")
 }
 
 /// Where a line of a screenplay starts, as a typewriter would set it.

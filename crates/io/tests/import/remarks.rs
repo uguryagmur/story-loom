@@ -213,6 +213,20 @@ fn every_change_can_be_taken_back() {
     }
 }
 
+/// A page break or a picture takes the spaces before it away, and with them the place of a change.
+#[test]
+fn a_change_among_spaces_that_go_away_stays_with_the_next_word() {
+    let page = "<w:r><w:br w:type='page'/></w:r>";
+    let picture = "<w:r><w:drawing><a:blip r:embed='rId0'/></w:drawing></w:r>";
+    for between in [page, picture] {
+        for words in ["şşş döndü", "abc def"] {
+            let body = para(&(run("   ") + &del("Ann", "eski") + between + &run(words)));
+            let m = checked(&docx_with(&body, &[("media/a.png", "image", b"\x89PNG\r\n\x1a\nrest")]));
+            same(&m, &[(words.split(' ').next().unwrap(), "Ann eski−")]);
+        }
+    }
+}
+
 #[test]
 fn a_change_away_from_the_text_is_told_in_words() {
     let heading = |content: &str| {
