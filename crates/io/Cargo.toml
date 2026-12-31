@@ -16,8 +16,12 @@ zip.workspace = true
 quick-xml = "0.43"
 calamine = { version = "0.41", default-features = false }
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
-hypher = { version = "0.1", default-features = false, features = ["alloc", "english", "turkish"] }
+hypher = { version = "0.1", default-features = false, features = [
+    "alloc", "czech", "dutch", "english", "finnish", "french", "german", "greek", "hindi", "italian", "norwegian",
+    "polish", "portuguese", "russian", "spanish", "swedish", "turkish", "ukrainian",
+] }
 harfrust = "0.15"
+unicode-bidi = { version = "0.3", default-features = false, features = ["std", "hardcoded-data"] }
 
 [lints]
 workspace = true

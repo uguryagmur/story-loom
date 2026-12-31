@@ -2020,6 +2020,7 @@ dependencies = [
  "loom-core",
  "quick-xml 0.43.0",
  "thiserror 2.0.27",
+ "unicode-bidi",
  "unicode-segmentation",
  "zip",
 ]
