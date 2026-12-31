@@ -125,17 +125,24 @@ const GAPS: f32 = 27.0;
 const LINE: f32 = 26.0;
 const SHORT_LINE: f32 = 15.0;
 
+/// Height of a row of the legend.
+pub const LEGEND_ROW: f32 = 28.0;
+
 /// The room the [`legend`] needs to show every name in full.
 pub fn legend_width(ui: &Ui) -> f32 {
     ALL.iter().map(|k| legend_label(ui, *k, Color32::PLACEHOLDER, 120.0).size().x + GAPS + LINE).sum()
 }
+/// Whether the names need two rows even with short lines.
+pub fn two_rows(ui: &Ui, room: f32) -> bool {
+    legend_width(ui) - (LINE - SHORT_LINE) * ALL.len() as f32 > room
+}
 
 /// How long a name may be so that all fit into `room`: only the longest are shortened.
-fn longest(mut widths: [f32; ALL.len()], mut room: f32) -> f32 {
+fn longest(mut widths: Vec<f32>, mut room: f32) -> f32 {
     widths.sort_by(f32::total_cmp);
-    for (i, width) in widths.into_iter().enumerate() {
+    for (i, width) in widths.iter().enumerate() {
         let share = room / (widths.len() - i) as f32;
-        if width > share {
+        if *width > share {
             return share.max(20.0);
         }
         room -= width;
@@ -143,18 +150,27 @@ fn longest(mut widths: [f32; ALL.len()], mut room: f32) -> f32 {
     120.0
 }
 
-/// The kinds as buttons that show and hide their lines.
+/// The kinds as buttons that show and hide their lines, in one row or in two.
 pub fn legend(ui: &mut Ui, t: &Theme, hidden: &mut HashSet<RelationKind>) {
-    ui.spacing_mut().item_spacing.x = 2.0;
-    let sample = if legend_width(ui) > ui.available_width() { SHORT_LINE } else { LINE };
-    let widths = ALL.map(|k| legend_label(ui, k, t.text, 120.0).size().x);
-    let most = longest(widths, ui.available_width() - (GAPS + sample) * ALL.len() as f32);
-    for kind in ALL {
+    let in_row = if two_rows(ui, ui.available_width()) { ALL.len() / 2 } else { ALL.len() };
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        for row in ALL.chunks(in_row) {
+            ui.horizontal(|ui| legend_row(ui, t, row, hidden));
+        }
+    });
+}
+fn legend_row(ui: &mut Ui, t: &Theme, kinds: &[RelationKind], hidden: &mut HashSet<RelationKind>) {
+    let widths: Vec<_> = kinds.iter().map(|k| legend_label(ui, *k, t.text, 120.0).size().x).collect();
+    let (room, names, count) = (ui.available_width(), widths.iter().sum::<f32>(), kinds.len() as f32);
+    let sample = if names + (GAPS + LINE) * count > room { SHORT_LINE } else { LINE };
+    let most = longest(widths, room - (GAPS + sample) * count);
+    for kind in kinds.iter().copied() {
         let on = !hidden.contains(&kind);
         let ink = if on { t.text } else { t.faint };
         let label = legend_label(ui, kind, ink, most);
         let (width, label_cut) = (8.0 + sample + 7.0 + label.size().x + 10.0, label.elided);
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, LEGEND_ROW), Sense::click());
         if r.hovered() {
             ui.painter().rect_filled(rect, 8.0, t.hover);
         }
@@ -177,11 +193,16 @@ pub fn legend(ui: &mut Ui, t: &Theme, hidden: &mut HashSet<RelationKind>) {
     }
 }
 
-/// The kinds to choose from, two in a row. Returns whether it changed.
+/// The kinds to choose from, two in a row if their names are short enough. Returns whether it changed.
 pub fn picker(ui: &mut Ui, t: &Theme, value: &mut RelationKind) -> bool {
     let mut changed = false;
-    let width = ((ui.available_width() - 6.0) / 2.0).floor();
-    for pair in ALL.chunks(2) {
+    let label = |ui: &Ui, kind, weight| {
+        widgets::line(ui, widgets::text(name(kind), 12.5, weight, t.text), f32::INFINITY)
+    };
+    let half = ((ui.available_width() - 6.0) / 2.0).floor();
+    let fits = ALL.iter().all(|k| label(ui, *k, 600.0).size().x + 50.0 <= half);
+    let (width, in_row) = if fits { (half, 2) } else { (ui.available_width(), 1) };
+    for pair in ALL.chunks(in_row) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for kind in pair.iter().copied() {
@@ -198,12 +219,9 @@ pub fn picker(ui: &mut Ui, t: &Theme, value: &mut RelationKind) -> bool {
                 ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
                 let y = rect.center().y;
                 example(ui, kind, pos2(rect.left() + 10.0, y), LINE, color(t, kind));
-                let label = widgets::text(name(kind), 12.5, if on { 600.0 } else { 500.0 }, t.text);
-                let label = widgets::line(ui, label, width - 50.0);
-                let cut = label.elided;
+                let label = label(ui, kind, if on { 600.0 } else { 500.0 });
                 widgets::paint_line(ui, rect.left() + 44.0, y, label);
                 r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name(kind)));
-                let r = if cut { r.on_hover_text(name(kind)) } else { r };
                 if r.clicked() && !on {
                     (*value, changed) = (kind, true);
                 }
@@ -219,8 +237,8 @@ mod tests {
 
     #[test]
     fn only_the_longest_names_are_shortened() {
-        assert_eq!(longest([10.0, 30.0, 20.0, 90.0, 80.0, 40.0], 300.0), 120.0);
-        assert_eq!(longest([10.0, 30.0, 20.0, 90.0, 80.0, 40.0], 200.0), 50.0);
-        assert_eq!(longest([10.0; 6], -5.0), 20.0);
+        assert_eq!(longest(vec![10.0, 30.0, 20.0, 90.0, 80.0, 40.0], 300.0), 120.0);
+        assert_eq!(longest(vec![10.0, 30.0, 20.0, 90.0, 80.0, 40.0], 200.0), 50.0);
+        assert_eq!(longest(vec![10.0; 6], -5.0), 20.0);
     }
 }

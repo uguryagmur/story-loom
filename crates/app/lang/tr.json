@@ -193,7 +193,7 @@
   "Character##person in the story": "Karakter",
   "Characters and their relations stay in the book.": "Karakterler ve ilişkileri kitapta kalır.",
   "Characters appear here once they are in a scene.": "Karakterler bir sahneye girince burada görünür.",
-  "Characters for the book##length of a text": "Kitabın harfleri",
+  "Characters for the book##length of a text": "Kitap için harf",
   "Characters of the last weeks##length of a text": "Son haftaların harfleri",
   "Characters per book##length of a text": "Kitap başına harf",
   "Characters per chapter##length of a text": "Bölüm başına harf",
@@ -480,7 +480,7 @@
   "General and important notes on the stretch of the story they are about": "Genel ve önemli notlar, hikâyede ilgili oldukları aralığın üzerinde",
   "Give every book a goal to see how far the whole series has come.": "Bütün serinin ne kadar ilerlediğini görmek için her kitaba bir hedef koyun.",
   "Give every place a page with a picture, how it sounds and smells, and what happens there.": "Her mekâna bir sayfa açın: bir resim, sesleri, kokuları ve orada olup bitenler.",
-  "Give it a pin of its own": "Kendi iğnesini ver",
+  "Give it a pin of its own": "Ona ayrı bir iğne ver",
   "Give your scenes plotlines to see how they share the book.": "Olay çizgilerinin kitabı nasıl paylaştığını görmek için sahnelerinize olay çizgisi verin.",
   "Give yours a name and write the first sentence. Characters, plot and places can come later: they all find their thread here.": "Kitabınıza bir ad verin ve ilk cümleyi yazın. Karakterler, olay örgüsü ve mekânlar sonra da gelebilir: hepsi burada kendi ipliğini bulur.",
   "Gives the orders": "Emir veren",
@@ -823,8 +823,8 @@
   "No plotline##scenes without one": "Olay çizgisi yok",
   "No scene belongs to it yet. Choose it under Plotlines beside a scene, and the scene appears here.": "Henüz ona ait bir sahne yok. Bir sahnenin yanındaki Olay çizgileri altından seçin; sahne burada görünür.",
   "No scene has it yet. Choose it under Labels beside a scene, and the scene appears here.": "Henüz hiçbir sahnede yok. Bir sahnenin yanındaki Etiketler altından seçin; sahne burada görünür.",
-  "No scene matches": "Uyan sahne yok",
-  "No scene matches.": "Uyan sahne yok.",
+  "No scene matches": "Eşleşen sahne yok",
+  "No scene matches.": "Eşleşen sahne yok.",
   "No scene selected": "Seçili sahne yok",
   "No suggestions": "Öneri yok",
   "No title matches.": "Eşleşen başlık yok.",
@@ -865,7 +865,7 @@
   "Nothing here has that name.": "Burada bu adda bir şey yok.",
   "Nothing here yet.": "Burada henüz bir şey yok.",
   "Nothing is lost: your text is still here, and StoryLoom tries again every few seconds.": "Hiçbir şey kaybolmadı: metniniz hâlâ burada ve StoryLoom birkaç saniyede bir yeniden deniyor.",
-  "Nothing matches.": "Uyan bir şey yok.",
+  "Nothing matches.": "Eşleşen bir şey yok.",
   "Nothing planned yet": "Henüz bir şey planlanmadı",
   "Nothing selected": "Seçili bir şey yok",
   "Nothing to read yet": "Henüz okunacak bir şey yok",
@@ -1131,8 +1131,8 @@
   "Series##of books": "Seri",
   "Serif##font": "Serifli",
   "Set a goal for the book to see how far you have come.": "Ne kadar yol aldığınızı görmek için kitaba bir hedef koyun.",
-  "Set a password…": "Parola koy…",
-  "Set password": "Parolayı koy",
+  "Set a password…": "Parola belirle…",
+  "Set password": "Parolayı belirle",
   "Settings": "Ayarlar",
   "Seven points": "Yedi nokta",
   "Several people had a motive, and each of them hides something.": "Birkaç kişinin de suç işlemek için nedeni vardır ve her biri bir şey saklar.",
@@ -1251,7 +1251,7 @@
   "Text##of a note": "Metin",
   "Th##Thursday": "Pe",
   "Thanks to everybody who helped.": "Emeği geçen herkese teşekkürler.",
-  "That is right on the deadline.": "Bu, tam teslim tarihi.",
+  "That is right on the deadline.": "Tam teslim tarihinize denk geliyor.",
   "That is {n} days before the deadline.": [
     "Bu, teslim tarihinden {n} gün önce.",
     "Bu, teslim tarihinden {n} gün önce."
@@ -1525,7 +1525,7 @@
   "What makes this place feel real:": "Bu mekânı gerçek kılanlar:",
   "What runs through the story?": "Hikâyenin içinden neler geçiyor?",
   "What should not be forgotten": "Unutulmaması gerekenler",
-  "What the rows are": "Satırlar ne",
+  "What the rows are": "Satırların içeriği",
   "What this book is about": "Bu kitap ne hakkında",
   "What to do": "Ne yapmalı",
   "What to keep": "Ne saklansın",
@@ -1564,7 +1564,7 @@
   "Word goal": "Sözcük hedefi",
   "Word manuscript for agents and editors": "Ajanslar ve editörler için Word dosyası",
   "Word, Markdown, Fountain or text. Chapters and scenes are found for you. Choose several files, and each becomes a book of a series.": "Word, Markdown, Fountain ya da düz metin. Bölümler ve sahneler sizin için bulunur. Birkaç dosya seçerseniz her biri bir serinin kitabı olur.",
-  "Words for the book": "Kitabın sözcükleri",
+  "Words for the book": "Kitap için sözcük",
   "Words of the last weeks": "Son haftaların sözcükleri",
   "Words per book": "Kitap başına sözcük",
   "Words per chapter": "Bölüm başına sözcük",
@@ -2054,8 +2054,8 @@
     "{n} önemli"
   ],
   "{n} known entries completed": [
-    "Bilinen {n} kayıt tamamlandı",
-    "Bilinen {n} kayıt tamamlandı"
+    "{n} mevcut kayıt tamamlandı",
+    "{n} mevcut kayıt tamamlandı"
   ],
   "{n} layers hidden": [
     "{n} katman gizli",
@@ -2168,8 +2168,8 @@
     "“{name}” çizgisine {n} sahne ait. Sahneler kalır, yalnızca olay çizgisi silinir. Bunu geri alabilirsiniz."
   ],
   "{n} scenes for the plot": [
-    "Olay örgüsü için {n} sahne",
-    "Olay örgüsü için {n} sahne"
+    "{n} olay örgüsü sahnesi",
+    "{n} olay örgüsü sahnesi"
   ],
   "{n} scenes without##this narrator": [
     "Onsuz {n} sahne",

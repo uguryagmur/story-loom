@@ -3,7 +3,7 @@
 mod fields;
 mod list;
 mod page;
-mod picture;
+pub mod picture;
 mod remove;
 mod story;
 mod threads;

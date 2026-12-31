@@ -11,11 +11,16 @@ pub mod settings;
 pub mod snapshots;
 
 use crate::{
+    app::names,
     cx::{Command, Cx},
     editor::Editor,
+    mirror,
 };
-use eframe::egui::{Align, Context, Frame, Id, Key, Layout, Modal, Modifiers, ScrollArea, Ui, vec2};
+use eframe::egui::{
+    Align, Context, Frame, Id, Key, Layout, Modal, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2,
+};
 use settings::{On, Shell};
+use std::path::Path;
 
 pub enum Dialog {
     Find(find::Find),
@@ -49,7 +54,10 @@ pub fn question<R>(ctx: &Context, id: &str, width: f32, add: impl FnOnce(&mut Ui
         ui.set_max_height(height);
         let scroll =
             ScrollArea::vertical().auto_shrink([false, true]).min_scrolled_height(height).max_height(height);
+        // The buttons stand where the last lines would fade out.
+        let fade = std::mem::replace(&mut ui.spacing_mut().scroll.fade.strength, 0.0);
         let content = |ui: &mut Ui| {
+            ui.spacing_mut().scroll.fade.strength = fade;
             ui.set_max_width(width);
             add(ui)
         };
@@ -60,11 +68,33 @@ pub fn question<R>(ctx: &Context, id: &str, width: f32, add: impl FnOnce(&mut Ui
     (!escape).then_some(r.inner)
 }
 
-/// The buttons below a question, the main one first and on the right.
+/// The buttons below a question, the main one first and on the right. Where the window is too low
+/// for all, they stay in sight and the rest scrolls below them.
 pub fn buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.add_space(10.0);
+    const GAP: f32 = 10.0;
+    let id = ui.scope_id().with("buttons");
+    // Long words may need two rows.
+    let height = ui.data(|d| d.get_temp(id)).unwrap_or(34.0_f32);
+    let (_, place) = ui.allocate_space(vec2(ui.available_width(), GAP + height));
+    let hidden = (place.bottom() - ui.clip_rect().bottom() + 2.0).max(0.0);
+    let mut place = place.translate(vec2(0.0, -hidden));
+    if hidden > 0.0 {
+        ui.painter().rect_filled(place.expand2(vec2(4.0, 2.0)), 0.0, ui.visuals().window_fill);
+        let line = ui.visuals().widgets.noninteractive.bg_stroke;
+        ui.painter().hline(place.x_range(), place.top(), line);
+        // Nobody clicks a field that lies below.
+        ui.interact(place, id, Sense::click_and_drag());
+    }
+    place.min.y += GAP;
     let layout = Layout::right_to_left(Align::Center).with_main_wrap(true);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), layout, add);
+    let row = ui.scope_builder(UiBuilder::new().max_rect(place).layout(layout), add);
+    ui.data_mut(|d| d.insert_temp(id, row.response.rect.height().max(34.0)));
+}
+
+/// A file as it is shown to the author. It is read from left to right in an Arabic window, too.
+pub fn file(path: &Path) -> String {
+    let words = names::spoken(path);
+    if mirror::on() { format!("\u{2066}{words}\u{2069}") } else { words }
 }
 
 impl Dialogs {

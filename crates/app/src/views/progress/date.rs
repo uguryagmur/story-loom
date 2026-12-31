@@ -10,7 +10,7 @@ use crate::{
 use eframe::egui::*;
 use jiff::{ToSpan, civil::Date};
 
-const CELL: f32 = 34.0;
+const CELL: f32 = 38.0;
 
 /// A button that shows the day and opens the calendar. Returns the new choice.
 pub fn field(ui: &mut Ui, t: &Theme, name: &str, value: Option<&str>) -> Option<Option<String>> {

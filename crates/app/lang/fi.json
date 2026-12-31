@@ -2267,12 +2267,12 @@
   "{time} of it today": "siitä {time} tänään",
   "{words} of {goal}##how many words are written, and the goal": "{words}/{goal}",
   "{written} of {n} characters##length of a text": [
-    "{written}/{n} merkki",
-    "{written}/{n} merkkiä"
+    "{written} / {n} merkki",
+    "{written} / {n} merkkiä"
   ],
   "{written} of {n} words": [
-    "{written}/{n} sana",
-    "{written}/{n} sanaa"
+    "{written} / {n} sana",
+    "{written} / {n} sanaa"
   ],
   "{written}, {deleted}##such as “6 words written, 2 words deleted”": "{written}, {deleted}",
   "“For …”, on a page of its own.": "”… ille”, omalla sivullaan.",

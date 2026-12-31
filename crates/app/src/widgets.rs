@@ -12,7 +12,7 @@ use crate::{
     theme::{Theme, serif},
 };
 use eframe::egui::*;
-use loom_core::{Language, Rgb, Status, lang};
+use loom_core::{Language, Rgb, Script, Status, lang};
 use std::sync::Arc;
 
 pub use crate::i18n::number;
@@ -25,7 +25,10 @@ pub use menus::{dropdown, keys, menu, menu_choice, menu_color, menu_danger, menu
 
 /// Text with a weight: 400 normal, 500 medium, 600 semibold.
 pub fn text(s: impl Into<String>, size: f32, weight: f32, color: Color32) -> RichText {
-    RichText::new(s).size(size).color(color).variation(b"wght", weight)
+    // Vowel signs above and below the letters need more room between two lines.
+    let high = matches!(crate::i18n::language().script(), Script::Arabic | Script::Devanagari);
+    let text = RichText::new(s).size(size).color(color).variation(b"wght", weight);
+    if high { text.line_height(Some(size * 1.5)) } else { text }
 }
 /// A title in the book's typeface.
 pub fn title(s: impl Into<String>, size: f32, color: Color32) -> RichText {

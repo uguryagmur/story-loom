@@ -174,7 +174,8 @@ impl MapView {
             self.stage = Stage::new(cx.book, &map, &moment.line);
             (self.staged, self.layout) = (Some(map.id), None);
         }
-        widgets::side(&t, Panel::left("map-side"), 232.0).show_collapsible(ui, &mut side, |ui| {
+        let width = legend::width(ui, &t).max(232.0);
+        widgets::side(&t, Panel::left("map-side"), width).show_collapsible(ui, &mut side, |ui| {
             self.legend(ui, cx);
             self.side_list(ui, cx);
         });
@@ -250,7 +251,13 @@ impl MapView {
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let r = widgets::quiet(ui, &t, icons::PLUS, tr("Add a map"));
+                let name = tr("Add a map");
+                let words = widgets::line(ui, widgets::text(name, 13.0, 600.0, t.text), f32::INFINITY);
+                let r = if words.size().x + 48.0 < ui.available_width() {
+                    widgets::quiet(ui, &t, icons::PLUS, name)
+                } else {
+                    widgets::icon_button(ui, &t, icons::PLUS, name, false)
+                };
                 widgets::menu(&r, 240.0, |ui| self.add_items(ui, cx));
             });
         });

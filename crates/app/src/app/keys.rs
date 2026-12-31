@@ -195,8 +195,10 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
         });
         ui.columns(2, |columns| {
             columns.iter_mut().for_each(|c| c.spacing_mut().item_spacing.y = 3.0);
-            for (i, (name, lines)) in groups.iter().enumerate() {
-                let ui = &mut columns[i % 2];
+            for (name, lines) in groups {
+                // Below the shorter column, so that all fit into the window without scrolling.
+                let shorter = usize::from(columns[1].min_rect().height() < columns[0].min_rect().height());
+                let ui = &mut columns[shorter];
                 ui.add_space(8.0);
                 widgets::section(ui, t, name);
                 for (label, shortcut) in *lines {

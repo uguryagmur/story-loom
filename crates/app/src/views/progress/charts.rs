@@ -7,6 +7,7 @@ use crate::{
     theme::{Theme, mix},
     views::{
         publish::books::spine,
+        world::picture::centred,
         write::volume::{Length, length},
     },
     widgets::{self, line, number, paint_line, text},
@@ -42,8 +43,10 @@ pub fn ring(ui: &mut Ui, t: &Theme, part: Option<f32>, today: Option<f32>, size:
         arc(size / 2.0 - 20.0, 5.0, today, r.id.with("today"), t.good);
     }
     let middle = |y: f32, s: RichText| {
-        let l = line(ui, s, size - 56.0);
-        paint_line(ui, center.x - l.size().x / 2.0, center.y + y, l);
+        let inside = if today.is_some() { 60.0 } else { 32.0 };
+        let l = centred(ui, s, size - inside);
+        let top = center + vec2(0.0, y - l.size().y / 2.0);
+        ui.painter().galley(top, l, t.text);
     };
     match done {
         Some(p) => {
@@ -90,6 +93,15 @@ pub fn columns(
         .filter(|p| p.x < plot.right())
         .map(|p| (((p.x - plot.left()) / slot) as usize).min(items.len() - 1));
     let soft = mix(t.raised, t.good, 0.55);
+    // Labels of single days may be wider than their column, up to the next one. Where they have
+    // no room even so, every other one is left out.
+    let after = |i: usize| items[i + 1..].iter().filter(|c| !c.label.is_empty()).count();
+    let free = |i: usize| items[i + 1..].iter().take_while(|c| c.label.is_empty()).count() + 1;
+    let room = |i: usize| if slot > 44.0 { slot - 8.0 } else { (slot * free(i) as f32 - 8.0).max(80.0) };
+    let fits = |i: usize, c: &Column| {
+        line(ui, text(&c.label, 11.5, 450.0, t.muted), f32::INFINITY).size().x <= room(i)
+    };
+    let all_labels = slot > 44.0 || items.iter().enumerate().all(|(i, c)| fits(i, c));
     for (i, c) in items.iter().enumerate() {
         let x = plot.left() + slot * (i as f32 + 0.5);
         let on = over == Some(i);
@@ -109,10 +121,13 @@ pub fn columns(
                 paint_line(ui, x - l.size().x / 2.0, top - 10.0, l);
             }
         }
-        if !c.label.is_empty() {
+        if !c.label.is_empty() && (all_labels || after(i) % 2 == 0) {
             let color = if on { t.text } else { t.muted };
-            // Labels of single days may be wider than their column.
-            let l = line(ui, text(&c.label, 11.5, 450.0, color), if slot > 44.0 { slot - 8.0 } else { 80.0 });
+            let l = line(
+                ui,
+                text(&c.label, 11.5, 450.0, color),
+                if all_labels { room(i) } else { 2.0 * room(i) },
+            );
             let half = l.size().x / 2.0;
             let x = x.clamp(rect.left() + half, (plot.right() + beside / 2.0 - half).max(rect.left() + half));
             paint_line(ui, x - half, rect.bottom() - 9.0, l);
@@ -158,12 +173,14 @@ pub fn books(ui: &mut Ui, t: &Theme, language: Language, items: &[Volume]) -> Op
             ui.painter().rect_filled(rect.expand2(vec2(10.0, 0.0)), 9.0, t.hover);
         }
         let y = inside.top() + 11.0;
-        let facts = line(ui, text(facts, 12.5, 450.0, t.muted), rect.width() * 0.65);
+        let name = |room| line(ui, text(&v.book.name, 13.5, 600.0, t.text), room);
+        let beside = rect.width() - LEFT - 16.0 - name(f32::INFINITY).size().x;
+        let facts = line(ui, text(facts, 12.5, 450.0, t.muted), beside.max(rect.width() * 0.65));
         let end = rect.right() - facts.size().x;
         paint_line(ui, end, y, facts);
         spine(ui, ui.painter(), t, rect.left(), inside.center().y, &v.book);
         let left = rect.left() + LEFT;
-        paint_line(ui, left, y, line(ui, text(&v.book.name, 13.5, 600.0, t.text), end - left - 16.0));
+        paint_line(ui, left, y, name(end - left - 16.0));
         let bar = |words: usize| {
             let width = ((rect.right() - left) * words as f32 / most as f32).max(6.0);
             Rect::from_min_size(pos2(left, inside.bottom() - 11.0), vec2(width, 8.0))
@@ -183,8 +200,15 @@ pub fn books(ui: &mut Ui, t: &Theme, language: Language, items: &[Volume]) -> Op
 pub fn tip(r: &Response, t: &Theme, lines: &[String]) {
     Tooltip::for_widget(r).at_pointer().show(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
-        for (i, l) in lines.iter().enumerate() {
-            let (weight, color) = if i == 0 { (600.0, t.text) } else { (450.0, t.muted) };
+        let look = |i| if i == 0 { (600.0, t.text) } else { (450.0, t.muted) };
+        let all = lines.iter().enumerate().map(|(i, l)| (l, look(i)));
+        // As wide as these lines, not as those of the column where the mouse was before.
+        let wide = |(l, (weight, color)): (&String, (f32, Color32))| {
+            line(ui, text(l, 12.5, weight, color), 320.0).size().x.ceil()
+        };
+        let wide = all.clone().map(wide).fold(0.0, f32::max);
+        ui.set_min_width(wide);
+        for (l, (weight, color)) in all {
             ui.label(text(l, 12.5, weight, color));
         }
     });
