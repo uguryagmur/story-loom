@@ -161,6 +161,10 @@ impl Language {
     pub fn spaced(self) -> bool {
         !matches!(self.script(), Script::Japanese | Script::Chinese)
     }
+    /// Authors measure their books in characters, not in words. [`crate::Text::word_count`] counts so.
+    pub fn counts_characters(self) -> bool {
+        !self.spaced()
+    }
     /// The language for a name the system gives: `de_AT.UTF-8`, `zh-Hans-CN`, `no`.
     pub fn from_locale(name: &str) -> Option<Self> {
         let name = name.to_ascii_lowercase();

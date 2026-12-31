@@ -1,25 +1,29 @@
-use crate::{Book, Filter, NodeId, find::contains, moment::takes_part};
+use crate::{
+    Book, Filter, NodeId,
+    find::{Query, Search},
+    moment::takes_part,
+};
 
 impl Filter {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
     /// Whether a scene passes: every part of the filter that is set must match, and within
-    /// one part any of its values is enough. `text` looks in title, synopsis and text.
+    /// one part any of its values is enough. `text` looks in title, synopsis and text with its
+    /// footnotes and tables.
     pub fn matches(&self, book: &Book, scene: NodeId) -> bool {
         let Some(n) = book.get(scene) else { return false };
         let words = self.text.trim();
-        let has = |s: &str| contains(s, words, book.language);
         (self.labels.is_empty() || !self.labels.is_disjoint(&n.labels))
             && (self.keywords.is_empty() || !self.keywords.is_disjoint(&n.keywords))
             && (self.statuses.is_empty() || self.statuses.contains(&n.status))
             && (self.characters.is_empty() || self.characters.iter().any(|c| takes_part(n, *c)))
             && (self.places.is_empty() || n.place.is_some_and(|p| self.places.contains(&p)))
             && (self.plotlines.is_empty() || !self.plotlines.is_disjoint(&n.plotlines))
-            && (words.is_empty()
-                || has(&n.title)
-                || has(&n.synopsis)
-                || n.text.paras().iter().any(|p| has(&p.text)))
+            && (words.is_empty() || {
+                let wanted = Search::new(&Query { text: words.into(), ..Query::default() }, book.language);
+                wanted.is_in(&n.title) || wanted.is_in(&n.synopsis) || wanted.is_in_text(&n.text)
+            })
     }
 }
 

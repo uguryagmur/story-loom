@@ -218,26 +218,7 @@ impl Book {
     }
     /// Whether a chapter counts for "Chapter 1, 2, 3": prologues and the like do not.
     pub fn is_numbered(&self, chapter: NodeId) -> bool {
-        const OUTSIDE: [&str; 14] = [
-            "prologue",
-            "prolog",
-            "epilogue",
-            "epilog",
-            "preface",
-            "foreword",
-            "afterword",
-            "introduction",
-            "interlude",
-            "önsöz",
-            "sonsöz",
-            "giriş",
-            "son söz",
-            "ön söz",
-        ];
-        let title = lang::lower(self.language, &self.node(chapter).title);
-        // "Prologue" and "Prologue: The storm", but not "Introduction to flying".
-        let head = title.split([':', '.', '–', '—', '-']).next().unwrap_or_default().trim();
-        !OUTSIDE.contains(&head)
+        !lang::is_outside(&lang::lower(self.language, &self.node(chapter).title))
     }
     /// Whether the node is in the manuscript, not in the trash.
     pub fn is_live(&self, id: NodeId) -> bool {

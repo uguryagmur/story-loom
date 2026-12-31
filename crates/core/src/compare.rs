@@ -1,6 +1,6 @@
 //! What changed between two versions of a scene.
 
-use crate::Text;
+use crate::{Text, lang::words::is_unspaced};
 use similar::{Algorithm, DiffTag, capture_diff_slices};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use unicode_segmentation::UnicodeSegmentation;
@@ -22,7 +22,7 @@ const ALIKE: f32 = 0.5;
 /// Longer stretches of changed paragraphs are paired in halves (old × new paragraphs).
 const MOST_PAIRS: usize = 250_000;
 
-/// Word-by-word comparison, paragraph by paragraph.
+/// Word-by-word comparison, paragraph by paragraph; character by character in Chinese and Japanese.
 pub fn compare(old: &Text, new: &Text) -> Vec<Line> {
     let (old, new) = (old.readable(), new.readable());
     let (old, new): (Vec<_>, Vec<_>) =
@@ -78,12 +78,22 @@ fn pair(old: &[&str], new: &[&str], out: &mut Vec<Line>) {
 }
 
 fn word_hashes(p: &str) -> Vec<u64> {
-    let hash = |w: &str| {
+    let hash = |w: &dyn Fn(&mut DefaultHasher)| {
         let mut h = DefaultHasher::new();
-        w.hash(&mut h);
+        w(&mut h);
         h.finish()
     };
-    let mut out: Vec<u64> = p.unicode_words().map(hash).collect();
+    let mut out: Vec<u64> = vec![];
+    let mut before = None;
+    for word in p.unicode_words() {
+        out.push(hash(&|h| word.hash(h)));
+        // All Chinese paragraphs share many characters, but only versions of one also share pairs.
+        let single = is_unspaced(word).then_some(word);
+        if let (Some(a), Some(b)) = (before, single) {
+            out.push(hash(&|h| (a, b).hash(h)));
+        }
+        before = single;
+    }
     out.sort_unstable();
     out
 }
@@ -107,19 +117,33 @@ fn likeness(a: &[u64], b: &[u64]) -> f32 {
 fn words(old: &str, new: &str) -> Line {
     let old: Vec<&str> = old.split_word_bounds().collect();
     let new: Vec<&str> = new.split_word_bounds().collect();
+    let ops = capture_diff_slices(Algorithm::Myers, &old, &new);
+    // A single character that stayed by chance between two changed ones only makes them hard to read.
+    let by_chance = |i: usize| {
+        let word = &old[ops[i].old_range()];
+        ops[i].tag() == DiffTag::Equal
+            && (0 < i && i + 1 < ops.len())
+            && matches!(word, [w] if is_unspaced(w) && w.chars().nth(1).is_none())
+    };
     let mut out = Line::new();
     let mut push = |change, words: &[&str]| match out.last_mut() {
         _ if words.is_empty() => {}
         Some((last, s)) if *last == change => s.extend(words.iter().copied()),
         _ => out.push((change, words.concat())),
     };
-    for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
-        if op.tag() == DiffTag::Equal {
-            push(Same, &old[op.old_range()]);
+    let mut i = 0;
+    while i < ops.len() {
+        if ops[i].tag() == DiffTag::Equal {
+            push(Same, &old[ops[i].old_range()]);
         } else {
-            push(Removed, &old[op.old_range()]);
-            push(Added, &new[op.new_range()]);
+            let first = &ops[i];
+            while i + 2 < ops.len() && by_chance(i + 1) {
+                i += 2;
+            }
+            push(Removed, &old[first.old_range().start..ops[i].old_range().end]);
+            push(Added, &new[first.new_range().start..ops[i].new_range().end]);
         }
+        i += 1;
     }
     out
 }
