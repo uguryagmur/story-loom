@@ -4,6 +4,7 @@
 mod edition;
 pub mod export;
 pub mod import;
+mod words;
 
 pub use edition::{Edition, Section, SectionKind};
 
