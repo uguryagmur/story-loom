@@ -1,5 +1,6 @@
 //! Pages around the story, export, and what to look at before.
 
+pub(crate) mod books;
 mod checks;
 mod details;
 mod formats;
@@ -26,6 +27,9 @@ use std::path::{Path, PathBuf};
 
 /// Below this width the details are a tab and not a panel.
 const NARROW: f32 = 860.0;
+
+/// The widest the picker for the book becomes.
+const PICKER: f32 = 280.0;
 
 /// Asks where to save, with the proposed name and the folder to start in.
 type AskWhere = dyn FnMut(Format, &str, Option<&Path>) -> Option<PathBuf>;
@@ -119,8 +123,10 @@ pub struct PublishView {
     details: Details,
     pages: Pages,
     survey: Option<((u64, NodeId), Survey)>,
-    /// The open book, to start afresh with another one.
+    /// The open project, to start afresh with another one.
     book: String,
+    /// The book of the series that is shown.
+    volume: Option<NodeId>,
 }
 
 impl PublishView {
@@ -145,12 +151,16 @@ impl PublishView {
             });
         }
         let key = (*cx.revision, cx.volume());
+        if self.volume.replace(key.1) != Some(key.1) && !matches!(self.export, Some(Export::Working(_))) {
+            self.export = None;
+        }
         if self.survey.as_ref().is_none_or(|s| s.0 != key) {
             self.survey = Some((key, Survey::of(cx.book, key.1)));
         }
 
         let t = cx.theme;
-        if ui.available_width() >= NARROW {
+        let narrow = ui.available_width() < NARROW;
+        if !narrow {
             widgets::side(&t, Panel::right("publish-details"), 372.0).show(ui, |ui| {
                 let tabs = [(Side::Details, tr("Book details")), (Side::Pages, tr("Pages around the story"))];
                 widgets::tabs(ui, &t, &mut self.side, &tabs);
@@ -168,10 +178,16 @@ impl PublishView {
                         (Some(Side::Details), tr("Book details")),
                         (Some(Side::Pages), tr("Pages around the story")),
                     ];
-                    if widgets::tabs(ui, &t, &mut tab, &tabs) {
-                        self.on_side = tab.is_some();
-                        self.side = tab.unwrap_or(self.side);
-                    }
+                    ui.horizontal(|ui| {
+                        let row = ui.available_width();
+                        let shown = ui.scope(|ui| widgets::tabs(ui, &t, &mut tab, &tabs));
+                        if shown.inner {
+                            self.on_side = tab.is_some();
+                            self.side = tab.unwrap_or(self.side);
+                        }
+                        let room = row - shown.response.rect.width() - 16.0;
+                        right(ui, |ui| books::picker(ui, cx, room.min(PICKER)));
+                    });
                 },
             );
             if self.on_side {
@@ -180,7 +196,7 @@ impl PublishView {
                 return;
             }
         }
-        CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| self.main(ui, cx));
+        CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| self.main(ui, cx, narrow));
     }
 
     fn side(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -195,7 +211,7 @@ impl PublishView {
         });
     }
 
-    fn main(&mut self, ui: &mut Ui, cx: &mut Cx) {
+    fn main(&mut self, ui: &mut Ui, cx: &mut Cx, narrow: bool) {
         let t = cx.theme;
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let all = ui.available_width();
@@ -208,11 +224,17 @@ impl PublishView {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
                     ui.add_space(14.0);
-                    ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(widgets::title(tr("Publish"), 26.0, t.text));
-                        let body = tr("Choose what you need. The layout is done for you.");
-                        ui.label(widgets::text(body, 14.0, 400.0, t.muted));
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(widgets::title(tr("Publish"), 26.0, t.text));
+                            let body = tr("Choose what you need. The layout is done for you.");
+                            ui.label(widgets::text(body, 14.0, 400.0, t.muted));
+                        });
+                        if !narrow {
+                            let room = ui.available_width().min(PICKER);
+                            right(ui, |ui| books::picker(ui, cx, room));
+                        }
                     });
                     self.cards(ui, &t);
                     self.options(ui, cx);
@@ -440,6 +462,11 @@ impl PublishView {
         }
         self.on_side = true;
     }
+}
+
+/// Something at the right end of a row.
+fn right(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.with_layout(Layout::right_to_left(Align::Center), add);
 }
 
 /// One of the things the book can become. A narrow card has only its name.

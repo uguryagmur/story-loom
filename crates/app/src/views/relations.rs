@@ -24,7 +24,7 @@ use canvas::Canvas;
 use eframe::egui::*;
 use loom_core::{RelationId, RelationKind, SheetId, SheetKind};
 use popovers::{Answer, Draft, Newcomer};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Below this width there is only room for one panel beside the chart.
 const NARROW: f32 = 880.0;
@@ -82,6 +82,8 @@ struct Look<'a> {
 
 pub struct RelationsView {
     canvas: Canvas,
+    /// Where the author moved the charts of the projects shown before.
+    kept: HashMap<String, (geometry::Camera, Rect)>,
     selected: Selection,
     /// What the side panel shows, also while it closes.
     detailed: Selection,
@@ -101,6 +103,7 @@ impl Default for RelationsView {
     fn default() -> Self {
         Self {
             canvas: Canvas::default(),
+            kept: HashMap::new(),
             selected: Selection::default(),
             detailed: Selection::default(),
             hidden: HashSet::new(),
@@ -118,7 +121,13 @@ impl Default for RelationsView {
 impl RelationsView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.book != cx.book.uid {
-            *self = Self { book: cx.book.uid.clone(), ..Self::default() };
+            let mut kept = std::mem::take(&mut self.kept);
+            match self.canvas.place() {
+                Some(place) => kept.insert(std::mem::take(&mut self.book), place),
+                None => kept.remove(&self.book),
+            };
+            let canvas = kept.get(&cx.book.uid).copied().map(Canvas::at).unwrap_or_default();
+            *self = Self { canvas, kept, book: cx.book.uid.clone(), ..Self::default() };
         }
         self.forget_the_gone(cx);
         let (t, mut acts) = (cx.theme, vec![]);

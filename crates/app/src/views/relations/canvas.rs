@@ -6,7 +6,13 @@ use super::{
     paint::{self, Line, Person},
     presence,
 };
-use crate::{cx::Cx, i18n::tr, icons, widgets};
+use crate::{
+    cx::Cx,
+    i18n::tr,
+    icons,
+    views::publish::books::{Shelved, spine},
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::{Chart, NodeId, RelationId, SheetId};
 use std::{
@@ -74,6 +80,21 @@ impl Default for Canvas {
     }
 }
 
+/// The book of the current scene, in the corner of the chart.
+fn plate(ui: &Ui, cx: &Cx, canvas: Rect, book: &Shelved) {
+    let t = cx.theme;
+    let room = (canvas.width() * 0.4).min(300.0);
+    let name = widgets::line(ui, widgets::title(&book.name, 14.0, t.text), room);
+    let size = vec2(name.size().x + 42.0, 31.0);
+    let rect = Rect::from_min_size(canvas.min + vec2(8.0, 8.0), size);
+    ui.painter().add(t.shadow(8).as_shape(rect, 10));
+    ui.painter().rect(rect, 10, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    let x = spine(ui, ui.painter(), &t, rect.left() + 8.0, rect.center().y, book);
+    widgets::paint_line(ui, x + 8.0, rect.center().y, name);
+    let r = ui.interact(rect, ui.scope_id().with("current-book"), Sense::hover());
+    r.widget_info(|| WidgetInfo::labeled(Role::Note, true, format!("{} {}", tr("Scene in"), book.name)));
+}
+
 fn places(chart: &Chart) -> impl Iterator<Item = Pos2> {
     chart.nodes.iter().map(|n| Pos2::from(n.pos))
 }
@@ -81,6 +102,13 @@ fn places(chart: &Chart) -> impl Iterator<Item = Pos2> {
 impl Canvas {
     pub fn camera(&self) -> Camera {
         self.camera.unwrap_or(Camera { pan: Vec2::ZERO, zoom: 1.0 })
+    }
+    /// Where the author moved the chart, and the window she did it in.
+    pub fn place(&self) -> Option<(Camera, Rect)> {
+        self.goal.or(self.camera).filter(|_| self.touched).map(|camera| (camera, self.rect))
+    }
+    pub fn at((camera, rect): (Camera, Rect)) -> Self {
+        Self { camera: Some(camera), rect, touched: true, ..Self::default() }
     }
     pub fn middle(&self) -> Pos2 {
         self.camera().to_chart(self.rect, self.rect.center())
@@ -136,6 +164,9 @@ impl Canvas {
             ui.painter().circle(r.rect.center(), radius, cx.theme.fill, Stroke::new(2.0, cx.theme.bg));
             let (at, font) = (r.rect.center(), FontId::proportional(12.0));
             ui.painter().text(at, Align2::CENTER_CENTER, icons::PLUS, font, cx.theme.on_fill);
+        }
+        if let Some(book) = look.moment.book() {
+            plate(ui, cx, self.rect, book);
         }
         if let Some(hint) = self.hint(cx) {
             banner(ui, cx, self.rect, &hint);

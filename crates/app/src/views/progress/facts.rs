@@ -1,6 +1,12 @@
 //! The numbers behind the progress screen, computed once per change of the book.
 
-use crate::{clock, i18n::tr, tree::titles, widgets::number};
+use crate::{
+    clock,
+    i18n::tr,
+    tree::titles,
+    views::publish::books::{Shelved, shelf},
+    widgets::number,
+};
 use jiff::civil::Date;
 use loom_core::{Book, Counts, Day, NodeId, NodeKind, Rgb, progress};
 
@@ -23,8 +29,19 @@ pub struct Share {
     pub scenes: usize,
 }
 
+/// One book of a series.
+#[derive(Debug, PartialEq)]
+pub struct Volume {
+    pub book: Shelved,
+    pub words: usize,
+    pub goal: Option<usize>,
+    pub deadline: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Facts {
+    /// The books that are looked at: one, or all of the series.
+    pub books: Vec<Volume>,
     pub words: usize,
     pub goal: Option<usize>,
     pub deadline: Option<String>,
@@ -49,29 +66,42 @@ pub fn written(day: &Day) -> usize {
 }
 
 impl Facts {
-    pub fn of(book: &Book, volume: NodeId, counts: &mut Counts, today: &str) -> Self {
-        let words = counts.words(book, volume);
+    /// About one book, or with `None` about all books together.
+    pub fn of(book: &Book, volume: Option<NodeId>, counts: &mut Counts, today: &str) -> Self {
+        let volumes: Vec<Volume> = shelf(book)
+            .into_iter()
+            .filter(|b| volume.is_none_or(|v| v == b.id))
+            .map(|b| Volume {
+                words: counts.words(book, b.id),
+                goal: book.node(b.id).word_goal.filter(|g| *g > 0).map(|g| g as usize),
+                deadline: book.volume(b.id).deadline.clone(),
+                book: b,
+            })
+            .collect();
+        let words = volumes.iter().map(|v| v.words).sum();
         let weekday = today.parse::<Date>().map_or(0, |d| d.weekday().to_monday_zero_offset() as usize);
-        let scenes = book.scenes_in(volume);
+        let scenes: Vec<NodeId> = volumes.iter().flat_map(|v| book.scenes_in(v.book.id)).collect();
         let mut statuses = [0; 5];
         for s in &scenes {
             statuses[book.node(*s).status as usize] += 1;
         }
         Self {
             words,
-            goal: book.node(volume).word_goal.map(|n| n as usize),
-            deadline: book.volume(volume).deadline.clone(),
-            needed: progress::words_per_day(book, volume, today, words).map(|n| n as usize),
+            // The goal of a series is known when every book has one.
+            goal: volumes.iter().map(|v| v.goal).sum(),
+            deadline: volume.and_then(|v| book.volume(v).deadline.clone()),
+            needed: volume.and_then(|v| progress::words_per_day(book, v, today, words)).map(|n| n as usize),
             today: book.days.get(today).copied().unwrap_or_default(),
             daily: book.goals.daily_words.filter(|n| *n > 0).map(|n| n as usize),
             streak: progress::streak(book, today),
             minutes: book.days.values().map(|d| u64::from(d.minutes)).sum(),
             days: progress::last_days(book, today, (WEEKS - 1) * 7 + weekday + 1),
-            chapters: chapters(book, volume, counts),
+            chapters: volume.map_or(vec![], |v| chapters(book, v, counts)),
             scenes: scenes.len(),
             statuses,
             povs: povs(book, &scenes),
             plotlines: plotlines(book, &scenes),
+            books: volumes,
         }
     }
 
@@ -84,6 +114,9 @@ impl Facts {
         let Some(goal) = self.goal else {
             return match self.words {
                 0 => tr("Every book begins with a first word. Set a goal when you feel like it."),
+                _ if self.books.len() > 1 => {
+                    tr("Give every book a goal to see how far the whole series has come.")
+                }
                 _ => tr("Set a goal for the book to see how far you have come."),
             }
             .into();
@@ -185,7 +218,7 @@ mod tests {
     const TODAY: &str = "2027-03-04";
 
     fn facts(book: &Book) -> Facts {
-        Facts::of(book, book.first(), &mut Counts::default(), TODAY)
+        Facts::of(book, Some(book.first()), &mut Counts::default(), TODAY)
     }
 
     #[test]
@@ -215,11 +248,20 @@ mod tests {
         let s = b.add_node(c, 0, NodeKind::Scene, "").unwrap();
         b.node_mut(s).text = "Three small words".into();
         b.node_mut(two).word_goal = Some(6);
-        let second = Facts::of(&b, two, &mut Counts::default(), TODAY);
+        let second = Facts::of(&b, Some(two), &mut Counts::default(), TODAY);
         assert_eq!((second.words, second.scenes, second.part()), (3, 1, Some(0.5)));
         assert_eq!(second.chapters.len(), 1);
-        let first = Facts::of(&b, one, &mut Counts::default(), TODAY);
+        let first = Facts::of(&b, Some(one), &mut Counts::default(), TODAY);
         assert_eq!((first.words, first.goal), (before, Some(80_000)));
+
+        let all = Facts::of(&b, None, &mut Counts::default(), TODAY);
+        assert_eq!((all.words, all.goal, all.scenes), (before + 3, Some(80_006), first.scenes + 1));
+        assert_eq!(all.books.iter().map(|v| v.words).collect::<Vec<_>>(), [before, 3]);
+        assert!(all.chapters.is_empty() && all.deadline.is_none());
+        b.node_mut(two).word_goal = None;
+        let all = Facts::of(&b, None, &mut Counts::default(), TODAY);
+        assert_eq!(all.goal, None, "not known before every book has one");
+        assert!(all.outlook().starts_with("Give every book a goal"));
     }
 
     #[test]

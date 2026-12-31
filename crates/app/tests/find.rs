@@ -295,6 +295,101 @@ fn an_empty_book_is_no_problem() {
     assert!(h.query_by_label("Nothing found").is_some());
 }
 
+// --- a series ------------------------------------------------------------------------------
+
+/// The word stands twice in the first book, once in the second and in the name of a place.
+fn trilogy() -> Book {
+    let mut b = sample::series();
+    b.uid = "three books to search".into();
+    for (i, text) in ["A zebra. Zebra!", "The zebra again."].into_iter().enumerate() {
+        let scene = b.scenes_in(b.volumes()[i])[1];
+        b.node_mut(scene).text = text.into();
+    }
+    b.add_sheet(SheetKind::Place, "Zebra Island");
+    b
+}
+fn headings(h: &Ui) -> Vec<String> {
+    h.query_all_by_role(Role::Heading).filter_map(|n| n.accesskit_node().label()).collect()
+}
+
+#[test]
+fn matches_are_grouped_by_book_and_the_scope_is_one_or_all() {
+    let mut h = open(trilogy());
+    let volumes = book(&h).volumes().to_vec();
+    write(&mut h, "zebra");
+    assert!(h.query_by_label("3 matches").is_some());
+    assert_eq!(headings(&h), ["The Salt Road", "The Drowned Map"]);
+    click(&mut h, "This book");
+    assert!(h.query_by_label("2 matches").is_some());
+    assert_eq!(headings(&h).len(), 1);
+    h.state_mut().session.nav.node = Some(volumes[1]);
+    h.run_steps(4);
+    assert!(h.query_by_label("1 match").is_some(), "the scope goes with the book");
+    h.state_mut().session.nav.node = Some(volumes[2]);
+    h.run_steps(4);
+    assert!(h.query_by_label("Nothing found in this book").is_some());
+    click(&mut h, "Search all books");
+    assert!(h.query_by_label("3 matches").is_some());
+    click(&mut h, "Search notes and sheets, too");
+    assert!(h.query_by_label("4 matches").is_some());
+    assert_eq!(headings(&h).len(), 3, "and what belongs to all books");
+}
+
+#[test]
+fn replacing_keeps_to_the_scope_and_says_where() {
+    let mut h = open(trilogy());
+    let before = book(&h).clone();
+    write(&mut h, "zebra");
+    click(&mut h, "Replace");
+    write(&mut h, "lion");
+    click(&mut h, "All…");
+    assert!(h.query_by_label_contains("2 scenes in 2 books").is_some());
+    click(&mut h, "Cancel");
+    click(&mut h, "This book");
+    click(&mut h, "All…");
+    assert!(h.query_by_label_contains("1 scene of “The Salt Road”").is_some());
+    click(&mut h, "Replace all");
+    let text = |b: &Book, i: usize| b.node(b.scenes_in(b.volumes()[i])[1]).text.plain();
+    assert_eq!(text(book(&h), 0), "A lion. lion!");
+    assert_eq!(text(book(&h), 1), "The zebra again.", "the other book is as it was");
+    undo(&mut h);
+    assert_eq!(*book(&h), before);
+}
+
+#[test]
+fn a_single_book_has_no_scope() {
+    let (b, _) = turkish();
+    let mut h = open(b);
+    write(&mut h, "ışık");
+    assert!(h.query_by_label("All books").is_none());
+    assert!(headings(&h).is_empty());
+}
+
+#[test]
+fn the_palette_finds_books() {
+    let mut h = desk(trilogy(), vec2(1200.0, 760.0), ThemeKind::Light);
+    let volumes = book(&h).volumes().to_vec();
+    h.state_mut().session.nav.view = View::Progress;
+    show(&mut h, Command::Palette);
+    write(&mut h, "drowned");
+    assert_eq!(listed(&h)[0], "The Drowned Map");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(6);
+    assert_eq!(h.state().session.nav.view, View::Progress);
+    assert!(h.query_by_label("Book: The Drowned Map").is_some(), "the same screen for that book");
+    h.state_mut().session.nav.view = View::Timeline;
+    show(&mut h, Command::Palette);
+    write(&mut h, "last lamp");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(6);
+    assert!(h.query_by_label("Books shown: The Last Lamp").is_some());
+    h.state_mut().session.nav.view = View::Write;
+    show(&mut h, Command::Palette);
+    write(&mut h, "salt road");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(h.state().session.nav.node, Some(volumes[0]));
+}
+
 // --- the command palette -------------------------------------------------------------------
 
 fn listed(h: &Ui) -> Vec<String> {
@@ -436,6 +531,17 @@ fn pictures() {
         shoot(&mut h, &format!("palette-{suffix}"));
         write(&mut h, "su");
         shoot(&mut h, &format!("palette-typed-{suffix}"));
+        let mut h = desk(sample::series(), vec2(820.0, 560.0), theme);
+        show(&mut h, Command::Find);
+        write(&mut h, "the");
+        shoot(&mut h, &format!("find-series-{suffix}"));
+        click(&mut h, "This book");
+        press(&mut h, Modifiers::COMMAND, Key::G);
+        shoot(&mut h, &format!("find-one-{suffix}"));
+        press(&mut h, Modifiers::NONE, Key::Escape);
+        show(&mut h, Command::Palette);
+        write(&mut h, "la");
+        shoot(&mut h, &format!("palette-series-{suffix}"));
     }
     let mut h = desk(sample::book(), vec2(744.0, 512.0), ThemeKind::Light);
     show(&mut h, Command::Find);

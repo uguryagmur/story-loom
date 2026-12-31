@@ -1,8 +1,11 @@
 //! What was found in a manuscript, and the small repairs before it goes into the book.
 
+mod list;
+
 use super::{Added, count, footer};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, theme::serif, widgets};
+use crate::{cx::Cx, i18n::tr, icons, theme::Theme, tree, views::publish::books, widgets};
 use eframe::egui::{Layout as Flow, *};
+use list::rows;
 use loom_core::{Book, Node, NodeId, NodeKind, Para, ParaKind, Text};
 use loom_io::import::{Chapter, Manuscript};
 use std::{collections::BTreeSet, sync::Arc};
@@ -12,7 +15,11 @@ const ROW: f32 = 32.0;
 pub struct Plan {
     /// As it was read, to start over.
     read: Manuscript,
-    title: String,
+    /// The name of the file, for a book without a title.
+    file: String,
+    /// It becomes the next book of the series and does not go into the current one.
+    next: bool,
+    pub title: String,
     author: String,
     chapters: Vec<Item>,
     changed: bool,
@@ -78,8 +85,10 @@ fn items(m: &Manuscript) -> Vec<Item> {
 }
 
 impl Plan {
-    pub fn new(read: Manuscript) -> Self {
+    pub fn new(read: Manuscript, file: &str) -> Self {
         Self {
+            file: file.trim().into(),
+            next: false,
             title: read.title.clone(),
             author: read.author.clone(),
             chapters: items(&read),
@@ -135,7 +144,9 @@ impl Plan {
         }
     }
     fn start_over(&mut self) {
-        *self = Self::new(std::mem::take(&mut self.read));
+        let next = self.next;
+        *self = Self::new(std::mem::take(&mut self.read), &self.file);
+        self.next = next;
     }
     /// Escape ends the input of a title and not the whole dialog.
     pub fn escape(&mut self) -> bool {
@@ -171,40 +182,82 @@ impl Plan {
         out
     }
 
-    /// Adds everything to the book in one step.
-    pub fn apply(&self, cx: &mut Cx) -> Added {
-        let new = self.manuscript();
+    /// What the book is called if nothing else is written: the title of the text or the file.
+    pub fn stand_in(&self) -> &str {
+        let title = self.read.title.trim();
+        if title.is_empty() { &self.file } else { title }
+    }
+
+    /// Adds everything to a book of the project, or as a new one at the end of the series.
+    pub fn add_to(&self, b: &mut Book, volume: Option<NodeId>) -> Added {
+        let mut new = self.manuscript();
         let scenes = new.chapters.iter().map(|c| c.scenes.len()).sum();
         let parts = new.chapters.iter().filter(|c| c.part.is_some()).count();
-        let (chapters, words) =
-            (new.chapters.len(), self.kept().flat_map(|c| &c.scenes).map(|s| s.words).sum());
-        let volume = cx.volume();
-        let nodes = cx.edit("import", |b| {
-            let nodes = new.add_to_book(b, volume);
-            if self.chapters.iter().any(|c| !c.keep) {
-                drop_unused(b, &nodes, self.read.images.len(), self.read.comments.len());
+        let (chapters, words) = (new.chapters.len(), self.words());
+        let volume = volume.unwrap_or_else(|| {
+            if new.title.is_empty() {
+                new.title = self.stand_in().into();
             }
-            nodes
+            b.add_volume(usize::MAX, &new.title)
         });
-        let first =
-            nodes.iter().find_map(|id| cx.book.scenes_in(*id).first().copied()).or(nodes.first().copied());
+        let nodes = new.add_to_book(b, volume);
+        if self.chapters.iter().any(|c| !c.keep) {
+            drop_unused(b, &nodes, self.read.images.len(), self.read.comments.len());
+        }
+        let first = nodes.iter().find_map(|id| b.scenes_in(*id).first().copied()).or(nodes.first().copied());
         Added { parts, chapters, scenes, words, first_node: first, ..Added::default() }
+    }
+
+    /// Adds everything to the project in one step.
+    pub fn apply(&self, cx: &mut Cx) -> Added {
+        let now = cx.volume();
+        let volume = (!self.next).then_some(now);
+        let added = cx.edit("import", |b| self.add_to(b, volume));
+        if self.next
+            && let Some(new) = cx.book.volumes().last()
+        {
+            cx.open_volume(*new);
+        }
+        Added { books: usize::from(self.next), ..added }
+    }
+
+    pub fn words(&self) -> usize {
+        self.kept().flat_map(|c| &c.scenes).map(|s| s.words).sum()
+    }
+    /// "61,204 words · 24 chapters · 60 scenes"
+    pub fn size(&self) -> String {
+        let parts = self.manuscript_parts();
+        let mut facts = vec![
+            count(self.words(), tr("word"), tr("words")),
+            count(self.kept().count(), tr("chapter"), tr("chapters")),
+            count(self.kept().map(|c| c.scenes.len()).sum(), tr("scene"), tr("scenes")),
+        ];
+        if parts > 0 {
+            facts.insert(1, count(parts, tr("part"), tr("parts")));
+        }
+        facts.join("  ·  ")
     }
 
     // --- the preview -----------------------------------------------------------------------
 
     /// Returns whether she wants to import it, or to go back.
-    pub fn ui(&mut self, ui: &mut Ui, cx: &Cx, height: f32) -> Option<bool> {
+    pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, height: f32) -> Option<bool> {
         let t = cx.theme;
         let bottom = ui.cursor().top() + height;
-        let fills = is_empty(cx.book);
+        self.place(ui, cx);
+        let volume = cx.volume();
+        let fills = self.next || is_empty(cx.book, volume);
         if fills {
             ui.columns(2, |ui| {
                 // What the book is called already stays if nothing else is written here.
-                let or = |own: &'_ str, hint| if own.is_empty() { hint } else { own.to_owned() };
-                let info = &cx.book.volume(cx.book.first()).info;
-                let title = or(&info.title, tr("Untitled book").into());
-                let author = or(&info.author, tr("Your name").into());
+                let info = &cx.book.volume(volume).info;
+                let title = match (self.next, info.title.as_str()) {
+                    (true, _) => self.stand_in().to_owned(),
+                    (false, "") => tr("Untitled book").into(),
+                    (false, own) => own.into(),
+                };
+                let author =
+                    if info.author.is_empty() { tr("Your name").into() } else { info.author.clone() };
                 let fields =
                     [(tr("Title"), &title, &mut self.title), (tr("Author"), &author, &mut self.author)];
                 for (ui, (name, hint, value)) in ui.iter_mut().zip(fields) {
@@ -214,10 +267,12 @@ impl Plan {
                 }
             });
         }
-        self.facts(ui, cx.book, &t, fills);
+        ui.label(widgets::text(self.size(), 14.0, 600.0, t.text));
+        let place = self.destination(cx.book, volume, fills);
+        ui.add(Label::new(widgets::text(place, 13.0, 400.0, t.muted)).wrap());
         self.notes(ui, &t);
         if self.rows.is_empty() {
-            self.rows = rows(&self.chapters, cx.book, fills);
+            self.rows = rows(&self.chapters, cx.book, (!fills).then_some(volume));
         }
         let list = (bottom - ui.cursor().top() - super::FOOTER - 8.0).max(ROW * 2.0);
         let mut act = None;
@@ -262,28 +317,54 @@ impl Plan {
         out
     }
 
-    /// How much there is, and where it will go.
-    fn facts(&self, ui: &mut Ui, book: &Book, t: &Theme, fills: bool) {
-        let parts = self.manuscript_parts();
-        let mut facts = vec![
-            count(self.kept().flat_map(|c| &c.scenes).map(|s| s.words).sum(), tr("word"), tr("words")),
-            count(self.kept().count(), tr("chapter"), tr("chapters")),
-            count(self.kept().map(|c| c.scenes.len()).sum(), tr("scene"), tr("scenes")),
-        ];
-        if parts > 0 {
-            facts.insert(1, count(parts, tr("part"), tr("parts")));
+    /// The choice between a book that is there and a new one. A blank project needs none.
+    fn place(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let volume = cx.volume();
+        if !cx.book.is_series() && is_empty(cx.book, volume) {
+            return;
         }
-        ui.label(widgets::text(facts.join("  ·  "), 14.0, 600.0, t.text));
-        let there = book.walk().iter().filter(|(_, id)| book.node(*id).kind == NodeKind::Chapter).count();
-        let place: String = match (fills, there) {
+        ui.horizontal(|ui| {
+            let next = format!("{} {}", tr("As book"), cx.book.volumes().len() + 1);
+            let choices =
+                [(false, icons::BOOK_OPEN, tr("Into this book")), (true, icons::LIBRARY, next.as_str())];
+            let changed = widgets::segmented(ui, &cx.theme, &mut self.next, &choices);
+            if !self.next {
+                ui.add_space(4.0);
+                books::picker(ui, cx, ui.available_width().min(360.0));
+            }
+            if changed || cx.volume() != volume {
+                self.rows.clear();
+            }
+        });
+    }
+
+    fn destination(&self, book: &Book, volume: NodeId, fills: bool) -> String {
+        if self.next {
+            return becomes(book, book.volumes().len() + 1);
+        }
+        let inside = |(_, id): &(usize, NodeId)| book.node(*id).kind == NodeKind::Chapter;
+        let there = book.walk_in(volume).iter().filter(|n| inside(n)).count();
+        if book.is_series() {
+            let at = book.volumes().iter().position(|v| *v == volume).map(|i| i + 1);
+            let name = format!("“{}”", tree::name(book, volume, at));
+            return match (fills, there) {
+                (true, _) => format!("{name} {}", tr("is still empty, so this becomes the book.")),
+                (false, 0) => format!("{} {name}.", tr("It goes after what is already in")),
+                (false, 1) => format!("{} {name}.", tr("It goes after the chapter that is already in")),
+                (false, n) => {
+                    let already = tr("chapters that are already in");
+                    format!("{} {n} {already} {name}.", tr("It goes after the"))
+                }
+            };
+        }
+        match (fills, there) {
             (true, _) => tr("Your book is still empty, so this becomes the book.").into(),
             (false, 0) => tr("It goes after what is already in your book.").into(),
             (false, 1) => tr("It goes after the chapter that is already in your book.").into(),
             (false, n) => {
                 format!("{} {n} {}", tr("It goes after the"), tr("chapters that are already in your book."))
             }
-        };
-        ui.add(Label::new(widgets::text(place, 13.0, 400.0, t.muted)).wrap());
+        }
     }
     fn manuscript_parts(&self) -> usize {
         let mut waits = false;
@@ -311,148 +392,23 @@ impl Plan {
             }
         });
     }
-
-    fn row(&mut self, ui: &mut Ui, t: &Theme, row: &Row) -> Option<Act> {
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-        let y = rect.center().y;
-        let (item, part) = match row {
-            Row::Part(i) => (*i, true),
-            Row::Chapter(i, _) => (*i, false),
-            Row::Scene(i, s) => {
-                let c = &self.chapters[*i];
-                let scene = &c.scenes[*s];
-                let color = if c.keep { t.muted } else { t.faint };
-                let words = widgets::text(widgets::number(scene.words), 11.5, 400.0, t.faint);
-                let words = widgets::line(ui, words, 80.0);
-                let end = rect.right() - 12.0;
-                let room = end - words.size().x - 16.0 - rect.left() - 44.0;
-                widgets::paint_line(ui, end - words.size().x, y, words);
-                let start = RichText::new(&scene.start).font(FontId::new(13.5, serif())).color(color);
-                widgets::paint_line(ui, rect.left() + 44.0, y, widgets::line(ui, start, room));
-                ui.painter().circle_filled(pos2(rect.left() + 32.0, y), 2.0, t.faint);
-                return None;
-            }
-        };
-        if r.hovered() {
-            ui.painter().rect_filled(rect, 7.0, t.hover);
-        }
-        let mut act = None;
-        let left = rect.left() + if part { 8.0 } else { 14.0 };
-        let buttons = Rect::from_min_max(pos2(rect.right() - 104.0, rect.top()), rect.right_bottom());
-        if self.rename.as_ref().is_some_and(|n| n.item == item && n.part == part) {
-            let place = Rect::from_min_max(pos2(left - 6.0, rect.top()), pos2(buttons.left(), rect.bottom()));
-            self.rename(&mut ui.new_child(UiBuilder::new().max_rect(place)));
-            return None;
-        }
-        let c = &self.chapters[item];
-        let name = if part { c.part.clone().unwrap_or_default() } else { c.title.clone() };
-        let color = if c.keep || part { t.text } else { t.faint };
-        let mut x = left;
-        let number = match row {
-            Row::Part(_) => Some(tr("Part").to_owned()),
-            Row::Chapter(_, number) => number.clone(),
-            Row::Scene(..) => None,
-        };
-        let shown = match (&number, name.is_empty()) {
-            (Some(n), true) => n.clone(),
-            (None, true) => tr("Chapter without a title").into(),
-            _ => name,
-        };
-        if let Some(n) = number.filter(|n| *n != shown) {
-            let color = if part { t.accent } else { t.muted };
-            x = widgets::paint_line(ui, x, y, widgets::line(ui, widgets::text(n, 12.0, 500.0, color), 100.0));
-            x += 10.0;
-        }
-        let title = if part {
-            widgets::title(&shown, 15.5, color)
-        } else {
-            widgets::text(&shown, 13.5, 600.0, color)
-        };
-        let title = if c.keep || part { title } else { title.strikethrough() };
-        widgets::paint_line(ui, x, y, widgets::line(ui, title, buttons.left() - 8.0 - x));
-        r.widget_info(|| WidgetInfo::labeled(Role::Row, true, &shown));
-        if r.double_clicked() {
-            act = Some(Act::Rename { item, part });
-        }
-        let place = UiBuilder::new().max_rect(buttons).layout(Flow::right_to_left(Align::Center));
-        let ui = &mut ui.new_child(place);
-        ui.spacing_mut().item_spacing.x = 2.0;
-        if !part {
-            let (icon, hint) = if c.keep {
-                (icons::EYE, tr("Leave this chapter out"))
-            } else {
-                (icons::EYE_OFF, tr("Take this chapter in again"))
-            };
-            if widgets::icon_button(ui, t, icon, hint, false).clicked() {
-                act = Some(Act::Keep(item));
-            }
-            ui.add_enabled_ui(self.can_join(item), |ui| {
-                let hint = tr("Join with the chapter before");
-                if widgets::icon_button(ui, t, icons::ARROW_UP, hint, false).clicked() {
-                    act = Some(Act::Join(item));
-                }
-            });
-        }
-        if widgets::icon_button(ui, t, icons::PENCIL, tr("Rename"), false).clicked() {
-            act = Some(Act::Rename { item, part });
-        }
-        act
-    }
-
-    fn rename(&mut self, ui: &mut Ui) {
-        let Some(rename) = &mut self.rename else { return };
-        let r = widgets::field(ui, tr("New title"), tr("Without a title"), &mut rename.value);
-        if std::mem::take(&mut rename.fresh) {
-            r.request_focus();
-            return;
-        }
-        if r.lost_focus() || !r.has_focus() {
-            let Some(Rename { item, part, value, .. }) = self.rename.take() else { return };
-            let value = value.trim().to_owned();
-            let c = &mut self.chapters[item];
-            let old = if part { c.part.clone().unwrap_or_default() } else { c.title.clone() };
-            if value != old {
-                if part {
-                    c.part = Some(value);
-                } else {
-                    c.title = value;
-                }
-                self.touch();
-            }
-        }
-    }
 }
 
-fn rows(chapters: &[Item], book: &Book, fills: bool) -> Vec<Row> {
-    // The book decides which chapters count: "Prologue" does not.
-    let mut probe = Book::new("", "", book.language);
-    let place = probe.children(probe.first())[0];
-    let mut counts = |title: &str| {
-        probe.node_mut(place).title = title.into();
-        probe.is_numbered(place)
-    };
-    let chapter = |id: &NodeId| book.node(*id).kind == NodeKind::Chapter && book.is_numbered(*id);
-    let mut number = if fills { 0 } else { book.walk().iter().filter(|(_, id)| chapter(id)).count() };
-    let mut out = vec![];
-    for (i, c) in chapters.iter().enumerate() {
-        if c.part.is_some() {
-            out.push(Row::Part(i));
-        }
-        let label = (c.keep && counts(&c.title)).then(|| {
-            number += 1;
-            format!("{} {number}", tr("Chapter"))
-        });
-        out.push(Row::Chapter(i, label));
-        if c.keep {
-            out.extend((0..c.scenes.len()).map(|s| Row::Scene(i, s)));
-        }
+/// "It becomes book 3 of “The Salt Road Trilogy”."
+fn becomes(book: &Book, number: usize) -> String {
+    let start = format!("{} {number}", tr("It becomes book"));
+    if !book.is_series() {
+        return format!("{start}. {}", tr("Your project is a series then."));
     }
-    out
+    match book.title.trim() {
+        "" => format!("{start} {}.", tr("of your series")),
+        name => format!("{start} {} “{name}”.", tr("of")),
+    }
 }
 
 /// Whether nothing was written yet. The import then takes the place of the blank chapter.
-fn is_empty(book: &Book) -> bool {
-    book.walk().iter().all(|(_, id)| {
+pub fn is_empty(book: &Book, volume: NodeId) -> bool {
+    book.walk_in(volume).iter().all(|(_, id)| {
         let n = book.node(*id);
         *n == Node { kind: n.kind, children: n.children.clone(), ..Node::default() }
     })
@@ -490,17 +446,20 @@ mod tests {
         };
         let mut words = Para::default();
         words.push("Not.", Format { comment: Some(CommentId(0)), ..Format::default() });
-        Plan::new(Manuscript {
-            chapters: vec![
-                chapter(None, "Prolog", "Bir.".into()),
-                chapter(Some("I"), "Işık", vec![words, Para::of(ParaKind::Image(AssetId(0)), "")].into()),
-                chapter(None, "", "Üç.".into()),
-                chapter(None, "SON SÖZ MÜ", "Dört.".into()),
-            ],
-            images: vec![Image { name: "a".into(), mime: "image/png".into(), bytes: vec![1].into() }],
-            comments: vec!["?".into()],
-            ..Manuscript::default()
-        })
+        Plan::new(
+            Manuscript {
+                chapters: vec![
+                    chapter(None, "Prolog", "Bir.".into()),
+                    chapter(Some("I"), "Işık", vec![words, Para::of(ParaKind::Image(AssetId(0)), "")].into()),
+                    chapter(None, "", "Üç.".into()),
+                    chapter(None, "SON SÖZ MÜ", "Dört.".into()),
+                ],
+                images: vec![Image { name: "a".into(), mime: "image/png".into(), bytes: vec![1].into() }],
+                comments: vec!["?".into()],
+                ..Manuscript::default()
+            },
+            "Kitap 2",
+        )
     }
     fn into_book(plan: &Plan) -> Book {
         let mut b = Book::new("", "", Language::Turkish);
@@ -550,16 +509,34 @@ mod tests {
     #[test]
     fn numbers_go_on_from_the_book() {
         let mut b = Book::new("", "", Language::Turkish);
-        let numbers = |b: &Book, fills| -> Vec<Option<String>> {
+        let numbers = |b: &Book, after| -> Vec<Option<String>> {
             let label = |r| if let Row::Chapter(_, n) = r { Some(n) } else { None };
-            rows(&plan().chapters, b, fills).into_iter().filter_map(label).collect()
+            rows(&plan().chapters, b, after).into_iter().filter_map(label).collect()
         };
         let named = |n: usize| Some(format!("Chapter {n}"));
-        assert!(is_empty(&b));
-        assert_eq!(numbers(&b, true), [None, named(1), named(2), named(3)]);
+        let volume = b.first();
+        assert!(is_empty(&b, volume));
+        assert_eq!(numbers(&b, None), [None, named(1), named(2), named(3)]);
         let first = b.scenes()[0];
         b.node_mut(first).synopsis = "Bir plan".into();
-        assert!(!is_empty(&b));
-        assert_eq!(numbers(&b, false)[1], named(2));
+        assert!(!is_empty(&b, volume));
+        assert_eq!(numbers(&b, Some(volume))[1], named(2));
+    }
+
+    #[test]
+    fn a_new_book_goes_to_the_end_of_the_series() {
+        let mut b = Book::new("Bir", "Işıl Şen", Language::Turkish);
+        let mut p = plan();
+        p.act(Act::Keep(1));
+        let added = p.add_to(&mut b, None);
+        let [one, two] = b.volumes()[..] else { panic!("two books") };
+        assert_eq!((b.title_of(two), b.volume(two).info.author.as_str()), ("Kitap 2", "Işıl Şen"));
+        assert_eq!((b.scenes_in(two).len(), added.chapters, added.words), (3, 3, 3));
+        assert_eq!((b.scenes_in(one).len(), b.assets.len()), (1, 0));
+        assert!(b.scenes_in(two).contains(&added.first_node.unwrap()));
+        p.title = " Üçüncü ".into();
+        p.add_to(&mut b, None);
+        assert_eq!(b.title_of(b.volumes()[2]), "Üçüncü");
+        b.check();
     }
 }

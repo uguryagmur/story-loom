@@ -78,9 +78,10 @@ impl TimelineView {
 
     /// Adds a scene after the selected one, in the same lane.
     pub(super) fn new_scene(&mut self, cx: &mut Cx) {
-        let order = cx.nav.playhead.order.scenes(cx.book);
-        let scene = cx.nav.node.filter(|id| order.contains(id)).or(order.last().copied());
-        let lane = self.plan.as_ref().zip(scene).and_then(|((_, plan), id)| {
+        let plan = self.plan.as_ref().map(|p| &p.1);
+        let last = plan.and_then(|p| p.columns.last()).map(|c| c.id);
+        let scene = cx.nav.node.filter(|id| plan.is_some_and(|p| p.column(*id).is_some())).or(last);
+        let lane = plan.zip(scene).and_then(|(plan, id)| {
             let lane = *plan.columns[plan.column(id)?].lanes.first()?;
             Some(plan.lanes[lane].key)
         });

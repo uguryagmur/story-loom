@@ -8,10 +8,12 @@ use crate::{
     cx::{Command, Cx},
     i18n::tr,
     icons,
+    views::publish::books::shelf,
     widgets::{self, Choice, Pick},
 };
 use eframe::egui::*;
-use loom_core::{Book, NodeId, Rgb, SheetId, SheetKind, Status};
+use loom_core::{Book, Link, NodeId, Rgb, SheetId, SheetKind, Status};
+use std::collections::HashMap;
 
 impl TimelineView {
     pub(super) fn panel(&mut self, ui: &mut Ui, cx: &mut Cx, plan: &Plan) {
@@ -33,12 +35,12 @@ impl TimelineView {
         });
         ScrollArea::vertical().id_salt(("scene", id)).auto_shrink([false, false]).show(ui, |ui| {
             // Every scene has its own fields, with their own cursor.
-            ui.push_id(id, |ui| self.scene(ui, cx, plan, id));
+            ui.push_id(id, |ui| self.scene(ui, cx, id));
             ui.add_space(16.0);
         });
     }
 
-    fn scene(&mut self, ui: &mut Ui, cx: &mut Cx, plan: &Plan, id: NodeId) {
+    fn scene(&mut self, ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         let t = cx.theme;
         ui.spacing_mut().item_spacing.y = 5.0;
         ui.add_space(4.0);
@@ -80,35 +82,42 @@ impl TimelineView {
                 if before { &mut n.before } else { &mut n.after }
             });
         }
-        self.links(ui, cx, plan, id);
+        self.links(ui, cx, id);
     }
 
-    fn links(&mut self, ui: &mut Ui, cx: &mut Cx, plan: &Plan, id: NodeId) {
+    fn links(&mut self, ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         let t = cx.theme;
-        let Some(here) = plan.column(id) else { return };
+        let story: HashMap<_, _> = cx.book.story_order().iter().enumerate().map(|(i, s)| (*s, i)).collect();
+        let home = cx.book.is_series().then(|| cx.book.volume_of(id));
         for (heading, out) in [(tr("Caused by"), false), (tr("Leads to"), true)] {
-            let links: Vec<_> =
-                plan.links.iter().filter(|l| if out { l.from == here } else { l.to == here }).collect();
+            // Also those to scenes of books that are not shown.
+            let ends = |l: &Link| if out { (l.from, l.to) } else { (l.to, l.from) };
+            let links: Vec<_> = cx
+                .book
+                .links
+                .iter()
+                .filter(|l| ends(l).0 == id && story.contains_key(&ends(l).1))
+                .map(|l| (l.id, ends(l).1, story[&l.to] < story[&l.from]))
+                .collect();
             if links.is_empty() && !out {
                 continue;
             }
             widgets::section(ui, &t, heading);
-            for l in links {
-                let other = plan.columns[if out { l.to } else { l.from }].id;
-                let Some(n) = cx.book.get(other) else { continue };
-                let name = scene_name(n).to_owned();
+            for (link, other, wrong) in links {
+                let mut name = scene_name(cx.book.node(other)).to_owned();
+                let volume = home.map(|_| cx.book.volume_of(other)).filter(|v| Some(*v) != home);
+                if let Some(book) = shelf(cx.book).into_iter().find(|b| Some(b.id) == volume) {
+                    name = format!("{name} · {}", book.name);
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let edit = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("Edit link"), false);
                         if edit.clicked() {
-                            self.popover = Some((About::Link(l.id), edit.rect));
+                            self.popover = Some((About::Link(link), edit.rect));
                         }
-                        let (icon, color) = if l.wrong {
-                            (icons::TRIANGLE_ALERT, t.danger)
-                        } else {
-                            (icons::LINK_2, t.muted)
-                        };
+                        let (icon, color) =
+                            if wrong { (icons::TRIANGLE_ALERT, t.danger) } else { (icons::LINK_2, t.muted) };
                         let label = widgets::text(format!("{icon}  {name}"), 13.0, 500.0, color);
                         let button = Button::new(label).frame_when_inactive(false).truncate();
                         let r = ui.add_sized([ui.available_width(), 28.0], button.right_text(""));

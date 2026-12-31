@@ -1,15 +1,17 @@
 //! The list of what is not on this map yet, to drag it there.
 
 use super::{Hand, MapView, scene_name, sheet_name};
-use crate::{cx::Cx, i18n::tr, icons, widgets};
+use crate::{cx::Cx, i18n::tr, icons, views::publish::books::spine, widgets};
 use eframe::egui::*;
-use loom_core::{PinTarget, lang};
+use loom_core::{NodeId, PinTarget, lang};
 
 const ROW: f32 = 30.0;
 
 #[derive(Clone, Copy)]
 enum Row {
     Head(&'static str, usize),
+    /// The first stretch of the story in a book of the series, and how many scenes follow.
+    Book(usize, usize),
     Item(PinTarget, Option<usize>),
 }
 
@@ -49,7 +51,12 @@ impl MapView {
         let places: Vec<Row> = places.map(|id| Row::Item(PinTarget::Place(*id), None)).collect();
         let scenes = self.stage.loose_scenes.iter().map(|i| (*i, self.stage.order[*i]));
         let scenes = scenes.filter(|(_, id)| fits(scene_name(cx.book, *id)));
-        let scenes: Vec<Row> = scenes.map(|(i, id)| Row::Item(PinTarget::Scene(id), Some(i))).collect();
+        let mut scenes: Vec<(usize, NodeId)> = scenes.collect();
+        // Told out of order, the story comes back to a book; the list names each only once.
+        let line = &self.stage.line;
+        scenes.sort_by_key(|(i, _)| line.book_at(*i).map(|b| b.number));
+        let scenes = scenes.into_iter().map(|(i, id)| Row::Item(PinTarget::Scene(id), Some(i)));
+        let scenes: Vec<Row> = scenes.collect();
         let mut out = vec![];
         for (name, mut group) in [(tr("Places"), places), (tr("Scenes"), scenes)] {
             if !group.is_empty() {
@@ -57,7 +64,21 @@ impl MapView {
                 out.append(&mut group);
             }
         }
-        out
+        if line.books.len() < 2 {
+            return out;
+        }
+        let of = |row: &Row| match row {
+            Row::Item(_, Some(i)) => {
+                line.book_at(*i).and_then(|b| line.books.iter().position(|s| s.book.id == b.id))
+            }
+            _ => None,
+        };
+        let mut grouped = vec![];
+        for group in out.chunk_by(|a, b| of(a) == of(b)) {
+            grouped.extend(group.first().and_then(of).map(|book| Row::Book(book, group.len())));
+            grouped.extend_from_slice(group);
+        }
+        grouped
     }
 
     fn row(&mut self, ui: &mut Ui, cx: &mut Cx, row: Row) {
@@ -71,6 +92,18 @@ impl MapView {
                 widgets::paint_line(ui, x + 2.0, y, name);
                 let count = widgets::line(ui, widgets::text(count.to_string(), 11.5, 450.0, t.muted), 60.0);
                 widgets::paint_line(ui, rect.right() - 8.0 - count.size().x, y, count);
+                return;
+            }
+            Row::Book(at, count) => {
+                let Some(stretch) = self.stage.line.books.get(at) else { return };
+                let after = spine(ui, ui.painter(), &t, x + 7.0, y, &stretch.book) + 8.0;
+                let count = widgets::line(ui, widgets::text(count.to_string(), 11.5, 450.0, t.muted), 60.0);
+                let right = rect.right() - 8.0 - count.size().x;
+                widgets::paint_line(ui, right, y, count);
+                let name = widgets::text(&stretch.book.name, 12.5, 600.0, t.text);
+                widgets::paint_line(ui, after, y, widgets::line(ui, name, right - after - 6.0));
+                let r = ui.interact(rect, Id::unique(("map-book", at)), Sense::hover());
+                r.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &stretch.book.name));
                 return;
             }
             Row::Item(target, index) => (target, index),

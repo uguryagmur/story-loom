@@ -1,13 +1,14 @@
 //! Goals and writing history.
 
 mod charts;
-mod date;
+pub mod date;
 mod facts;
 
 use crate::{
     clock,
     cx::{Command, Cx},
     i18n::tr,
+    views::publish::books,
     widgets::{self, number, text},
 };
 use charts::Column;
@@ -23,13 +24,19 @@ const SHARES: usize = 6;
 #[derive(Default)]
 pub struct ProgressView {
     facts: Facts,
-    /// The book, its revision and the day `facts` are from.
-    of: Option<(String, NodeId, u64, String)>,
+    /// The project, the book, the revision and the day `facts` are from.
+    of: Option<(String, Option<NodeId>, u64, String)>,
+    /// All books of a series together and not only one.
+    all: bool,
 }
 
 impl ProgressView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let volume = cx.volume();
+        if self.of.as_ref().is_some_and(|of| of.0 != cx.book.uid) {
+            self.all = false;
+        }
+        let now = cx.volume();
+        let volume = (!(self.all && cx.book.is_series())).then_some(now);
         let now = Some((cx.book.uid.clone(), volume, *cx.revision, clock::today()));
         if self.of != now {
             self.facts = Facts::of(cx.book, volume, cx.counts, &clock::today());
@@ -43,16 +50,37 @@ impl ProgressView {
             let page = Rect::from_x_y_ranges(left..=left + width, all.top() + 24.0..=all.bottom());
             ui.scope_builder(UiBuilder::new().max_rect(page), |ui| {
                 ui.spacing_mut().item_spacing.y = 16.0;
+                let series = cx.book.is_series();
+                if series {
+                    scope(ui, cx, &mut self.all);
+                }
                 standing(ui, cx, f);
-                goals(ui, cx);
+                if let Some(id) = volumes(ui, cx, f) {
+                    cx.open_volume(id);
+                    self.all = false;
+                }
+                goals(ui, cx, volume);
                 weeks(ui, cx, f);
-                card(ui, cx, tr("Your year"), "", |ui, cx| charts::year(ui, &cx.theme, &f.days, f.daily));
+                let note = if series { tr("All books") } else { "" };
+                card(ui, cx, tr("Your year"), note, |ui, cx| charts::year(ui, &cx.theme, &f.days, f.daily));
                 chapters(ui, cx, f);
                 scenes(ui, cx, f);
             });
             ui.add_space(24.0);
         });
     }
+}
+
+/// One book of the series or all of them, and which one.
+fn scope(ui: &mut Ui, cx: &mut Cx, all: &mut bool) {
+    ui.horizontal(|ui| {
+        let choices = [(false, "", tr("This book")), (true, "", tr("All books"))];
+        widgets::segmented(ui, &cx.theme, all, &choices);
+        if !*all {
+            ui.add_space(4.0);
+            books::picker(ui, cx, ui.available_width().min(420.0));
+        }
+    });
 }
 
 fn card<R>(ui: &mut Ui, cx: &mut Cx, head: &str, note: &str, add: impl FnOnce(&mut Ui, &mut Cx) -> R) -> R {
@@ -112,7 +140,9 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                         Some(goal) => format!("{} {} {}", tr("of"), number(goal), tr("words")),
                         None => tr("words").into(),
                     };
-                    figure(&mut ui[0], cx, tr("Today"), &value, &note);
+                    let series = cx.book.is_series();
+                    let head = if series { tr("Today, all books") } else { tr("Today") };
+                    figure(&mut ui[0], cx, head, &value, &note);
                     if let Some(goal) = f.daily {
                         let width = ui[0].available_width().min(150.0);
                         ui[0].add_space(5.0);
@@ -122,6 +152,7 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                     let note = if f.streak == 0 { tr("start whenever you like") } else { tr("of writing") };
                     figure(&mut ui[1], cx, tr("In a row"), &format!("{} {days}", f.streak), note);
                     let note = match f.today.minutes {
+                        0 if series => tr("with this series").into(),
                         0 => tr("with this book").into(),
                         m => format!("{} {}", duration(m.into()), tr("of it today")),
                     };
@@ -140,14 +171,31 @@ fn figure(ui: &mut Ui, cx: &Cx, head: &str, value: &str, note: &str) {
     ui.label(text(note, 12.0, 450.0, t.muted));
 }
 
-fn goals(ui: &mut Ui, cx: &mut Cx) {
+/// How long every book of the series is. Returns the one that was clicked.
+fn volumes(ui: &mut Ui, cx: &mut Cx, f: &Facts) -> Option<NodeId> {
+    if f.books.len() < 2 {
+        return None;
+    }
+    let note = tr("Click a book to see more");
+    card(ui, cx, tr("Words per book"), note, |ui, cx| charts::books(ui, &cx.theme, &f.books))
+}
+
+/// The goals of a book and of the days; the latter are the same for all books.
+fn goals(ui: &mut Ui, cx: &mut Cx, volume: Option<NodeId>) {
     card(ui, cx, tr("Your goals"), tr("Leave empty what you do not need"), |ui, cx| {
-        let fields = if ui.available_width() > 640.0 { 4 } else { 2 };
+        let all = if volume.is_some() { 4 } else { 2 };
+        let fields = if ui.available_width() > 640.0 { all } else { 2 };
         ui.columns(fields, |ui| {
-            goal(&mut ui[0], cx, tr("Words for the book"), "80000", |b, v| &mut b.node_mut(v).word_goal);
-            deadline(&mut ui[1], cx);
-            goal(&mut ui[2 % fields], cx, tr("Words per day"), "500", |b, _| &mut b.goals.daily_words);
-            goal(&mut ui[3 % fields], cx, tr("Words per session"), "250", |b, _| &mut b.goals.session_words);
+            if volume.is_some() {
+                goal(&mut ui[0], cx, tr("Words for the book"), "80000", |b, v| &mut b.node_mut(v).word_goal);
+                deadline(&mut ui[1], cx);
+            }
+            goal(&mut ui[(all - 2) % fields], cx, tr("Words per day"), "500", |b, _| {
+                &mut b.goals.daily_words
+            });
+            goal(&mut ui[(all - 1) % fields], cx, tr("Words per session"), "250", |b, _| {
+                &mut b.goals.session_words
+            });
         });
     });
 }
@@ -178,7 +226,10 @@ fn deadline(ui: &mut Ui, cx: &mut Cx) {
 fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     let days = &f.days[f.days.len().saturating_sub(RECENT)..];
     let total: usize = days.iter().map(|d| written(&d.1)).sum();
-    let note = format!("{} {}", number(total), if total == 1 { tr("word") } else { tr("words") });
+    let mut note = format!("{} {}", number(total), if total == 1 { tr("word") } else { tr("words") });
+    if cx.book.is_series() {
+        note = format!("{} · {note}", tr("All books"));
+    }
     card(ui, cx, tr("The last six weeks"), &note, |ui, cx| {
         let column = |(i, (date, day)): (usize, &(String, _))| {
             let label = match days.len() - 1 - i {
@@ -201,7 +252,7 @@ fn short(day: &str) -> String {
 }
 
 fn chapters(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
-    if f.words == 0 {
+    if f.words == 0 || f.chapters.is_empty() {
         return;
     }
     let average = number(f.words / f.chapters.len().max(1));

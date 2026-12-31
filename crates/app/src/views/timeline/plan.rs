@@ -1,9 +1,12 @@
 //! The plot as a grid: scenes are columns; characters, plotlines or places are lanes.
 
-use crate::i18n::tr;
-use crate::tree;
-use loom_core::{Book, LinkId, Node, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind, moment::Order};
-use std::{collections::HashMap, ops::Range};
+use crate::{i18n::tr, playback::Line, tree};
+use loom_core::{Book, LinkId, Node, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind};
+use std::{
+    collections::{BTreeSet, HashMap},
+    ops::Range,
+    sync::Arc,
+};
 
 /// What the lanes stand for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -14,7 +17,7 @@ pub enum By {
     Places,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Key {
     Sheet(SheetId),
     Plotline(PlotlineId),
@@ -59,6 +62,8 @@ pub struct Thread {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
+    /// The scenes and books it was made from.
+    pub line: Arc<Line>,
     pub columns: Vec<Column>,
     pub lanes: Vec<Lane>,
     pub parts: Vec<Band>,
@@ -83,21 +88,29 @@ pub fn holds(n: &Node, key: Key) -> bool {
 }
 
 impl Plan {
-    pub fn new(book: &Book, order: Order, by: By) -> Self {
-        let ids = order.scenes(book);
+    pub fn new(book: &Book, line: &Arc<Line>, by: By) -> Self {
+        let ids = &line.shown;
         let at: HashMap<_, _> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        let keys = |id: &NodeId| -> Vec<Key> {
+            let n = book.node(*id);
+            match by {
+                By::Characters => n.characters.iter().copied().chain(n.pov).map(Key::Sheet).collect(),
+                By::Plotlines => n.plotlines.iter().copied().map(Key::Plotline).collect(),
+                By::Places => n.place.into_iter().map(Key::Sheet).collect(),
+            }
+        };
         let mut lanes = lanes(book, by);
+        if line.only.is_some() {
+            // Who has scenes only in other books is not part of this one.
+            let here: BTreeSet<Key> = ids.iter().flat_map(keys).collect();
+            let elsewhere: BTreeSet<Key> = line.order.iter().flat_map(keys).collect();
+            lanes.retain(|l| here.contains(&l.key) || !elsewhere.contains(&l.key));
+        }
         let index: HashMap<_, _> = lanes.iter().enumerate().map(|(i, l)| (l.key, i)).collect();
         let mut columns: Vec<_> = ids
             .iter()
             .map(|id| {
-                let n = book.node(*id);
-                let keys: Vec<Key> = match by {
-                    By::Characters => n.characters.iter().copied().chain(n.pov).map(Key::Sheet).collect(),
-                    By::Plotlines => n.plotlines.iter().copied().map(Key::Plotline).collect(),
-                    By::Places => n.place.into_iter().map(Key::Sheet).collect(),
-                };
-                let mut lanes: Vec<_> = keys.iter().filter_map(|k| index.get(k).copied()).collect();
+                let mut lanes: Vec<_> = keys(id).iter().filter_map(|k| index.get(k).copied()).collect();
                 lanes.sort_unstable();
                 lanes.dedup();
                 Column { id: *id, lanes }
@@ -130,7 +143,7 @@ impl Plan {
             let (note, wrong) = (l.note.trim().into(), story.get(&l.to) < story.get(&l.from));
             Some(Thread { id: l.id, from, to, note, wrong })
         });
-        Self { links: links.collect(), columns, lanes, parts, chapters, dates, at }
+        Self { line: line.clone(), links: links.collect(), columns, lanes, parts, chapters, dates, at }
     }
 
     pub fn column(&self, id: NodeId) -> Option<usize> {
@@ -193,7 +206,11 @@ fn bands(headings: impl Iterator<Item = Heading>) -> Vec<Band> {
 mod tests {
     use super::*;
     use crate::sample;
-    use loom_core::{Language, Link};
+    use loom_core::{Language, Link, moment::Order};
+
+    fn plan(b: &Book, order: Order, by: By) -> Plan {
+        Plan::new(b, &Arc::new(Line::new(b, order, None)), by)
+    }
 
     fn names(p: &Plan) -> Vec<&str> {
         p.lanes.iter().map(|l| l.name.as_str()).collect()
@@ -202,25 +219,25 @@ mod tests {
     #[test]
     fn scenes_are_in_the_lanes_they_belong_to() {
         let mut b = sample::book();
-        let p = Plan::new(&b, Order::Reading, By::Characters);
+        let p = plan(&b, Order::Reading, By::Characters);
         assert_eq!(names(&p), ["Ela Tuna", "Suna Tuna", "İlyas", "Dr Holt"]);
         assert_eq!(p.columns[0].lanes, [0, 1], "one card with a knot");
         assert_eq!(p.columns[6].lanes, [0, 2, 3]);
         assert_eq!(p.lanes[3].columns, [3, 6]);
-        assert_eq!(Plan::new(&b, Order::Reading, By::Plotlines).columns[6].lanes, [0, 2]);
+        assert_eq!(plan(&b, Order::Reading, By::Plotlines).columns[6].lanes, [0, 2]);
 
         let (first, second) = (b.scenes()[0], b.scenes()[1]);
         b.node_mut(first).characters.clear();
-        assert_eq!(Plan::new(&b, Order::Reading, By::Characters).columns[0].lanes, [0], "who tells it");
+        assert_eq!(plan(&b, Order::Reading, By::Characters).columns[0].lanes, [0], "who tells it");
         b.node_mut(second).place = None;
-        let p = Plan::new(&b, Order::Reading, By::Places);
+        let p = plan(&b, Order::Reading, By::Places);
         assert_eq!(names(&p), ["The lighthouse", "Kızılada harbour", "Open sea", "No place"]);
         assert_eq!((p.lanes[3].key, &p.lanes[3].columns), (Key::Without, &vec![1]));
     }
 
     #[test]
     fn an_empty_book_has_one_lane() {
-        let p = Plan::new(&Book::default(), Order::Story, By::Plotlines);
+        let p = plan(&Book::default(), Order::Story, By::Plotlines);
         assert_eq!((names(&p), p.columns.len()), (vec!["No plotline"], 0));
     }
 
@@ -230,7 +247,7 @@ mod tests {
         let s = b.scenes()[0];
         b.node_mut(s).characters = [SheetId(9999)].into();
         b.node_mut(s).pov = None;
-        let p = Plan::new(&b, Order::Reading, By::Characters);
+        let p = plan(&b, Order::Reading, By::Characters);
         assert_eq!(p.lanes[p.columns[0].lanes[0]].key, Key::Without);
     }
 
@@ -253,13 +270,13 @@ mod tests {
         let read = |bands: &[Band]| -> Vec<(Range<usize>, String)> {
             bands.iter().map(|b| (b.columns.clone(), b.label.clone())).collect()
         };
-        let p = Plan::new(&b, Order::Reading, By::Characters);
+        let p = plan(&b, Order::Reading, By::Characters);
         assert_eq!(read(&p.parts), [(1..6, "Part 1".into())]);
         let chapters = [(0..1, "Prolog".into()), (1..3, "Chapter 1".into()), (3..5, "Chapter 2".into())];
         assert_eq!(read(&p.chapters), chapters);
         assert_eq!(read(&p.dates), [(1..3, "Kış".into()), (4..5, "Kış".into())]);
         b.move_in_story(b.scenes()[4], 1);
-        let p = Plan::new(&b, Order::Story, By::Characters);
+        let p = plan(&b, Order::Story, By::Characters);
         assert_eq!(p.chapters.iter().filter(|b| b.label == "Chapter 2").count(), 2, "a chapter in pieces");
     }
 
@@ -268,15 +285,33 @@ mod tests {
         let mut b = sample::book();
         let s = b.scenes();
         for order in [Order::Story, Order::Reading] {
-            assert!(Plan::new(&b, order, By::Characters).links.iter().all(|l| !l.wrong));
+            assert!(plan(&b, order, By::Characters).links.iter().all(|l| !l.wrong));
         }
         let id = b.new_id();
         b.links.push(Link { id, from: s[6], to: s[5], note: String::new() });
         for order in [Order::Story, Order::Reading] {
-            let p = Plan::new(&b, order, By::Characters);
+            let p = plan(&b, order, By::Characters);
             assert_eq!(p.links.iter().filter(|l| l.wrong).map(|l| l.id).collect::<Vec<_>>(), [id]);
         }
         b.trash_node(s[6]);
-        assert_eq!(Plan::new(&b, Order::Story, By::Characters).links.len(), 2, "without the trash");
+        assert_eq!(plan(&b, Order::Story, By::Characters).links.len(), 2, "without the trash");
+    }
+
+    #[test]
+    fn one_book_of_a_series_has_its_own_lanes() {
+        let mut b = sample::series();
+        let [one, two, _] = b.volumes()[..] else { panic!("three books") };
+        let guest = b.add_sheet(SheetKind::Character, "Only in one");
+        let new = b.add_sheet(SheetKind::Character, "In no scene yet");
+        let first = b.scenes_in(one)[0];
+        b.node_mut(first).characters.insert(guest);
+        let of = |only| Plan::new(&b, &Arc::new(Line::new(&b, Order::Reading, only)), By::Characters);
+        let (all, second) = (of(None), of(Some(two)));
+        assert_eq!((all.columns.len(), all.line.books.len()), (b.scenes().len(), 3));
+        assert_eq!(second.columns.len(), b.scenes_in(two).len());
+        let has = |p: &Plan, id| p.lanes.iter().any(|l| l.key == Key::Sheet(id));
+        assert!(has(&all, guest) && has(&all, new));
+        assert!(!has(&second, guest) && has(&second, new));
+        assert_eq!(second.column(first), None);
     }
 }

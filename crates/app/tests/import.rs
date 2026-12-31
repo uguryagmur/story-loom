@@ -33,12 +33,15 @@ fn empty() -> Book {
     Book::new("", "", Language::Turkish)
 }
 
-/// The dialog over an empty window; its question for a file is answered with `file`.
+/// The dialog over an empty window; its question for a file is answered with these files.
 fn open_with(book: Book, file: Option<PathBuf>, size: Vec2, theme: ThemeKind) -> Ui {
+    open_files(book, file.into_iter().collect(), size, theme)
+}
+fn open_files(book: Book, files: Vec<PathBuf>, size: Vec2, theme: ThemeKind) -> Ui {
     let mut ready = false;
     let theme = Theme::of(theme);
     let mut dialog = Import::default();
-    dialog.choose = Box::new(move || file.clone());
+    dialog.choose = Box::new(move || files.clone());
     let screen = Screen { session: Session::new(book, None, None), dialog: Some(dialog), commands: vec![] };
     let harness = Harness::builder().with_size(size).with_step_dt(1.0 / 60.0).with_pixels_per_point(1.5);
     let mut h = harness.wgpu().build_ui_state(
@@ -97,8 +100,11 @@ fn wait_for(h: &mut Ui, label: &str) {
 }
 /// Presses Import as soon as the tables are counted.
 fn import(h: &mut Ui) {
+    import_as(h, "It is in your book");
+}
+fn import_as(h: &mut Ui, done: &str) {
     let start = Instant::now();
-    while h.query_by_label("It is in your book").is_none() {
+    while h.query_by_label(done).is_none() {
         assert!(start.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(5));
         if let Some(button) = h.query_by_label("Import") {
@@ -156,6 +162,17 @@ fn pictures() {
         let small = vec2(820.0, 560.0);
         let mut h = start(sample::book(), &fixture("notes.xlsx"), small, "for the plot");
         shot(&mut h, &format!("import-6-small-{suffix}"));
+        let files = tempfile::tempdir().unwrap();
+        for (name, size) in [("full", full), ("small", small)] {
+            let mut h = open_files(empty(), shelf(files.path()), size, theme);
+            click(&mut h, "Choose a file…");
+            wait_for(&mut h, "This is what was found");
+            shot(&mut h, &format!("import-11-several-{name}-{suffix}"));
+            let mut h = start(sample::series(), &fixture("roman.docx"), size, "This is what was found");
+            shot(&mut h, &format!("import-12-series-{name}-{suffix}"));
+            choice(&mut h, "As book 4");
+            shot(&mut h, &format!("import-13-next-{name}-{suffix}"));
+        }
         let mut h = start(empty(), &fixture("roman.docx"), small, "This is what was found");
         shot(&mut h, &format!("import-7-small-{suffix}"));
         let mut h = start(sample::book(), &fixture("roman.docx"), full, "This is what was found");
@@ -266,6 +283,136 @@ fn a_started_book_keeps_its_name_and_gets_the_chapters_at_the_end() {
     assert_eq!(h.state().commands, [Command::Undo]);
     undo(&mut h);
     assert!(*book(&h) == sample::book());
+}
+
+/// Three manuscripts, a table and a file that cannot be read, in no order.
+fn shelf(dir: &Path) -> Vec<PathBuf> {
+    let text = |name: &str, body: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, body).unwrap();
+        path
+    };
+    let last = text("Kitap_10.txt", "Bölüm 1: Son\n\nŞafak söktü.\n\nBölüm 2: Eve\n\nIşık yandı.\n");
+    let two = text("Kitap 2.md", "# Sisli Ada\n\n## Bir\n\nAda uyudu.\n");
+    let one = dir.join("Kitap 1.docx");
+    std::fs::copy(fixture("roman.docx"), &one).unwrap();
+    vec![last, fixture("notes.xlsx"), text("eski.doc", "x"), two, one]
+}
+fn choice(h: &mut Ui, label: &str) {
+    h.get_by_role_and_label(Role::RadioButton, label).click();
+    h.run_steps(8);
+}
+fn books(b: &Book) -> Vec<&str> {
+    b.volumes().iter().map(|v| b.title_of(*v)).collect()
+}
+
+#[test]
+fn a_manuscript_becomes_the_next_book() {
+    let mut h = open(sample::book(), fixture("roman.docx"));
+    wait_for(&mut h, "This is what was found");
+    h.get_by_label("It goes after the 4 chapters that are already in your book.");
+    choice(&mut h, "As book 2");
+    h.get_by_label("It becomes book 2. Your project is a series then.");
+    h.get_by_label("Chapter 2"); // counts from one again
+    let title = h.get_by_role_and_label(Role::TextInput, "Title");
+    assert_eq!(title.value().as_deref(), Some("Tuz Yolu"));
+    assert!(*book(&h) == sample::book(), "nothing changes before Import");
+    import_as(&mut h, "The new book is in your series");
+    let b = book(&h);
+    let two = b.volumes()[1];
+    assert_eq!((books(b)[1], b.children(b.first()).len()), ("Tuz Yolu", 4));
+    h.get_by_label("1 book");
+    undo(&mut h);
+    assert!(*book(&h) == sample::book() && book(&h).get(two).is_none());
+}
+
+#[test]
+fn a_manuscript_goes_into_any_book_of_a_series() {
+    let mut h = open(sample::series(), fixture("typed.docx"));
+    wait_for(&mut h, "This is what was found");
+    h.get_by_label_contains("that are already in “The Salt Road”.");
+    click(&mut h, "Book: The Salt Road");
+    h.get_by_role_and_label(Role::MenuItem, "The Last Lamp").click();
+    h.run_steps(12);
+    h.get_by_label_contains("that are already in “The Last Lamp”.");
+    choice(&mut h, "As book 4");
+    h.get_by_label("It becomes book 4 of “The Salt Road Trilogy”.");
+    choice(&mut h, "Into this book");
+    let before = sample::series();
+    let scenes = |b: &Book| b.volumes().iter().map(|v| b.scenes_in(*v).len()).collect::<Vec<_>>();
+    import(&mut h);
+    let (old, new) = (scenes(&before), scenes(book(&h)));
+    assert!(new[..2] == old[..2] && new[2] > old[2], "{old:?} {new:?}");
+    undo(&mut h);
+    assert!(*book(&h) == before);
+}
+
+#[test]
+fn three_files_become_three_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = open_files(empty(), shelf(dir.path()), vec2(1280.0, 800.0), ThemeKind::Light);
+    click(&mut h, "Choose a file…");
+    wait_for(&mut h, "This is what was found");
+    h.get_by_label_contains("“notes.xlsx” is left out. Tables are for the whole series.");
+    h.get_by_label_contains("“eski.doc” is left out.");
+    h.get_by_role_and_label(Role::TextInput, "Title of Kitap_10.txt").click();
+    h.run_steps(3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("Son Işık".into()));
+    h.get_by_role_and_label(Role::TextInput, "Name of the series").click();
+    h.run_steps(3);
+    h.event(Event::Text("Tuz Üçlemesi".into()));
+    h.run_steps(3);
+    click(&mut h, "Import 3 books");
+    let b = book(&h);
+    b.check();
+    assert_eq!(books(b), ["Tuz Yolu", "Kitap 2", "Son Işık"]);
+    assert_eq!((b.title.as_str(), b.trash().len()), ("Tuz Üçlemesi", 0));
+    h.get_by_label("The new books are in your series");
+    h.get_by_label("3 books");
+    undo(&mut h);
+    assert!(*book(&h) == empty(), "one undo takes all of them back");
+}
+
+#[test]
+fn the_order_of_the_files_can_be_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = open_files(sample::book(), shelf(dir.path()), vec2(820.0, 560.0), ThemeKind::Light);
+    click(&mut h, "Choose a file…");
+    wait_for(&mut h, "This is what was found");
+    h.get_by_label("Every file becomes a book after the one that is already there.");
+    h.get_all_by_label("One book later").next().unwrap().click();
+    h.run_steps(8);
+    h.get_all_by_label("Leave this book out").nth(1).unwrap().click();
+    h.run_steps(8);
+    h.get_by_label("Take this book in again");
+    click(&mut h, "Import 2 books");
+    let b = book(&h);
+    assert_eq!(books(b)[1..], ["Kitap 2", "Kitap 10"], "without a title it is named after the file");
+}
+
+#[test]
+fn files_without_any_text_are_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = shelf(dir.path())[1..3].to_vec();
+    let mut h = open_files(sample::book(), files, vec2(820.0, 560.0), ThemeKind::Light);
+    click(&mut h, "Choose a file…");
+    wait_for(&mut h, "could not be read");
+    h.get_by_label_contains("eski.doc: Please open it");
+}
+
+#[test]
+fn the_scenes_of_a_workbook_go_into_the_chosen_book() {
+    let mut h = open(sample::series(), fixture("notes.xlsx"));
+    wait_for(&mut h, "3 scenes for the plot");
+    click(&mut h, "Book: The Salt Road");
+    h.get_by_role_and_label(Role::MenuItem, "The Drowned Map").click();
+    h.run_steps(12);
+    wait_for(&mut h, "3 scenes for the plot");
+    import(&mut h);
+    let (b, before) = (book(&h), sample::series());
+    let scenes = |b: &Book, i: usize| b.scenes_in(b.volumes()[i]).len();
+    assert_eq!([0, 1, 2].map(|i| scenes(b, i) - scenes(&before, i)), [0, 3, 0]);
 }
 
 #[test]

@@ -604,6 +604,168 @@ fn apart(b: &Book) -> bool {
     })
 }
 
+// --- a series ------------------------------------------------------------------------------
+
+/// The people of the sample series; two are sworn enemies in the second book only.
+fn series() -> Book {
+    let mut b = sample::series();
+    let names = ["Ela Tuna", "Suna Tuna", "İlyas", "Dr Holt", "Meryem", "Kerem"];
+    let who: Vec<_> = names.iter().map(|n| who(&b, n)).collect();
+    let second = b.scenes_in(b.volumes()[1]);
+    let within = Span { from: second.first().copied(), until: second.last().copied() };
+    let ties = [
+        (0, 1, RelationKind::Family, "sisters", Span::default()),
+        (0, 3, RelationKind::Rival, "the stolen chart", within),
+        (2, 5, RelationKind::Friend, "", Span::default()),
+        (3, 4, RelationKind::Command, "", Span { until: second.first().copied(), from: None }),
+    ];
+    let mut relations = vec![];
+    for (from, to, kind, label, span) in ties {
+        let (id, label) = (b.new_id(), label.into());
+        relations.push(Relation { id, from: who[from], to: who[to], kind, label, span });
+    }
+    let chart = Arc::make_mut(&mut b.chart);
+    let spot = |i: usize| [(i % 3) as f32 * 220.0, (i / 3) as f32 * 220.0];
+    let node = |(i, id): (usize, &SheetId)| ChartNode { sheet: *id, pos: spot(i), span: Span::default() };
+    chart.nodes = who.iter().enumerate().map(node).collect();
+    chart.relations = relations;
+    b
+}
+const QUARREL: &str = "Ela Tuna and Dr Holt: the stolen chart";
+
+fn choose_book(h: &mut Ui, now: &str, new: &str) {
+    click(h, &format!("Books shown: {now}"));
+    h.get_by_role_and_label(Role::MenuItem, new).click();
+    h.run_steps(20);
+}
+
+#[test]
+fn a_book_shows_the_ties_that_hold_in_it() {
+    let mut h = open(series());
+    click(&mut h, "Hide");
+    assert!(tie(&h, QUARREL), "the whole story");
+    choose_book(&mut h, "All books", "The Salt Road");
+    assert!(!tie(&h, QUARREL));
+    choose_book(&mut h, "The Salt Road", "The Drowned Map");
+    assert!(tie(&h, QUARREL));
+    choose_book(&mut h, "The Drowned Map", "The Last Lamp");
+    assert!(!tie(&h, QUARREL));
+}
+
+#[test]
+fn the_current_book_stands_on_the_chart_while_playing() {
+    let mut h = open(series());
+    assert!(h.query_by_label_contains("Scene in").is_none());
+    let first = book(&h).scenes_in(book(&h).volumes()[0]).len();
+    go_to(&mut h, moment::Order::Reading, Some(first - 1));
+    assert!(h.query_by_label("Scene in The Salt Road").is_some());
+    click(&mut h, "Next scene");
+    assert!(h.query_by_label("Scene in The Drowned Map").is_some());
+}
+
+#[test]
+fn a_tie_says_in_which_books_it_holds() {
+    let mut h = open(series());
+    click(&mut h, QUARREL);
+    h.run_steps(20);
+    for name in ["Not in The Salt Road", "The Drowned Map", "Not in The Last Lamp"] {
+        assert!(h.query_by_label(name).is_some(), "{name}");
+    }
+    let mut h = open(sample::book());
+    h.get_by_role_and_label(Role::Figure, "Ela Tuna").click();
+    h.run_steps(20);
+    assert!(h.query_all_by_label("From scene").count() > 0);
+    assert!(h.query_by_label("In these books").is_none(), "not for a single book");
+}
+
+#[test]
+fn the_chart_stays_where_the_author_moved_it() {
+    let mut h = open(series());
+    click(&mut h, "Zoom in");
+    h.run_steps(40);
+    let near = portrait(&h, "Meryem");
+    let mut other = Session::new(sample::book(), None, None);
+    other.nav.view = View::Relations;
+    let old = h.state_mut().as_mut().unwrap().session.replace(other);
+    h.run_steps(20);
+    h.state_mut().as_mut().unwrap().session = old;
+    h.run_steps(40);
+    assert!(portrait(&h, "Meryem").distance(near) < 1.0);
+}
+
+/// Frames while the story plays through the largest series; none may take longer than 4 ms
+/// in the middle.
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_a_long_series() {
+    let b = {
+        let mut b = sample::huge(5);
+        let people: Vec<_> = b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Character).collect();
+        let people: Vec<_> = people.into_iter().map(|(id, _)| *id).collect();
+        let scenes = b.scenes();
+        let mut relations = vec![];
+        for i in 0..300 {
+            let (id, kind) = (b.new_id(), RelationKind::Friend);
+            let span = Span { from: Some(scenes[i * 5]), until: Some(scenes[i * 5 + 900]) };
+            let (from, to) = (people[i % 150], people[(i * 7 + 1) % 150]);
+            relations.push(Relation { id, from, to, kind, label: String::new(), span });
+        }
+        relations.retain(|r| r.from != r.to);
+        let chart = Arc::make_mut(&mut b.chart);
+        let spot = |i: usize| [(i % 15) as f32 * 180.0, (i / 15) as f32 * 180.0];
+        let node = |(i, id): (usize, &SheetId)| ChartNode { sheet: *id, pos: spot(i), span: Span::default() };
+        chart.nodes = people.iter().enumerate().map(node).collect();
+        chart.relations = relations;
+        b
+    };
+    let mut h = open(b);
+    session_mut(&mut h).nav.playhead.at = Some(700);
+    h.run_steps(40);
+    let mut run = |name: &str, playing: bool| {
+        session_mut(&mut h).nav.playhead.playing = playing;
+        let mut times: Vec<f64> = (0..150)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                h.step();
+                start.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        println!("{name}: median {:.2} ms, slowest of 150 {:.2} ms", times[75], times[149]);
+        assert!(times[75] < 4.0, "{:.2} ms", times[75]);
+    };
+    run("chart at rest", false);
+    run("chart playing", true);
+}
+
+#[test]
+#[ignore = "writes pictures instead of checking anything"]
+fn pictures_of_a_series() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    let shoot = |theme: ThemeKind| {
+        let save = |what: &str, h: &mut Ui| {
+            let name = format!("rich-series-{what}-{theme:?}.png").to_lowercase();
+            h.render().unwrap().save(dir.join(name)).unwrap();
+        };
+        let mut h = harness(series(), vec2(1280.0, 800.0), theme, true, Some(24));
+        go_to(&mut h, moment::Order::Reading, Some(24));
+        click(&mut h, QUARREL);
+        h.run_steps(40);
+        save("tie", &mut h);
+        let mut h = harness(series(), vec2(820.0, 560.0), theme, true, None);
+        go_to(&mut h, moment::Order::Reading, Some(24));
+        h.run_steps(40);
+        save("small", &mut h);
+    };
+    std::thread::scope(|s| {
+        for theme in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment] {
+            let shoot = &shoot;
+            s.spawn(move || shoot(theme));
+        }
+    });
+}
+
 #[test]
 #[ignore = "writes pictures instead of checking anything"]
 fn pictures() {

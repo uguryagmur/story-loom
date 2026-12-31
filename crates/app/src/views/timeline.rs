@@ -18,14 +18,16 @@ use crate::{
     cx::{Command, Cx},
     filter_bar,
     i18n::tr,
-    icons, playback, widgets,
+    icons,
+    playback::{self, Line},
+    widgets,
 };
 use canvas::{Drag, Hit};
 use eframe::egui::{self, *};
 use grid::{Camera, Grid};
 use loom_core::{Filter, LinkId, NodeId, PlotlineId, moment::Order};
 use plan::{By, Plan};
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 /// Seconds in which cards glide to their new place.
 const GLIDE: f64 = 0.24;
@@ -41,19 +43,19 @@ enum About {
 /// Column and lane of a card, between two cells while it glides.
 type Spot = (f32, f32);
 type Glide = (HashMap<NodeId, Spot>, f64);
-type PlanKey = (u64, Order, By);
-type FilterKey = (u64, Order, Filter);
 
 #[derive(Default)]
 pub struct TimelineView {
-    /// The open book, to start afresh with another one.
+    /// The open project, to start afresh with another one.
     book: String,
+    /// Lanes and zoom of the projects that were open before, until they are shown again.
+    kept: HashMap<String, (By, Camera)>,
     by: By,
     filter: Filter,
     /// The grid of the book, made again when the book or the view of it changes.
-    plan: Option<(PlanKey, Rc<Plan>)>,
-    /// Which columns pass the filter.
-    matches: Option<(FilterKey, Vec<bool>)>,
+    plan: Option<(By, Rc<Plan>)>,
+    /// Which columns of the plan pass the filter.
+    matches: Option<(Filter, Vec<bool>)>,
 
     camera: Camera,
     /// The canvas as it was drawn last.
@@ -83,12 +85,13 @@ pub struct TimelineView {
 impl TimelineView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.book != cx.book.uid {
-            *self = Self { book: cx.book.uid.clone(), ..Self::default() };
+            self.change_project(&cx.book.uid);
         }
         let (t, before) = (cx.theme, *cx.revision);
         // Asked now, because a menu is gone once it has seen Escape.
         self.busy = self.popover.is_some() || Popup::is_any_open(ui.ctx());
-        if cx.book.story_order().is_empty() {
+        let line = Line::of(ui.ctx(), cx);
+        if line.order.is_empty() {
             let body = tr("Every scene becomes a card in the lane of its characters, plotlines or places.");
             let action = Some((icons::PLUS, tr("Add a scene")));
             if widgets::empty(ui, &t, icons::CHART_GANTT, tr("Your plot at a glance"), body, action) {
@@ -96,23 +99,28 @@ impl TimelineView {
             }
             return;
         }
-        let plan = self.plan(cx, ui.input(|i| i.time));
-        let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(12, 7));
-        Panel::top("timeline-tools").resizable(false).frame(bar).show(ui, |ui| {
-            self.toolbar(ui, cx, &plan);
-            filter_bar::ui(ui, cx, &mut self.filter);
-        });
+        if !line.shown.is_empty() {
+            let plan = self.plan(&line, cx, ui.input(|i| i.time));
+            let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(12, 7));
+            Panel::top("timeline-tools").resizable(false).frame(bar).show(ui, |ui| {
+                self.toolbar(ui, cx, &plan);
+                filter_bar::ui_among(ui, cx, &mut self.filter, &line.shown);
+            });
+        }
         let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(12, 6));
         let moment = Panel::bottom("timeline-play")
             .resizable(false)
             .frame(bar)
             .show(ui, |ui| playback::bar(ui, cx, true))
             .inner;
+        if moment.line.shown.is_empty() {
+            return self.empty_book(ui, cx);
+        }
         let was = self.panel;
         let mut open = was;
         let side = widgets::side(&t, Panel::right("timeline-scene"), 290.0);
         side.show_collapsible(ui, &mut open, |ui| {
-            let plan = self.plan(cx, ui.input(|i| i.time));
+            let plan = self.plan(&moment.line, cx, ui.input(|i| i.time));
             self.panel(ui, cx, &plan);
         });
         if open != was {
@@ -128,14 +136,41 @@ impl TimelineView {
         }
     }
 
-    fn plan(&mut self, cx: &Cx, time: f64) -> Rc<Plan> {
-        let key = (*cx.revision, cx.nav.playhead.order, self.by);
-        if let Some((k, plan)) = &self.plan
-            && *k == key
+    fn change_project(&mut self, uid: &str) {
+        let mut kept = std::mem::take(&mut self.kept);
+        if self.placed {
+            kept.insert(std::mem::take(&mut self.book), (self.by, self.camera.ahead()));
+        }
+        let by = kept.get(uid).map(|k| k.0).unwrap_or_default();
+        *self = Self { book: uid.into(), kept, by, ..Self::default() };
+    }
+
+    /// A book of the series in which there is no scene yet.
+    fn empty_book(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let t = cx.theme;
+        CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
+            let body = tr("Add a scene, or choose another book below.");
+            let action = Some((icons::PLUS, tr("Add a scene")));
+            let head = tr("This book has no scenes yet");
+            if widgets::empty(ui, &t, icons::CHART_GANTT, head, body, action) {
+                self.plan = None;
+                self.new_scene(cx);
+            }
+        });
+    }
+
+    fn plan(&mut self, line: &Arc<Line>, cx: &Cx, time: f64) -> Rc<Plan> {
+        if let Some((by, plan)) = &self.plan
+            && (*by, true) == (self.by, Arc::ptr_eq(&plan.line, line))
         {
             return plan.clone();
         }
-        let new = Rc::new(Plan::new(cx.book, key.1, key.2));
+        let new = Rc::new(Plan::new(cx.book, line, self.by));
+        self.matches = None;
+        if self.plan.as_ref().is_some_and(|(_, old)| old.line.only != line.only) {
+            // Other scenes, so nothing glides and the view starts anew.
+            (self.plan, self.placed) = (None, false);
+        }
         if let Some((_, old)) = self.plan.take() {
             let spots = self.spots(&old, time).0;
             let from: HashMap<_, _> = old.columns.iter().map(|c| c.id).zip(spots).collect();
@@ -146,7 +181,7 @@ impl TimelineView {
                 self.glide = Some((from, time));
             }
         }
-        self.plan = Some((key, new.clone()));
+        self.plan = Some((self.by, new.clone()));
         new
     }
 
@@ -222,7 +257,7 @@ fn banner(ui: &Ui, cx: &Cx) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{playback::Moment, prefs::Prefs, sample, session::Session, theme::Theme, theme::ThemeKind};
+    use crate::{prefs::Prefs, sample, session::Session, theme::Theme, theme::ThemeKind};
     use loom_core::Status;
 
     #[test]
@@ -243,8 +278,9 @@ mod tests {
         };
         let mut view = TimelineView::default();
         let bright = |view: &mut TimelineView, cx: &mut Cx| -> Vec<usize> {
-            let plan = view.plan(cx, 0.0);
-            let dim = view.dim(cx, &plan, &Moment::of(cx));
+            let moment = playback::Moment::of(&Context::default(), cx);
+            let plan = view.plan(&moment.line, cx, 0.0);
+            let dim = view.dim(cx, &plan, &moment);
             (0..dim.len()).filter(|i| !dim[*i]).collect()
         };
         assert_eq!(bright(&mut view, &mut cx).len(), 8);
@@ -264,12 +300,13 @@ mod tests {
     fn cards_glide_from_where_they_were() {
         let mut b = sample::book();
         let mut view = TimelineView::default();
-        let old = Plan::new(&b, Order::Story, By::Characters);
+        let plan = |b: &_| Plan::new(b, &Arc::new(Line::new(b, Order::Story, None)), By::Characters);
+        let old = plan(&b);
         let last = b.story_order()[7];
         let from = old.columns.iter().enumerate().map(|(i, c)| (c.id, (i as f32, c.lanes[0] as f32)));
         view.glide = Some((from.collect(), 10.0));
         b.move_in_story(last, 0);
-        let new = Plan::new(&b, Order::Story, By::Characters);
+        let new = plan(&b);
         assert_eq!(view.spots(&new, 10.0).0[0].0, 7.0);
         let (half, moving) = view.spots(&new, 10.0 + GLIDE / 2.0);
         assert!(moving && half[0].0 > 0.0 && half[0].0 < 7.0);

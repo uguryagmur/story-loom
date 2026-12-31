@@ -1,7 +1,7 @@
 //! The side panel about the selected people or the selected tie.
 
 use super::{Act, Selection, edits, kinds, paint, people, presence, scene_picker, tidy};
-use crate::{cx::Cx, i18n::tr, icons, playback::Moment, widgets};
+use crate::{cx::Cx, i18n::tr, icons, playback::Moment, views::publish::books::spine, widgets};
 use eframe::egui::*;
 use loom_core::{RelationId, RelationKind, SheetId, Span, moment};
 use std::collections::BTreeSet;
@@ -178,6 +178,9 @@ fn span(ui: &mut Ui, cx: &Cx, span: &Span, moment: &Moment) -> Option<Span> {
     if let Some(v) = scene_picker::show(ui, &t, cx.book, moment, tr("Until scene"), until, span.until) {
         new.until = v;
     }
+    if cx.book.is_series() {
+        books(ui, cx, &new, moment);
+    }
     let trouble = presence::trouble(&new, moment).map(|trouble| match (trouble, cx.nav.playhead.order) {
         (presence::Trouble::SceneGone, _) => {
             tr("One of these scenes was deleted. Until you choose another one, this end is open.")
@@ -191,4 +194,22 @@ fn span(ui: &mut Ui, cx: &Cx, span: &Span, moment: &Moment) -> Option<Span> {
         ui.add(Label::new(widgets::text(text, 12.0, 450.0, t.danger)).wrap());
     }
     (new != *span).then_some(new)
+}
+
+/// In which books of the series it holds: these in their colours, the others pale.
+fn books(ui: &mut Ui, cx: &Cx, span: &Span, moment: &Moment) {
+    let t = cx.theme;
+    widgets::section(ui, &t, tr("In these books"));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+        for (book, on) in presence::books(cx.book, span, moment) {
+            let (rect, r) = ui.allocate_exact_size(vec2(17.0, 24.0), Sense::hover());
+            let mut painter = ui.painter().clone();
+            painter.set_opacity(if on { 1.0 } else { 0.45 });
+            spine(ui, &painter, &t, rect.left(), rect.center().y, &book);
+            let holds = if on { book.name } else { format!("{} {}", tr("Not in"), book.name) };
+            r.widget_info(|| WidgetInfo::labeled(Role::Image, true, &holds));
+            r.on_hover_text(holds);
+        }
+    });
 }

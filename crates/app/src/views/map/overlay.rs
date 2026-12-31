@@ -13,6 +13,7 @@ use crate::{
     i18n::tr,
     icons,
     theme::{Theme, serif},
+    views::publish::books::spine,
     widgets,
 };
 use eframe::egui::*;
@@ -174,9 +175,18 @@ impl MapView {
 
         let top = rect.min + vec2(14.0, 18.0);
         let of = format!("{} {} {} {}", tr("Scene"), i + 1, tr("of"), self.stage.order.len());
-        ui.painter().circle_filled(top + vec2(SCENE / 2.0, 2.0), 4.0, t.accent);
-        let of = widgets::line(ui, widgets::text(of, 11.5, 600.0, t.muted), inner - 20.0);
-        widgets::paint_line(ui, top.x + 14.0, top.y + 2.0, of);
+        let (x, of) = match self.stage.line.book_at(i) {
+            Some(book) => {
+                let x = spine(ui, ui.painter(), &t, top.x, top.y + 2.0, book) + 7.0;
+                (x, book.name.clone())
+            }
+            None => {
+                ui.painter().circle_filled(top + vec2(SCENE / 2.0, 2.0), 4.0, t.accent);
+                (top.x + 14.0, of)
+            }
+        };
+        let of = widgets::line(ui, widgets::text(of, 11.5, 600.0, t.muted), rect.right() - 14.0 - x);
+        widgets::paint_line(ui, x, top.y + 2.0, of);
         let mut y = rect.top() + TOP;
         for (gap, g) in lines {
             y += gap;

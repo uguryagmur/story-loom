@@ -51,12 +51,18 @@ pub fn put(book: &mut Book, id: NodeId, to: Place) {
     }
 }
 
-/// Adds a scene beside another one in the shown order, or at the end of the book.
-pub fn add_scene(book: &mut Book, order: Order, at: Option<Beside>, lane: Key) -> Option<NodeId> {
+/// Adds a scene beside another one in the shown order, or at the end of a book.
+pub fn add_scene(
+    book: &mut Book,
+    volume: NodeId,
+    order: Order,
+    at: Option<Beside>,
+    lane: Key,
+) -> Option<NodeId> {
     let (parent, index) = match at {
         Some(at) => reading_place(book, at)?,
         None => {
-            let (parent, index) = tree::place_after(book, &tree::rows(book), None, NodeKind::Scene);
+            let (parent, index) = tree::place_after(book, &tree::rows(book), Some(volume), NodeKind::Scene);
             if book.node(parent).kind == NodeKind::Chapter {
                 (parent, index)
             } else {
@@ -219,19 +225,24 @@ mod tests {
     fn new_scenes_land_where_the_author_points() {
         let mut b = sample::book();
         let suna = Key::Sheet(*b.sheets.keys().nth(1).unwrap());
-        let story = b.story_order().to_vec();
-        let id = add_scene(&mut b, Order::Story, Some(before(story[0])), suna).unwrap();
+        let (first, story) = (b.first(), b.story_order().to_vec());
+        let id = add_scene(&mut b, first, Order::Story, Some(before(story[0])), suna).unwrap();
         assert_eq!(b.story_order()[..2], [id, story[0]]);
         assert_eq!(b.parent(id), b.parent(story[0]));
         assert!(holds(b.node(id), suna));
         let read = b.scenes();
-        let id = add_scene(&mut b, Order::Reading, Some(after(read[1])), Key::Without).unwrap();
+        let id = add_scene(&mut b, first, Order::Reading, Some(after(read[1])), Key::Without).unwrap();
         assert_eq!(b.scenes()[2], id);
-        let id = add_scene(&mut b, Order::Story, None, Key::Without).unwrap();
+        let id = add_scene(&mut b, first, Order::Story, None, Key::Without).unwrap();
         assert_eq!(b.scenes().last(), Some(&id));
         let mut empty = Book::default();
-        add_scene(&mut empty, Order::Story, None, Key::Without).unwrap();
+        let blank = empty.first();
+        add_scene(&mut empty, blank, Order::Story, None, Key::Without).unwrap();
         assert_eq!((empty.children(empty.first()).len(), empty.scenes().len()), (1, 1));
+        let two = b.add_volume(1, "Two");
+        b.add_volume(2, "Three");
+        let id = add_scene(&mut b, two, Order::Story, None, Key::Without).unwrap();
+        assert_eq!(b.scenes_in(two), [id], "in the book that is shown");
         b.check();
         empty.check();
     }

@@ -44,7 +44,7 @@ fn deadline(h: &mut Ui) {
     h.run_steps(12);
 }
 fn shows(h: &Ui, label: &str) -> bool {
-    h.query_by_label(label).is_some()
+    h.query_all_by_label(label).next().is_some()
 }
 
 /// A book in the middle of being written.
@@ -151,6 +151,72 @@ fn the_numbers_of_the_book() {
     assert!(shows(&h, "You have reached your goal. What a moment!"));
 }
 
+/// Chooses a book with the picker.
+fn choose(h: &mut Ui, now: &str, book: &str) {
+    click(h, &format!("Book: {now}"));
+    h.get_by_role_and_label(Role::MenuItem, book).click();
+    h.run_steps(12);
+}
+fn pick(h: &mut Ui, label: &str) {
+    h.get_by_role_and_label(Role::RadioButton, label).click();
+    h.run_steps(12);
+}
+
+#[test]
+fn a_single_book_has_nothing_to_choose() {
+    let h = open(sample::book());
+    assert!(
+        h.query_by_role_and_label(Role::RadioButton, "All books").is_none() && !shows(&h, "Words per book")
+    );
+    assert!(h.query_by_label_contains("Book: ").is_none());
+    assert!(shows(&h, "Today"));
+}
+
+#[test]
+fn one_book_of_a_series_or_all() {
+    let mut b = sample::series();
+    let [one, two, three] = b.volumes()[..] else { panic!("three books") };
+    b.volume_mut(two).deadline = Some("2027-09-30".into());
+    let mut h = open(b);
+    assert!(h.query_by_label_contains("of 32,000 words").is_some());
+    choose(&mut h, "The Salt Road", "The Drowned Map");
+    assert!(h.query_by_label_contains("of 35,000 words").is_some());
+    // A goal goes to the book that is shown.
+    h.get_by_role_and_label(Role::TextInput, "Words for the book").click();
+    h.run_steps(3);
+    h.event(Event::Key {
+        key: eframe::egui::Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::COMMAND,
+    });
+    h.event(Event::Text("41000".into()));
+    h.run_steps(3);
+    let goals = |h: &mut Ui| [one, two, three].map(|v| session(h).book.node(v).word_goal);
+    assert_eq!(goals(&mut h), [Some(32_000), Some(41_000), Some(30_000)]);
+
+    pick(&mut h, "All books");
+    assert!(h.query_by_label_contains("of 103,000 words").is_some());
+    assert!(!shows(&h, "Words for the book") && shows(&h, "Words per day"));
+    assert!(h.query_by_label_contains("Book: ").is_none(), "nothing to pick");
+    let book = h.get_by_label_contains("The Drowned Map: until 30 September 2027");
+    book.click();
+    h.run_steps(12);
+    assert!(shows(&h, "Book: The Drowned Map") && shows(&h, "Words per chapter"));
+    let s = session(&mut h);
+    s.history.undo(&mut s.book, None).unwrap();
+    assert_eq!(goals(&mut h)[1], Some(35_000));
+
+    // Another project starts with one book again.
+    pick(&mut h, "All books");
+    session(&mut h).book = sample::book();
+    h.run_steps(5);
+    session(&mut h).book = sample::series();
+    h.run_steps(5);
+    assert!(h.query_by_label_contains("Book: ").is_some());
+}
+
 #[test]
 fn a_wide_window_keeps_the_page_in_the_middle() {
     let h = open_at(rich(), vec2(2400.0, 1500.0), ThemeKind::Light);
@@ -204,6 +270,21 @@ fn pictures() {
     {
         let mut h = open_at(rich(), vec2(1280.0, 1560.0), theme);
         shoot(&mut h, &format!("progress-rich-{suffix}"));
+    }
+    for (theme, suffix) in
+        [(ThemeKind::Light, "light"), (ThemeKind::Dark, "dark"), (ThemeKind::Parchment, "parchment")]
+    {
+        let mut b = sample::series();
+        b.days = rich().days;
+        let two = b.volumes()[1];
+        b.volume_mut(two).deadline = Some("2027-09-30".into());
+        let mut h = open_at(b.clone(), vec2(1280.0, 1000.0), theme);
+        shoot(&mut h, &format!("progress-series-one-{suffix}"));
+        pick(&mut h, "All books");
+        shoot(&mut h, &format!("progress-series-all-{suffix}"));
+        let mut h = open_at(b, vec2(820.0, 560.0), theme);
+        click(&mut h, "Book: The Salt Road");
+        shoot(&mut h, &format!("progress-series-small-{suffix}"));
     }
     let mut h = open_at(rich(), vec2(820.0, 1900.0), ThemeKind::Light);
     let chart = h.get_by_label("Words of the last weeks").rect();

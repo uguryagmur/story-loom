@@ -199,6 +199,9 @@ fn open(order: Order) -> Ui {
 fn session(h: &Ui) -> &Session {
     h.state().as_ref().unwrap().session.as_ref().unwrap()
 }
+fn nav(h: &mut Ui) -> &mut Nav {
+    &mut h.state_mut().as_mut().unwrap().session.as_mut().unwrap().nav
+}
 fn book(h: &Ui) -> &Book {
     &session(h).book
 }
@@ -663,6 +666,149 @@ fn long_names_and_missing_things_do_no_harm() {
     }
 }
 
+// --- a series ------------------------------------------------------------------------------
+
+/// The three books of the sample series in reading order.
+fn series() -> Ui {
+    open_at(sample::series(), vec2(1440.0, 860.0), |n, _| n.playhead.order = Order::Reading)
+}
+fn choose_book(h: &mut Ui, now: &str, new: &str) {
+    click(h, &format!("Books shown: {now}"));
+    h.get_by_role_and_label(Role::MenuItem, new).click();
+    settle(h);
+}
+fn in_book(b: &Book, i: usize) -> Vec<NodeId> {
+    b.scenes_in(b.volumes()[i])
+}
+
+#[test]
+fn books_are_bands_and_a_click_shows_only_one() {
+    let mut h = series();
+    let scenes = in_book(book(&h), 1);
+    let before = book(&h).clone();
+    let other = book(&h).node(in_book(&before, 0)[0]).title.clone();
+    assert!(h.query_by_role_and_label(Role::Button, &other).is_some());
+    h.get_by_role_and_label(Role::Button, "The Drowned Map").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Books shown: The Drowned Map").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, &other).is_none(), "a scene of the first book");
+    assert!(h.query_by_role_and_label(Role::Button, &before.node(scenes[0]).title).is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "The Last Lamp").is_none());
+
+    // A new scene goes into this book.
+    click(&mut h, "New scene");
+    assert_eq!(in_book(book(&h), 1).len(), scenes.len() + 1);
+    assert_eq!(in_book(book(&h), 2), in_book(&before, 2));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(book(&h).scenes(), before.scenes());
+
+    h.get_by_role_and_label(Role::Button, "The Drowned Map").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Books shown: All books").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "The Last Lamp").is_some());
+}
+
+#[test]
+fn playing_stays_in_the_book_shown_and_names_it() {
+    let mut h = series();
+    let (one, two) = (in_book(book(&h), 0).len(), in_book(book(&h), 1).len());
+    nav(&mut h).playhead.at = Some(one - 1);
+    settle(&mut h);
+    assert!(h.query_by_label("Now in The Salt Road").is_some());
+    click(&mut h, "Next scene");
+    assert_eq!(session(&h).nav.playhead.at, Some(one));
+    assert!(h.query_by_label("Now in The Drowned Map").is_some(), "on into the next book");
+
+    choose_book(&mut h, "All books", "The Drowned Map");
+    assert!(h.query_by_label(&format!("1 of {two}")).is_some());
+    click(&mut h, "Previous scene");
+    assert_eq!(session(&h).nav.playhead.at, Some(one), "not into the book before");
+    nav(&mut h).playhead.at = Some(one + two - 1);
+    h.step();
+    h.get_by_label("Play").click();
+    h.step();
+    assert_eq!(session(&h).nav.playhead.at, Some(one), "at the end it starts again with this book");
+    let last = Some(one + two - 1);
+    nav(&mut h).playhead.at = last;
+    h.run_steps(200);
+    let p = session(&h).nav.playhead;
+    assert_eq!((p.at, p.playing), (last, false), "and ends with it");
+}
+
+#[test]
+fn it_opens_at_the_moment() {
+    let mut b = sample::series();
+    let scene = in_book(&b, 2)[0];
+    b.node_mut(scene).title = "Here and now".into();
+    let at = b.scenes().iter().position(|s| *s == scene);
+    let h = open_at(b, vec2(820.0, 560.0), |n, _| {
+        (n.playhead.order, n.playhead.at) = (Order::Reading, at);
+    });
+    assert!(h.query_by_role_and_label(Role::Button, "Here and now").is_some());
+}
+
+#[test]
+fn a_book_without_scenes_offers_the_first_one() {
+    let mut b = sample::series();
+    let new = b.add_volume(3, "Epilogue");
+    let mut h = open_at(b, vec2(820.0, 560.0), |_, _| {});
+    choose_book(&mut h, "All books", "Epilogue");
+    assert!(h.query_by_label("This book has no scenes yet").is_some());
+    click(&mut h, "Add a scene");
+    assert_eq!(book(&h).scenes_in(new).len(), 1);
+    assert!(h.query_by_label("This book has no scenes yet").is_none());
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    assert!(book(&h).scenes_in(new).is_empty());
+    assert!(h.query_by_label("This book has no scenes yet").is_some());
+}
+
+#[test]
+fn a_link_into_another_book_is_named_in_the_panel() {
+    let mut b = sample::series();
+    b.links.clear();
+    let (from, to) = (in_book(&b, 0)[0], in_book(&b, 1)[0]);
+    let id = b.new_id();
+    b.links.push(Link { id, from, to, note: String::new() });
+    let title = format!("{} · The Drowned Map", b.node(to).title);
+    let mut h = open_at(b, vec2(1440.0, 860.0), |n, _| n.node = Some(from));
+    choose_book(&mut h, "All books", "The Salt Road");
+    let name = book(&h).node(from).title.clone();
+    h.get_by_role_and_label(Role::Button, &name).click();
+    settle(&mut h);
+    assert!(h.query_by_label_contains(&title).is_some());
+}
+
+#[test]
+fn lanes_and_zoom_come_back_with_the_project() {
+    let mut h = series();
+    click(&mut h, "Plotlines");
+    click(&mut h, "Zoom in");
+    click(&mut h, "Zoom in");
+    let width = |h: &Ui| card(h, "The Salt Road").width();
+    let wide = width(&h);
+    let show = |h: &mut Ui, b: Book| {
+        let mut s = Session::new(b, None, None);
+        s.nav.view = View::Timeline;
+        s.nav.playhead.order = Order::Reading;
+        h.state_mut().as_mut().unwrap().session = Some(s);
+        settle(h);
+    };
+    show(&mut h, sample::book());
+    assert!(h.query_by_role_and_label(Role::RowHeader, "The missing island").is_none(), "characters");
+    show(&mut h, sample::series());
+    assert!(h.query_by_role_and_label(Role::RowHeader, "The missing island").is_some());
+    assert!((width(&h) - wide).abs() < 1.0, "{} {wide}", width(&h));
+}
+
+#[test]
+fn a_single_book_has_no_words_about_books() {
+    let h = open(Order::Reading);
+    assert!(h.query_by_label_contains("Books").is_none());
+    assert!(h.query_by_label_contains("Now in").is_none());
+}
+
 #[test]
 #[ignore = "timing: tools/test.py --speed"]
 fn speed_of_the_timeline() {
@@ -716,6 +862,58 @@ fn speed_of_the_timeline() {
     for name in ["140", "100", "71", "51", "36", "26", "19", "13", "10", "7", "5", "3.5", "2.5"] {
         run(name);
     }
+}
+
+/// Frames while the story plays through the largest series; none may take longer than 4 ms
+/// in the middle.
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_a_long_series() {
+    let b = sample::huge(5);
+    let mut h = open_at(b, vec2(1440.0, 900.0), |_, _| {});
+    nav(&mut h).playhead.at = Some(700);
+    h.run_steps(40);
+    let mut run = |name: &str, playing: bool| {
+        nav(&mut h).playhead.playing = playing;
+        let mut times: Vec<f64> = (0..150)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                h.step();
+                start.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        println!("{name}: median {:.2} ms, slowest of 150 {:.2} ms", times[75], times[149]);
+        assert!(times[75] < 4.0, "{:.2} ms", times[75]);
+    };
+    run("timeline at rest", false);
+    run("timeline playing", true);
+}
+
+#[test]
+#[ignore = "writes pictures instead of checking anything"]
+fn pictures_of_a_series() {
+    let wide = vec2(1280.0, 800.0);
+    let choose = |h: &mut Ui| choose_book(h, "All books", "The Drowned Map");
+    std::thread::scope(|s| {
+        for theme in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment] {
+            s.spawn(move || {
+                let name = |what: &str| format!("series-{what}-{theme:?}").to_lowercase();
+                let reading = |n: &mut Nav, _: &Book| n.playhead.order = Order::Reading;
+                picture(&name("all"), wide, theme, sample::series(), reading, |_| {});
+                let playing = |n: &mut Nav, b: &Book| {
+                    reading(n, b);
+                    n.playhead.at = Some(23);
+                };
+                picture(&name("play"), wide, theme, sample::series(), playing, |h| {
+                    click(h, "Zoom in");
+                    click(h, "Zoom in");
+                });
+                picture(&name("one"), wide, theme, sample::series(), reading, choose);
+                picture(&name("small"), vec2(820.0, 560.0), theme, sample::series(), playing, |_| {});
+            });
+        }
+    });
 }
 
 fn picture(

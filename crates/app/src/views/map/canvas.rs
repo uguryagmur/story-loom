@@ -142,7 +142,7 @@ impl MapView {
     ) -> Option<(PinTarget, Pos2)> {
         let hand = self.hand?;
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            (self.hand, self.key) = (None, None);
+            (self.hand, self.staged) = (None, None);
             ui.ctx().request_repaint();
             return None;
         }
@@ -159,7 +159,7 @@ impl MapView {
                 let at = here.map(|p| p + grab);
                 if !down {
                     // The stage is worked out again even if nothing changes in the book.
-                    (self.hand, self.key) = (None, None);
+                    (self.hand, self.staged) = (None, None);
                     if let Some(at) = at {
                         change::pin(cx, map.id, target, share(look.picture, at));
                     }

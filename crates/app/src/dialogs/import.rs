@@ -1,10 +1,12 @@
 //! Brings a Word, Markdown or text manuscript, or an Excel workbook, into the open book.
 //!
-//! First a file, then what was found in it, then what was added. The book changes only at the
+//! First a file, then what was found in it, then what was added. Several manuscripts at once
+//! become several books of the series. The book changes only at the
 //! last step, and as one step for undo.
 
 mod manuscript;
 mod read;
+mod several;
 mod table;
 
 use crate::{
@@ -19,6 +21,7 @@ use eframe::egui::{Layout as Flow, *};
 use loom_core::{NodeId, SheetId};
 use manuscript::Plan;
 use read::Found;
+use several::{Read, Several};
 use std::path::PathBuf;
 use table::Tables;
 
@@ -26,18 +29,19 @@ use table::Tables;
 const FOOTER: f32 = 46.0;
 
 pub struct Import {
-    /// Asks for a file. Tests answer it themselves.
-    pub choose: Box<dyn FnMut() -> Option<PathBuf>>,
+    /// Asks for files. Tests answer it themselves.
+    pub choose: Box<dyn FnMut() -> Vec<PathBuf>>,
     step: Step,
-    /// Name of the chosen file.
+    /// Names of the chosen files.
     file: String,
 }
 
 enum Step {
     /// With the reason why the last file could not be read.
     Choose(Option<String>),
-    Reading(Job<Result<Found, String>>),
+    Reading(Job<Vec<Read>>),
     Manuscript(Box<Plan>),
+    Several(Several),
     Tables(Box<Tables>),
     Done(Added),
 }
@@ -45,6 +49,8 @@ enum Step {
 /// What an import has added or would add.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Added {
+    /// New books of the series.
+    pub books: usize,
     pub parts: usize,
     pub chapters: usize,
     pub scenes: usize,
@@ -63,6 +69,7 @@ impl Added {
     /// "24 characters", "61 scenes" and so on, without what is not there.
     fn list(&self) -> Vec<(&'static str, String)> {
         let all = [
+            (icons::LIBRARY, self.books, tr("book"), tr("books")),
             (icons::LAYERS, self.parts, tr("part"), tr("parts")),
             (icons::BOOKMARK, self.chapters, tr("chapter"), tr("chapters")),
             (icons::USERS, self.characters, tr("character"), tr("characters")),
@@ -82,20 +89,20 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 impl Default for Import {
     fn default() -> Self {
-        Self { choose: Box::new(ask_file), step: Step::Choose(None), file: String::new() }
+        Self { choose: Box::new(ask_files), step: Step::Choose(None), file: String::new() }
     }
 }
 
-fn ask_file() -> Option<PathBuf> {
-    let dialog = rfd::FileDialog::new().set_title(tr("Choose a file to import"));
-    dialog.add_filter(tr("Manuscripts and tables"), &read::ENDINGS).pick_file()
+fn ask_files() -> Vec<PathBuf> {
+    let dialog = rfd::FileDialog::new().set_title(tr("Choose one or more files to import"));
+    dialog.add_filter(tr("Manuscripts and tables"), &read::ENDINGS).pick_files().unwrap_or_default()
 }
 
 impl Import {
     pub fn ui(&mut self, ctx: &Context, cx: &mut Cx) -> bool {
         self.receive(ctx, cx);
         let width = match &self.step {
-            Step::Manuscript(_) => 760.0,
+            Step::Manuscript(_) | Step::Several(_) => 760.0,
             Step::Tables(_) => 940.0,
             _ => 540.0,
         };
@@ -109,28 +116,40 @@ impl Import {
             escape = false;
         }
         // A click beside the window must not throw away what she has set right in the preview.
-        let holds = !escape && matches!(self.step, Step::Manuscript(_) | Step::Tables(_) | Step::Reading(_));
+        let holds = !escape && !matches!(self.step, Step::Choose(_) | Step::Done(_));
         widgets::dialog(ctx, "import", width, |ui| self.step(ui, cx, height)).unwrap_or(holds)
     }
 
-    fn read(&mut self, ctx: &Context, path: PathBuf) {
-        self.file = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-        self.step = Step::Reading(Job::start(ctx, move || read::read(&path)));
+    fn read(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
+        let names: Vec<String> = paths
+            .iter()
+            .map(|p| p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned())
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        self.file = names.join(", ");
+        let read = move || names.into_iter().zip(&paths).map(|(name, p)| (name, read::read(p))).collect();
+        self.step = Step::Reading(Job::start(ctx, read));
     }
 
     /// Dropped files and results of the reading thread.
     fn receive(&mut self, ctx: &Context, cx: &mut Cx) {
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()));
-        if let Some(path) = dropped {
-            self.read(ctx, path);
-        }
+        let dropped = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
+        self.read(ctx, dropped);
         if let Step::Reading(job) = &self.step
             && let Some(result) = job.poll()
         {
             self.step = match result {
-                Ok(Ok(Found::Manuscript(plan))) => Step::Manuscript(plan),
-                Ok(Ok(Found::Tables(tables))) => Step::Tables(tables),
-                Ok(Err(why)) => Step::Choose(Some(why)),
+                Ok(mut read) if read.len() == 1 => match read.remove(0).1 {
+                    Ok(Found::Manuscript(plan)) => Step::Manuscript(plan),
+                    Ok(Found::Tables(tables)) => Step::Tables(tables),
+                    Err(why) => Step::Choose(Some(why)),
+                },
+                Ok(read) => match Several::new(read, cx.book.language) {
+                    Ok(several) => Step::Several(several),
+                    Err(why) => Step::Choose(Some(why)),
+                },
                 Err(_) => {
                     Step::Choose(Some(tr("This file has something in it that nobody expected.").into()))
                 }
@@ -147,8 +166,10 @@ impl Import {
         let top = ui.cursor().top();
         let head = match self.step {
             Step::Choose(_) | Step::Reading(_) => tr("Import"),
-            Step::Manuscript(_) | Step::Tables(_) => tr("This is what was found"),
-            Step::Done(_) => tr("It is in your book"),
+            Step::Manuscript(_) | Step::Tables(_) | Step::Several(_) => tr("This is what was found"),
+            Step::Done(Added { books: 0, .. }) => tr("It is in your book"),
+            Step::Done(Added { books: 1, .. }) => tr("The new book is in your series"),
+            Step::Done(_) => tr("The new books are in your series"),
         };
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -164,8 +185,9 @@ impl Import {
         let next = match &mut self.step {
             Step::Choose(why) => {
                 let (chosen, stays) = choose(ui, &t, &self.file, why.as_deref());
-                if chosen && let Some(path) = (self.choose)() {
-                    self.read(ui.ctx(), path);
+                if chosen {
+                    let paths = (self.choose)();
+                    self.read(ui.ctx(), paths);
                 }
                 return stays;
             }
@@ -191,6 +213,11 @@ impl Import {
                 Some(false) => Step::Choose(None),
                 None => return true,
             },
+            Step::Several(several) => match several.ui(ui, cx, rest) {
+                Some(true) => Step::Done(several.apply(cx)),
+                Some(false) => Step::Choose(None),
+                None => return true,
+            },
             Step::Tables(tables) => match tables.ui(ui, cx, rest) {
                 Some(true) => match tables.apply(cx) {
                     Some(added) => Step::Done(added),
@@ -201,10 +228,6 @@ impl Import {
             },
             Step::Done(added) => return done(ui, cx, added),
         };
-        if matches!(next, Step::Done(_)) {
-            // Texts and pictures with the numbers of an undone import may still be remembered.
-            cx.images.clear();
-        }
         self.step = next;
         ui.ctx().request_repaint();
         true
@@ -257,7 +280,7 @@ fn choose(ui: &mut Ui, t: &Theme, file: &str, why: Option<&str>) -> (bool, bool)
     });
     ui.add_space(8.0);
     ui.columns(2, |ui| {
-        let body = tr("Word, Markdown or text. Parts, chapters and scenes are found for you.");
+        let body = tr("Word, Markdown or text. Chapters and scenes are found for you. Choose several files, and each becomes a book of a series.");
         kind(&mut ui[0], t, icons::FILE_TEXT, tr("A manuscript"), body);
         let body = tr("Excel. Tables become characters, places and scenes for the plot.");
         kind(&mut ui[1], t, icons::FILE_SPREADSHEET, tr("Notes and plot"), body);
