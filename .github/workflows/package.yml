@@ -26,6 +26,7 @@ jobs:
   macos:
     name: macOS ${{ matrix.arch }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { arch: arm64, target: aarch64-apple-darwin }

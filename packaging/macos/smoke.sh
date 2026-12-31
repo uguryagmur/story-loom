@@ -39,6 +39,16 @@ sys.exit(unicodedata.normalize("NFC", sys.argv[2]) not in text)
 EOF
 }
 
+# StoryLoom has ended: what it says when it is started by hand, and what the system wrote down.
+why() {
+    "$app/Contents/MacOS/storyloom" "$work/Işık.loom" >&2 &
+    sleep 5
+    if kill $!; then echo "smoke: started by hand, it runs" >&2; else wait $! || echo "smoke: it ended with $?" >&2; fi
+    log show --last 2m --style compact --predicate 'eventMessage CONTAINS[c] "storyloom"' 2>/dev/null | tail -30 >&2 || true
+    find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*toryloom*' -mmin -10 \
+        -exec head -c 6000 {} \; >&2 || true
+}
+
 # Waits until the app has opened the book, and checks that it is still there two seconds later.
 opened() {
     for _ in $(seq 60); do
@@ -51,8 +61,12 @@ opened() {
         sleep 0.5
     done
     echo "smoke: $1 was not opened" >&2
-    running && echo "StoryLoom is running" >&2
-    cat "$STORYLOOM_DATA/settings.json" >&2 || true
+    if running; then
+        echo "StoryLoom is running" >&2
+        cat "$STORYLOOM_DATA/settings.json" >&2 || true
+    else
+        why
+    fi
     exit 1
 }
 
