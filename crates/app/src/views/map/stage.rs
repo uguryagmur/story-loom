@@ -1,0 +1,178 @@
+//! What a map shows, worked out from the book once after every change.
+
+use super::camera::Share;
+use loom_core::{
+    Book, NodeId, PinTarget, SheetId, SheetKind, StoryMap,
+    moment::{Order, journey},
+};
+use std::collections::{HashMap, HashSet};
+
+/// Journeys that are shown before the author chooses.
+const AT_FIRST: usize = 3;
+
+pub struct Journey {
+    /// `None` is the story itself, scene after scene.
+    pub who: Option<SheetId>,
+    /// Places in the order of the scenes that stand on this map.
+    pub stops: Vec<usize>,
+}
+
+#[derive(Default)]
+pub struct Stage {
+    pub order: Vec<NodeId>,
+    /// Where each scene of `order` stands, by its own pin or that of its place.
+    pub at: Vec<Option<Share>>,
+    /// The place on whose pin a scene without its own stands.
+    pub host: Vec<Option<SheetId>>,
+    pub places: Vec<(SheetId, Share)>,
+    /// The story first, then the characters with the most stops first.
+    pub journeys: Vec<Journey>,
+    /// What is not on this map.
+    pub loose_places: Vec<SheetId>,
+    pub loose_scenes: Vec<usize>,
+}
+
+impl Stage {
+    pub fn new(book: &Book, map: &StoryMap, order: Order) -> Self {
+        let order = order.scenes(book);
+        let index: HashMap<NodeId, usize> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        let mut at = vec![None; order.len()];
+        for (id, pos) in journey(book, map, &order, None) {
+            at[index[&id]] = Some(pos);
+        }
+        let own: HashSet<NodeId> = map
+            .pins
+            .iter()
+            .filter_map(|p| match p.target {
+                PinTarget::Scene(id) => Some(id),
+                PinTarget::Place(_) => None,
+            })
+            .collect();
+        let host = order.iter().zip(&at).map(|(id, at)| {
+            at.filter(|_| !own.contains(id))?;
+            book.get(*id)?.place
+        });
+        let host = host.collect();
+        let mut places: Vec<(SheetId, Share)> = vec![];
+        for p in &map.pins {
+            if let PinTarget::Place(id) = p.target
+                && book.sheets.contains_key(&id)
+                && places.iter().all(|(known, _)| *known != id)
+            {
+                places.push((id, p.pos));
+            }
+        }
+
+        let stops = |who| journey(book, map, &order, who).iter().map(|(id, _)| index[id]).collect();
+        let people = book.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Character);
+        let people = people.map(|(id, _)| Journey { who: Some(*id), stops: stops(Some(*id)) });
+        let mut people: Vec<Journey> = people.filter(|j| !j.stops.is_empty()).collect();
+        people.sort_by_key(|j| std::cmp::Reverse(j.stops.len()));
+        let mut journeys = vec![Journey { who: None, stops: stops(None) }];
+        journeys.append(&mut people);
+
+        let pinned: HashSet<SheetId> = places.iter().map(|p| p.0).collect();
+        let loose = book.sheets.iter().filter(|(id, s)| s.kind == SheetKind::Place && !pinned.contains(id));
+        let mut loose_places: Vec<SheetId> = loose.map(|(id, _)| *id).collect();
+        let name = |id: &SheetId| &book.sheets[id].name;
+        loose_places.sort_by(|a, b| loom_core::lang::compare(book.language, name(a), name(b)));
+        let loose_scenes = (0..order.len()).filter(|i| at[*i].is_none()).collect();
+        Self { order, at, host, places, journeys, loose_places, loose_scenes }
+    }
+
+    /// Shows a pin somewhere else while it is dragged.
+    pub fn moved(&mut self, target: PinTarget, to: Share) {
+        match target {
+            PinTarget::Scene(id) => {
+                if let Some(i) = self.order.iter().position(|s| *s == id) {
+                    (self.at[i], self.host[i]) = (Some(to), None);
+                }
+            }
+            PinTarget::Place(id) => {
+                self.places.iter_mut().filter(|p| p.0 == id).for_each(|p| p.1 = to);
+                for (at, _) in self.at.iter_mut().zip(&self.host).filter(|(_, h)| **h == Some(id)) {
+                    *at = Some(to);
+                }
+            }
+        }
+    }
+
+    pub fn journey(&self, who: Option<SheetId>) -> Option<&Journey> {
+        self.journeys.iter().find(|j| j.who == who)
+    }
+    /// The few journeys that say the most, or the story if nobody travels.
+    pub fn first_choice(&self) -> Vec<Option<SheetId>> {
+        let travels = |j: &&Journey| {
+            let mut spots = j.stops.iter().filter_map(|i| self.at[*i]);
+            let first = spots.next();
+            spots.any(|s| Some(s) != first)
+        };
+        let some: Vec<_> = self.journeys[1..].iter().filter(travels).take(AT_FIRST).map(|j| j.who).collect();
+        if some.is_empty() { vec![None] } else { some }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::{AssetId, MapId, Pin, PinId};
+
+    fn pinned(b: &Book, targets: &[(PinTarget, Share)]) -> StoryMap {
+        let pins = targets.iter().enumerate();
+        let pins = pins.map(|(i, (target, pos))| Pin { id: PinId(i as u64), target: *target, pos: *pos });
+        assert!(b.maps.is_empty());
+        StoryMap { id: MapId(1), name: String::new(), image: AssetId(1), pins: pins.collect() }
+    }
+
+    #[test]
+    fn scenes_stand_on_their_own_pin_or_at_their_place() {
+        let mut b = crate::sample::book();
+        let scenes = b.scenes();
+        let light = b.node(scenes[0]).place.unwrap();
+        let (a, c) = ([0.2, 0.2], [0.7, 0.7]);
+        let map = pinned(
+            &b,
+            &[
+                (PinTarget::Place(light), a),
+                (PinTarget::Scene(scenes[1]), c),
+                (PinTarget::Place(SheetId(999)), c),
+            ],
+        );
+        let mut s = Stage::new(&b, &map, Order::Reading);
+        assert_eq!((s.at[0], s.host[0]), (Some(a), Some(light)));
+        assert_eq!((s.at[1], s.host[1]), (Some(c), None));
+        assert_eq!(s.at[2], None);
+        assert_eq!(s.places, [(light, a)], "the pin of a place that is gone does not count");
+        assert_eq!((s.loose_places.len(), &s.loose_scenes[..]), (2, &[2, 3, 4, 6, 7][..]));
+        assert_eq!(s.journeys[0].stops, [0, 1, 5]);
+
+        s.moved(PinTarget::Place(light), c);
+        assert_eq!((s.at[0], s.at[5]), (Some(c), Some(c)));
+        s.moved(PinTarget::Scene(scenes[0]), a);
+        assert_eq!((s.at[0], s.host[0], s.at[5]), (Some(a), None, Some(c)));
+
+        b.trash_node(scenes[1]);
+        let s = Stage::new(&b, &map, Order::Story);
+        assert!(!s.order.contains(&scenes[1]));
+        assert_eq!(s.journeys[0].stops, [0, 1], "the confession first, then the key");
+    }
+
+    #[test]
+    fn only_a_few_journeys_at_first() {
+        let mut b = crate::sample::book();
+        let scenes = b.scenes();
+        let pins = |b: &Book| -> Vec<(PinTarget, Share)> {
+            let places = b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place);
+            places.enumerate().map(|(i, (id, _))| (PinTarget::Place(*id), [i as f32 / 5.0, 0.5])).collect()
+        };
+        let s = Stage::new(&b, &pinned(&b, &pins(&b)), Order::Story);
+        assert_eq!(s.first_choice().len(), AT_FIRST);
+        assert!(s.journeys[1].stops.len() >= s.journeys[2].stops.len());
+        for id in scenes {
+            let n = b.node_mut(id);
+            (n.pov, n.characters) = (None, Default::default());
+        }
+        let s = Stage::new(&b, &pinned(&b, &pins(&b)), Order::Story);
+        assert_eq!(s.first_choice(), [None]);
+    }
+}
