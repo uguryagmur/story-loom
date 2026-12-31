@@ -1,20 +1,260 @@
 //! Goals and writing history.
 
-use crate::{cx::Cx, i18n::tr, icons, widgets};
-use eframe::egui::Ui;
+mod charts;
+mod date;
+mod facts;
+
+use crate::{
+    clock,
+    cx::{Command, Cx},
+    i18n::tr,
+    widgets::{self, number, text},
+};
+use charts::Column;
+use eframe::egui::*;
+use facts::{Facts, duration, written};
+use loom_core::Goals;
+
+/// Days in the chart of the last weeks.
+const RECENT: usize = 42;
+/// Rows in the lists of shares.
+const SHARES: usize = 6;
 
 #[derive(Default)]
-pub struct ProgressView {}
+pub struct ProgressView {
+    facts: Facts,
+    /// The book, its revision and the day `facts` are from.
+    of: Option<(String, u64, String)>,
+}
 
 impl ProgressView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        widgets::empty(
-            ui,
-            &cx.theme,
-            icons::TARGET,
-            tr("No goal yet"),
-            tr("Set a goal and see your progress."),
-            None,
-        );
+        let now = Some((cx.book.uid.clone(), *cx.revision, clock::today()));
+        if self.of != now {
+            self.facts = Facts::of(cx.book, cx.counts, &clock::today());
+            self.of = now;
+        }
+        let f = &self.facts;
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let all = ui.available_rect_before_wrap();
+            let width = (all.width() - 48.0).min(1080.0);
+            let left = (all.center().x - width / 2.0).floor();
+            let page = Rect::from_x_y_ranges(left..=left + width, all.top() + 24.0..=all.bottom());
+            ui.scope_builder(UiBuilder::new().max_rect(page), |ui| {
+                ui.spacing_mut().item_spacing.y = 16.0;
+                standing(ui, cx, f);
+                goals(ui, cx);
+                weeks(ui, cx, f);
+                card(ui, cx, tr("Your year"), "", |ui, cx| charts::year(ui, &cx.theme, &f.days, f.daily));
+                chapters(ui, cx, f);
+                scenes(ui, cx, f);
+            });
+            ui.add_space(24.0);
+        });
     }
+}
+
+fn card<R>(ui: &mut Ui, cx: &mut Cx, head: &str, note: &str, add: impl FnOnce(&mut Ui, &mut Cx) -> R) -> R {
+    let t = cx.theme;
+    let frame = widgets::card(&t).inner_margin(Margin::symmetric(24, 20));
+    frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.horizontal(|ui| {
+                ui.label(widgets::title(head, 17.0, t.text));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(text(note, 12.0, 450.0, t.muted));
+                });
+            });
+            ui.add_space(4.0);
+            add(ui, cx)
+        })
+        .inner
+}
+
+/// The large picture: how far the book is, and today.
+fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
+    let t = cx.theme;
+    widgets::card(&t).inner_margin(Margin::symmetric(28, 24)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            charts::ring(ui, &t, f.part(), 176.0);
+            ui.add_space(24.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.add_space(4.0);
+                {
+                    let of = match f.goal {
+                        Some(goal) => format!("{} {} {}", tr("of"), number(goal), tr("words")),
+                        None if f.words == 1 => tr("word").into(),
+                        None => tr("words").into(),
+                    };
+                    let words = widgets::line(ui, widgets::title(number(f.words), 42.0, t.text), 400.0);
+                    let size = vec2(ui.available_width(), words.size().y);
+                    let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
+                    let y = rect.center().y;
+                    let x = widgets::paint_line(ui, rect.left(), y, words) + 12.0;
+                    // On the same base line as the large number.
+                    let of_line = widgets::line(ui, text(&of, 15.0, 450.0, t.muted), rect.right() - x);
+                    widgets::paint_line(ui, x, y + 9.0, of_line);
+                    let name = format!("{} {of}", number(f.words));
+                    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+                }
+                ui.label(text(f.outlook(), 14.0, 450.0, t.muted));
+                ui.add_space(14.0);
+                ui.columns(3, |ui| {
+                    let today = written(&f.today);
+                    let value = number(today);
+                    let note = match f.daily {
+                        Some(goal) if today >= goal => tr("your goal for the day is done").into(),
+                        Some(goal) => format!("{} {} {}", tr("of"), number(goal), tr("words")),
+                        None => tr("words").into(),
+                    };
+                    figure(&mut ui[0], cx, tr("Today"), &value, &note);
+                    if let Some(goal) = f.daily {
+                        let width = ui[0].available_width().min(150.0);
+                        ui[0].add_space(5.0);
+                        widgets::progress(&mut ui[0], &t, today as f32 / goal as f32, width);
+                    }
+                    let days = if f.streak == 1 { tr("day") } else { tr("days") };
+                    let note = if f.streak == 0 { tr("start whenever you like") } else { tr("of writing") };
+                    figure(&mut ui[1], cx, tr("In a row"), &format!("{} {days}", f.streak), note);
+                    let note = match f.today.minutes {
+                        0 => tr("with this book").into(),
+                        m => format!("{} {}", duration(m.into()), tr("of it today")),
+                    };
+                    figure(&mut ui[2], cx, tr("Time spent"), &duration(f.minutes), &note);
+                });
+            });
+        });
+    });
+}
+
+fn figure(ui: &mut Ui, cx: &Cx, head: &str, value: &str, note: &str) {
+    let t = cx.theme;
+    ui.spacing_mut().item_spacing.y = 3.0;
+    ui.label(text(head, 12.0, 600.0, t.muted));
+    ui.label(widgets::title(value, 21.0, t.text));
+    ui.label(text(note, 12.0, 450.0, t.muted));
+}
+
+fn goals(ui: &mut Ui, cx: &mut Cx) {
+    card(ui, cx, tr("Your goals"), tr("Leave empty what you do not need"), |ui, cx| {
+        let fields = if ui.available_width() > 640.0 { 4 } else { 2 };
+        ui.columns(fields, |ui| {
+            goal(&mut ui[0], cx, tr("Words for the book"), "80000", |g| &mut g.book_words);
+            deadline(&mut ui[1], cx);
+            goal(&mut ui[2 % fields], cx, tr("Words per day"), "500", |g| &mut g.daily_words);
+            goal(&mut ui[3 % fields], cx, tr("Words per session"), "250", |g| &mut g.session_words);
+        });
+    });
+}
+
+fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Goals) -> &mut Option<u32>) {
+    widgets::section(ui, &cx.theme, name);
+    let mut value = *get(&mut cx.book.goals.clone());
+    let r = widgets::number_field(ui, name, hint, &mut value);
+    if r.changed() {
+        cx.edit_run("goal", None, |b| *get(&mut b.goals) = value);
+    }
+    if r.lost_focus() {
+        cx.history.end_run();
+    }
+}
+
+fn deadline(ui: &mut Ui, cx: &mut Cx) {
+    widgets::section(ui, &cx.theme, tr("Deadline"));
+    if let Some(day) = date::field(ui, &cx.theme, tr("Deadline"), cx.book.goals.deadline.as_deref()) {
+        cx.edit("deadline", |b| b.goals.deadline = day);
+    }
+}
+
+fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
+    let days = &f.days[f.days.len().saturating_sub(RECENT)..];
+    let total: usize = days.iter().map(|d| written(&d.1)).sum();
+    let note = format!("{} {}", number(total), if total == 1 { tr("word") } else { tr("words") });
+    card(ui, cx, tr("The last six weeks"), &note, |ui, cx| {
+        let column = |(i, (date, day)): (usize, &(String, _))| {
+            let label = match days.len() - 1 - i {
+                0 => tr("Today").into(),
+                // Every seventh day, but not right beside "Today".
+                n if n % 7 == 0 => clock::spoken(date).rsplit_once(' ').map_or(String::new(), |d| short(d.0)),
+                _ => String::new(),
+            };
+            Column { value: written(day), label, tip: charts::day_tip(date, day) }
+        };
+        let items: Vec<Column> = days.iter().enumerate().map(column).collect();
+        charts::columns(ui, &cx.theme, tr("Words of the last weeks"), &items, f.daily, false);
+    });
+}
+
+/// "14 March" as "14 Mar".
+fn short(day: &str) -> String {
+    let (day, month) = day.split_once(' ').unwrap_or((day, ""));
+    format!("{day} {}", month.chars().take(3).collect::<String>())
+}
+
+fn chapters(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
+    if f.words == 0 {
+        return;
+    }
+    let average = number(f.words / f.chapters.len().max(1));
+    card(ui, cx, tr("Words per chapter"), &format!("{} {average}", tr("On average")), |ui, cx| {
+        let slot = ui.available_width() / f.chapters.len() as f32;
+        let column = |(i, c): (usize, &facts::Chapter)| {
+            let label = if slot > 44.0 {
+                c.name.clone()
+            } else if i % (24.0 / slot).ceil() as usize == 0 {
+                (i + 1).to_string()
+            } else {
+                String::new()
+            };
+            let words = if c.words == 1 { tr("word") } else { tr("words") };
+            Column {
+                value: c.words,
+                label,
+                tip: vec![c.name.clone(), format!("{} {words}", number(c.words))],
+            }
+        };
+        let items: Vec<Column> = f.chapters.iter().enumerate().map(column).collect();
+        let clicked = charts::columns(ui, &cx.theme, tr("Words per chapter"), &items, None, true);
+        if let Some(id) = clicked.and_then(|i| f.chapters[i].id) {
+            cx.commands.push(Command::Write(id));
+        }
+    });
+}
+
+/// Status, point of view and plotlines, beside each other if there is room.
+fn scenes(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
+    let t = cx.theme;
+    if f.scenes == 0 {
+        return;
+    }
+    let lists = [
+        (tr("Point of view"), &f.povs, tr("Choose who tells a scene beside its text.")),
+        (tr("Plotlines"), &f.plotlines, tr("Give your scenes plotlines to see how they share the book.")),
+    ];
+    let rows = lists.iter().map(|l| l.1.len().min(SHARES)).max().unwrap_or(0).max(5);
+    let wide = ui.available_width() > 760.0;
+    ui.spacing_mut().item_spacing.x = 16.0;
+    ui.columns(if wide { 3 } else { 1 }, |ui| {
+        let mut show = |i: usize, head, add: &dyn Fn(&mut Ui)| {
+            card(&mut ui[if wide { i } else { 0 }], cx, head, "", |ui, _| {
+                if wide {
+                    ui.set_min_height(rows as f32 * charts::ROW);
+                }
+                add(ui);
+            });
+        };
+        show(0, tr("Scenes by status"), &|ui| charts::statuses(ui, &t, &f.statuses));
+        for (i, (head, shares, hint)) in lists.into_iter().enumerate() {
+            show(i + 1, head, &|ui| {
+                if shares.is_empty() {
+                    ui.label(text(hint, 13.0, 400.0, t.muted));
+                }
+                charts::shares(ui, &t, shares, f.scenes, SHARES);
+            });
+        }
+    });
 }
