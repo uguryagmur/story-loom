@@ -1,7 +1,9 @@
 //! Keyboard and clipboard.
 
 use super::{
-    Action, Cursor, Editor, Reveal, edit,
+    Action, Cursor, Editor, Reveal,
+    copied::Copied,
+    edit,
     flow::At,
     inner::Leave,
     selection::join,
@@ -13,7 +15,7 @@ use crate::{
     i18n::msg,
     mirror,
 };
-use eframe::egui::{Event, EventFilter, Id, Key, Modifiers, Pos2, Response, Ui};
+use eframe::egui::{Event, EventFilter, Key, Modifiers, Pos2, Response, Ui};
 use loom_core::{Book, Format, Para, ParaKind, Pos, Style, Text, TextRef};
 use std::sync::Arc;
 
@@ -33,17 +35,6 @@ fn of_the_mac(key: Key, m: Modifiers) -> (Key, Modifiers) {
         Key::D => (Key::Delete, plain),
         _ => (key, m),
     }
-}
-
-/// What was copied last, with its formats, for all editors of the window.
-#[derive(Clone)]
-struct Copied {
-    /// As it is on the clipboard.
-    plain: String,
-    part: Text,
-}
-fn copied_id() -> Id {
-    Id::unique("editor-copied")
 }
 
 impl Editor {
@@ -465,16 +456,25 @@ impl Editor {
             return;
         }
         let mut part = join(cx.book, &self.parts(cx.book));
+        if part.is_empty() {
+            return;
+        }
         if !cut {
             // A comment belongs to one place.
-            part.format(part.start()..part.end(), |f| f.comment = None);
+            part.change_comments(&|_| None);
         }
-        let plain = part.readable().join("\n");
+        let mut plain = part.readable().join("\n");
+        if plain.is_empty() {
+            // A picture without a caption. Systems do not paste an empty text.
+            plain.push('\n');
+        }
         ui.ctx().copy_text(plain.clone());
-        ui.data_mut(|d| d.insert_temp(copied_id(), Copied { plain: edit::clean(&plain), part }));
+        let mut copied = Copied::new(cx.book, edit::clean(&plain), part);
         if cut {
             self.edit(cx, "cut", false, edit::delete);
+            copied.is_cut_from(cx.book);
         }
+        copied.keep(ui.ctx());
     }
 
     /// Only scenes have footnotes and tables; elsewhere their words are part of the text.
@@ -495,9 +495,14 @@ impl Editor {
 
     pub(super) fn paste(&mut self, ui: &Ui, cx: &mut Cx, s: &str) {
         let s = edit::clean(s);
-        let rich = ui.data(|d| d.get_temp::<Copied>(copied_id())).filter(|c| c.plain == s);
-        if let Some(rich) = rich.map(|c| self.fitting(c.part)) {
-            self.edit(cx, "paste", false, |t, range| edit::paste(t, range, &rich));
+        if let Some(copied) = Copied::find(ui.ctx(), &s) {
+            let part = self.fitting(copied.part.clone());
+            // Tried on a copy first: the book itself changes in one step.
+            let rich = copied.bring(part.clone(), &mut cx.book.clone());
+            let new = self.replaced(cx.book, |t, range| edit::paste(t, range, &rich));
+            if let Some((texts, cursor)) = new {
+                self.commit_with(cx, "paste", false, texts, cursor, |b| _ = copied.bring(part, b));
+            }
             return;
         }
         let format = self.typing_format(cx.book);

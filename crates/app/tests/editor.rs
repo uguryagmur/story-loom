@@ -17,6 +17,10 @@ use storyloom::{
 
 #[path = "editor/inside.rs"]
 mod inside;
+#[path = "editor/kept.rs"]
+mod kept;
+#[path = "editor/random.rs"]
+mod random;
 #[path = "editor/scripts.rs"]
 mod scripts;
 
@@ -102,7 +106,10 @@ fn open_on(os: OperatingSystem, language: Language, texts: Vec<Text>) -> Harness
         book.node_mut(id).text = text;
         refs.push(TextRef::Scene(id));
     }
-    let desk = Desk::new(book, refs);
+    window(os, book, refs)
+}
+fn window(os: OperatingSystem, book: Book, texts: Vec<TextRef>) -> Harness<'static, Desk> {
+    let desk = Desk::new(book, texts);
     let mut h = Harness::builder()
         .with_size(vec2(1000.0, 700.0))
         .with_os(os)
@@ -991,6 +998,23 @@ fn speed_of_other_scripts() {
         let slow = speed(language, text);
         assert!(slow < 4.0, "{language:?}: {slow} ms");
     }
+}
+/// One scene of a long series is open. What a letter changes must not depend on all the others.
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_typing_beside_many_scenes() {
+    let book = storyloom::sample::huge(5);
+    let scenes = book.scenes();
+    let mut h = window(OperatingSystem::Nix, book, vec![TextRef::Scene(scenes[scenes.len() / 2])]);
+    h.state_mut().times.clear();
+    for i in 0..100 {
+        h.event(Event::Text(["ğ", "a", " ", "ş", "."][i % 5].into()));
+        h.step();
+    }
+    let times = &mut h.state_mut().times;
+    times.sort_by(f32::total_cmp);
+    println!("{} scenes: typing, half {:.2} ms, 99% {:.2}", scenes.len(), times[50], times[98]);
+    assert!(scenes.len() > 3000 && times[50] < 2.0, "{} ms", times[50]);
 }
 /// A paragraph that goes over several pages, as in a stream of thoughts.
 #[test]

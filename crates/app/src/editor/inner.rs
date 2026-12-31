@@ -84,6 +84,10 @@ impl Editor {
     pub(super) fn child(&self) -> Option<&Editor> {
         self.inner.as_ref().map(|c| &c.editor)
     }
+    /// Has the keyboard, or gets it in the next frame.
+    fn writes(&self) -> bool {
+        self.had_focus || self.wants_focus
+    }
     pub(super) fn in_cell(&self) -> bool {
         self.cursor.is_some_and(|c| matches!(c.text, TextRef::Inner(_, Inner { part: Part::Cell(..), .. })))
     }
@@ -94,7 +98,7 @@ impl Editor {
         let Some((scene, at)) = around else {
             // Whoever had the keyboard hands it on.
             let old = self.inner.take();
-            let had = old.as_ref().is_some_and(|c| c.editor.had_focus || c.editor.wants_focus);
+            let had = old.as_ref().is_some_and(|c| c.editor.writes());
             self.left = old.map(|c| (c.scene, c.at)).or(self.left.take());
             self.put(c, reveal);
             self.wants_focus |= focus || had;
@@ -103,6 +107,7 @@ impl Editor {
         let mut child = match self.inner.take() {
             Some(child) if (child.scene, child.at) == (scene, at) => child,
             other => {
+                self.wants_focus |= other.as_ref().is_some_and(|c| c.editor.writes());
                 self.left = other.map(|c| (c.scene, c.at)).or(self.left.take());
                 Box::new(Child { scene, at, editor: Self::default(), known: false, card: None })
             }
@@ -136,7 +141,7 @@ impl Editor {
             self.cursor = Some(Cursor::at(child.scene, text.clamp(beside(text, child.at))));
             child.known = true;
         } else {
-            self.wants_focus |= child.editor.had_focus;
+            self.wants_focus |= child.editor.writes();
             self.left = Some((child.scene, child.at));
             self.inner = None;
         }
@@ -186,7 +191,7 @@ impl Editor {
         let at = beside(text, child.at);
         let sign = text.sign_of(child.at);
         self.put(Cursor::at(child.scene, at), Reveal::Near);
-        self.wants_focus |= child.editor.had_focus;
+        self.wants_focus |= child.editor.writes();
         if let Some(sign) = sign.filter(|_| is_forsaken(cx, child.scene, child.at)) {
             self.edit(cx, "footnote", false, |t, _| edit::delete(t, sign..at));
         }

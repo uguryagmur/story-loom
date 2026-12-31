@@ -39,17 +39,7 @@ pub type Part = (TextRef, Range<Pos>);
 /// Several pieces as one text.
 pub fn join(book: &Book, parts: &[Part]) -> Text {
     let pieces = parts.iter().filter(|(_, r)| !r.is_empty());
-    let texts = pieces.filter_map(|(at, r)| {
-        let text = book.text(*at)?;
-        // Like deleting: a selection that ends in front of a picture or table does not take it.
-        let front = r.end.byte == 0 && r.end.para > r.start.para && text.para(r.end.para).is_block();
-        let end = if front && *r != (text.start()..text.end()) {
-            Pos::new(r.end.para - 1, text.para(r.end.para - 1).text.len())
-        } else {
-            r.end
-        };
-        Some(text.slice(r.start..end))
-    });
+    let texts = pieces.filter_map(|(at, r)| Some(edit::selected(book.text(*at)?, r.clone())));
     let paras: Vec<Arc<_>> = texts.flat_map(|t| t.paras().to_vec()).collect();
     if paras.is_empty() { Text::default() } else { paras.into() }
 }
@@ -97,8 +87,20 @@ impl Editor {
         cx: &mut Cx,
         label: &'static str,
         run: bool,
+        texts: Vec<(TextRef, Text)>,
+        cursor: Cursor,
+    ) {
+        self.commit_with(cx, label, run, texts, cursor, |_| ());
+    }
+    /// The same with something else that the texts need in the book, in one step with them.
+    pub(super) fn commit_with(
+        &mut self,
+        cx: &mut Cx,
+        label: &'static str,
+        run: bool,
         mut texts: Vec<(TextRef, Text)>,
         cursor: Cursor,
+        also: impl FnOnce(&mut Book),
     ) {
         texts.retain(|(at, text)| cx.book.text(*at).is_some_and(|old| old != text));
         let changed: Vec<_> = texts.iter().map(|t| t.0).collect();
@@ -108,6 +110,7 @@ impl Editor {
                 cx.history.end_run();
             }
             cx.edit_run(label, self.place(), |b| {
+                also(b);
                 for (at, text) in texts {
                     if let Some(t) = b.text_mut(at) {
                         *t = text;
@@ -156,17 +159,27 @@ impl Editor {
         run: bool,
         f: impl FnOnce(&mut Text, Range<Pos>) -> Pos,
     ) {
-        let mut parts = self.parts(cx.book).into_iter();
-        let Some((first, range)) = parts.next() else { return };
-        let Some(mut text) = cx.book.text(first).cloned() else { return };
+        if let Some((texts, cursor)) = self.replaced(cx.book, f) {
+            self.commit(cx, label, run, texts, cursor);
+        }
+    }
+    /// What [`Editor::edit`] makes of the texts.
+    pub(super) fn replaced(
+        &self,
+        book: &Book,
+        f: impl FnOnce(&mut Text, Range<Pos>) -> Pos,
+    ) -> Option<(Vec<(TextRef, Text)>, Cursor)> {
+        let mut parts = self.parts(book).into_iter();
+        let (first, range) = parts.next()?;
+        let mut text = book.text(first)?.clone();
         let cursor = Cursor::at(first, f(&mut text, range));
         let mut texts = vec![(first, text)];
         for (at, range) in parts {
-            if let Some(mut text) = cx.book.text(at).cloned() {
+            if let Some(mut text) = book.text(at).cloned() {
                 edit::delete(&mut text, range);
                 texts.push((at, text));
             }
         }
-        self.commit(cx, label, run, texts, cursor);
+        Some((texts, cursor))
     }
 }

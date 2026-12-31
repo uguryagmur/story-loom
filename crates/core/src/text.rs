@@ -8,6 +8,7 @@ use crate::{AssetId, CommentId, Table, lang::words};
 use serde::{Deserialize, Serialize};
 use std::{ops::Range, sync::Arc};
 
+mod comments;
 mod cursor;
 
 /// Character styles, combined as bits.
@@ -444,7 +445,8 @@ impl Text {
         for (i, p) in self.paras.iter().enumerate().take(b.para + 1).skip(a.para) {
             let from = if i == a.para { a.byte } else { 0 };
             let to = if i == b.para { b.byte } else { p.text.len() };
-            if from == 0 && to == p.text.len() {
+            let over = !p.is_block() || a.para < i || i < b.para;
+            if over && from == 0 && to == p.text.len() {
                 out.push(p.clone());
             } else {
                 let whole = !p.is_block() || (a.para < i && 0 < to);

@@ -149,7 +149,9 @@ fn words_of_a_caption_are_words_and_not_the_picture() {
     assert_eq!(kinds(p(1, 4), p(2, 5)), [BODY, BODY], "from the middle of the caption");
     assert_eq!(kinds(p(0, 2), p(1, 0)), [BODY, BODY], "up to the picture");
     assert_eq!(kinds(p(0, 2), p(1, 3)), [BODY, picture]);
-    assert_eq!(kinds(p(1, 0), p(1, 9)), [picture]);
+    assert_eq!(kinds(p(1, 0), p(1, 9)), [BODY], "the whole caption is not the picture");
+    assert_eq!(kinds(p(1, 0), p(2, 0)), [picture, BODY]);
+    assert_eq!(kinds(p(0, 5), p(1, 9)), [BODY, picture]);
 }
 
 #[test]

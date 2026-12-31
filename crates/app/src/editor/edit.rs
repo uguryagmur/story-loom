@@ -40,9 +40,29 @@ fn caption(t: &mut Text, para: usize, bytes: Range<usize>, s: &str, format: Form
     Pos::new(para, end)
 }
 
+/// Whether a selection over several paragraphs ends in front of a picture, table or break, which
+/// it does not include then.
+fn stops_before(t: &Text, a: Pos, b: Pos) -> bool {
+    a.para < b.para && b.byte == 0 && t.para(b.para).is_block() && (a, b) != (t.start(), t.end())
+}
+
+/// What [`delete`] takes away.
+pub fn selected(t: &Text, range: Range<Pos>) -> Text {
+    let (a, b) = (t.clamp(range.start), t.clamp(range.end));
+    let part = t.slice(a..b);
+    if !stops_before(t, a, b) {
+        return part;
+    }
+    let paras = part.paras();
+    paras[..paras.len() - 1].to_vec().into()
+}
+
 /// Deletes a selection. `range` is in order.
 pub fn delete(t: &mut Text, range: Range<Pos>) -> Pos {
     let (a, mut b) = (t.clamp(range.start), t.clamp(range.end));
+    if a == b {
+        return a;
+    }
     if a == t.start() && b == t.end() && (a.para != b.para || !is_image(t.para(0))) {
         let align = t.para(0).align;
         *t = Text::default();
@@ -56,17 +76,17 @@ pub fn delete(t: &mut Text, range: Range<Pos>) -> Pos {
             t.delete(a..b)
         };
     }
-    // A selection that only reaches the front of an image or break does not include it.
-    if b.byte == 0 && t.para(b.para).is_block() {
+    let stops = stops_before(t, a, b);
+    if stops {
         b = end_of(t, b.para - 1);
-        if a.para == b.para {
-            return delete(t, a..b);
-        }
     }
     if a.byte == 0 && t.para(a.para).is_block() {
-        delete(t, Pos::new(a.para + 1, 0)..b);
-        remove_para(t, a.para);
-        return a;
+        // The paragraph that stays in its place takes what is left of the last one.
+        let last = t.para(b.para);
+        let shape = if stops || last.is_block() { &Para::default() } else { last };
+        let place = Para { align: shape.align, ..Para::of(shape.kind, "") };
+        *t.para_mut(a.para) = place;
+        b = t.clamp(b);
     }
     t.delete(a..b)
 }
@@ -87,11 +107,20 @@ pub fn insert(t: &mut Text, range: Range<Pos>, s: &str, format: Format) -> Pos {
     end
 }
 
+/// Whether something pasted into the caption of a picture or table stays there. Everything else goes
+/// below it.
+pub fn fits_caption(p: &Para, with: &Text) -> bool {
+    is_image(p) && is_words(with)
+}
+fn is_words(with: &Text) -> bool {
+    with.paras().len() == 1 && !with.para(0).is_block()
+}
+
 /// Replaces a range with formatted text.
 pub fn paste(t: &mut Text, range: Range<Pos>, with: &Text) -> Pos {
     let mut at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
     let p = t.para(at.para);
-    let words_only = with.paras().len() == 1 && !with.para(0).is_block();
+    let words_only = is_words(with);
     if is_image(p) {
         if words_only {
             // The footnotes stay with the words.
@@ -237,7 +266,7 @@ pub fn backspace(t: &mut Text, at: Pos) -> Pos {
     }
     if before.is_block() {
         // A picture is not deleted by accident: first the cursor goes into its caption.
-        if p.text.is_empty() {
+        if p.text.is_empty() && !p.is_block() {
             remove_para(t, at.para);
         }
         return end_of(t, at.para - 1);
@@ -311,7 +340,7 @@ pub fn word_right(t: &Text, at: Pos, mac: bool) -> Pos {
 mod tests {
     use super::*;
     use ParaKind::*;
-    use loom_core::{AssetId, Style};
+    use loom_core::{AssetId, Style, Table};
 
     fn p(para: usize, byte: usize) -> Pos {
         Pos::new(para, byte)
@@ -369,6 +398,13 @@ mod tests {
         assert_eq!(go(&[(PIC, "cap"), (Body, "b")], p(1, 0)), (vec![PIC, Body], "cap\nb".into(), p(0, 3)));
         assert_eq!(go(&[(PIC, "cap"), (Body, "")], p(1, 0)), (vec![PIC], "cap".into(), p(0, 3)));
         assert_eq!(go(&[(Body, "a"), (PIC, "cap")], p(1, 0)), (vec![Body, PIC], "a\ncap".into(), p(0, 1)));
+        // A table without a caption is not an empty paragraph.
+        for first in [Para::of(PIC, "cap"), Para::table(Table::new(1, 1), "cap")] {
+            let start: Text = vec![first, Para::table(Table::new(1, 2), ""), Para::plain("b")].into();
+            let mut t = start.clone();
+            assert_eq!(backspace(&mut t, p(1, 0)), p(0, 3));
+            assert_eq!(t, start);
+        }
     }
 
     #[test]
@@ -383,6 +419,26 @@ mod tests {
         let mut t = text(&[(SceneBreak, ""), (PIC, "cap")]);
         delete(&mut t, p(0, 0)..p(1, 3));
         assert!(t.is_empty());
+        // From in front of a break or picture into the caption of the next: both go, and what is left
+        // of the caption stays as words.
+        let mut t = text(&[(SceneBreak, ""), (PIC, "caption"), (Body, "two")]);
+        assert_eq!(delete(&mut t, p(0, 0)..p(1, 3)), p(0, 0));
+        assert_eq!((t.plain().as_str(), kinds(&t)), ("tion\ntwo", vec![Body, Body]));
+        // Up to the front of the next one: only the first goes.
+        let mut t = text(&[(SceneBreak, ""), (PIC, "cap")]);
+        assert_eq!(delete(&mut t, p(0, 0)..p(1, 0)), p(0, 0));
+        assert_eq!(kinds(&t), [Body, PIC]);
+        let mut t = text(&[(PIC, "one"), (PIC, "two"), (PIC, "cap")]);
+        assert_eq!(delete(&mut t, p(0, 0)..p(2, 0)), p(0, 0));
+        assert_eq!((t.plain().as_str(), kinds(&t)), ("\ncap", vec![Body, PIC]));
+        // A heading that is cut in two stays one.
+        let mut t = text(&[(SceneBreak, ""), (Heading(2), "title")]);
+        delete(&mut t, p(0, 0)..p(1, 2));
+        assert_eq!((t.plain().as_str(), kinds(&t)), ("tle", vec![Heading(2)]));
+        // Nothing selected, nothing gone.
+        let mut t = text(&[(SceneBreak, "")]);
+        delete(&mut t, p(0, 0)..p(0, 0));
+        assert_eq!(kinds(&t), [SceneBreak]);
         let mut t = text(&all);
         assert_eq!(delete_forward(&mut t, p(0, 3)), p(0, 3));
         assert_eq!(t, text(&all));

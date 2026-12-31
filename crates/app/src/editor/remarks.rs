@@ -179,10 +179,13 @@ fn stretches(text: &Text, f: &Found) -> Vec<Range<Pos>> {
     for (i, p) in text.paras().iter().enumerate().take(last + 1).skip(first) {
         for m in p.marks.iter().filter(|m| m.format.comment == Some(f.id)) {
             let (start, end) = (Pos::new(i, m.start), Pos::new(i, m.end));
+            // A picture, table or break between them has no words, but may be hers.
+            let joined = |from: Pos| {
+                let whole = from.para == i || text.paras()[from.para..=i].iter().all(|p| !p.is_block());
+                whole && text.slice(from..start).paras().iter().all(|p| p.text.is_empty())
+            };
             match out.last_mut() {
-                Some(before) if text.slice(before.end..start).paras().iter().all(|p| p.text.is_empty()) => {
-                    before.end = end
-                }
+                Some(before) if joined(before.end) => before.end = end,
                 _ => out.push(start..end),
             }
         }
@@ -190,7 +193,7 @@ fn stretches(text: &Text, f: &Found) -> Vec<Range<Pos>> {
     out
 }
 /// Whether words anywhere in the book have this comment. One change may go over several scenes.
-fn is_marked(book: &Book, id: CommentId) -> bool {
+pub fn is_marked(book: &Book, id: CommentId) -> bool {
     let has = |t: &Text| t.paras().iter().any(|p| p.marks.iter().any(|m| m.format.comment == Some(id)));
     book.scenes().into_iter().any(|scene| {
         let text = &book.node(scene).text;
@@ -225,7 +228,7 @@ fn take_out(text: &mut Text, range: Range<Pos>) -> Pos {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Inner, Language, Para, Remark, Table};
+    use loom_core::{AssetId, Inner, Language, Para, ParaKind, Remark, Table};
     use std::sync::Arc;
 
     struct Desk {
@@ -307,6 +310,51 @@ mod tests {
         d.book.text_mut(at).unwrap().format(Pos::new(0, mine)..Pos::new(0, mine + 3), |f| f.comment = None);
         d.back(new);
         assert_eq!((d.plain().as_str(), d.book.comments.len()), ("Işık yavaş ah söndü.", 0));
+    }
+
+    #[test]
+    fn what_she_put_into_a_change_stays_when_it_is_taken_back() {
+        let hers = || {
+            let mut table = Table::new(1, 1);
+            table.rows[0][0] = "onun".into();
+            [
+                Para::table(table, ""),
+                Para::of(ParaKind::Image(AssetId(7)), ""),
+                Para::of(ParaKind::SceneBreak, ""),
+            ]
+        };
+        let around = |inner: Vec<Para>| {
+            let mut all = vec![Para::plain("Önce"), Para::plain("yeni bir")];
+            all.extend(inner);
+            all.extend([Para::plain("yeni iki"), Para::plain("Son")]);
+            Text::from(all)
+        };
+        let back = |inner: Vec<Para>| {
+            let mut d = Desk::new(around(inner));
+            let at = d.at;
+            let id = d.mark(at, "yeni bir", "", Some(Edit::Inserted));
+            let text = d.book.text_mut(at).unwrap();
+            let last = text.paras().len() - 2;
+            text.format(Pos::new(last, 0)..Pos::new(last, 8), |f| f.comment = Some(id));
+            d.back(id);
+            d.plain();
+            assert!(d.book.comments.is_empty());
+            d.book.text(at).unwrap().paras().iter().map(|p| (**p).clone()).collect::<Vec<_>>()
+        };
+        for one in hers() {
+            assert_eq!(back(vec![one.clone()]), [Para::plain("Önce"), one, Para::plain("Son")]);
+        }
+        // An empty line of the editor goes with the rest.
+        assert_eq!(back(vec![Para::default()]), [Para::plain("Önce"), Para::plain("Son")]);
+        // Words of the editor in her caption go, but not her table.
+        let mut table = hers()[0].clone();
+        table.push("yeni ad", Format::default());
+        let mut d = Desk::new(vec![Para::plain("yeni"), table, Para::plain("Son")].into());
+        let at = d.at;
+        let id = d.mark(at, "yeni", "", Some(Edit::Inserted));
+        d.book.text_mut(at).unwrap().format(Pos::new(1, 0)..Pos::new(1, 7), |f| f.comment = Some(id));
+        d.back(id);
+        assert_eq!(d.book.text(at).unwrap().readable(), ["", "onun", "Son"]);
     }
 
     #[test]

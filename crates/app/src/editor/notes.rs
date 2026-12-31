@@ -27,8 +27,13 @@ pub fn first_numbers(book: &Book, texts: &[TextRef]) -> Vec<usize> {
     let mut hidden: Option<usize> = None;
     // Scenes outside of any chapter are one of their own until the next heading.
     let mut loose = false;
+    // What the node is in, from the volume down. Asking the book for a parent searches all nodes.
+    let mut above: Vec<NodeKind> = vec![];
     for (depth, id) in book.walk() {
         let node = book.node(id);
+        above.truncate(depth);
+        let in_chapter = above.last() == Some(&NodeKind::Chapter);
+        above.push(node.kind);
         if hidden.is_some_and(|d| depth <= d) {
             hidden = None;
         }
@@ -41,7 +46,6 @@ pub fn first_numbers(book: &Book, texts: &[TextRef]) -> Vec<usize> {
             }
             continue;
         }
-        let in_chapter = book.parent(id).is_some_and(|p| book.node(p).kind == NodeKind::Chapter);
         if hidden.is_none() && !in_chapter && !std::mem::replace(&mut loose, true) {
             count = 0;
         }
