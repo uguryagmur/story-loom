@@ -160,6 +160,8 @@ fn pictures() {
         h.run_steps(12);
         shot(&mut h, &format!("import-5-plot-{suffix}"));
         let small = vec2(820.0, 560.0);
+        let mut h = start(empty(), &fixture("title.xlsx"), small, "2 characters");
+        shot(&mut h, &format!("import-3-title-{suffix}"));
         let mut h = start(sample::book(), &fixture("notes.xlsx"), small, "for the plot");
         shot(&mut h, &format!("import-6-small-{suffix}"));
         let files = tempfile::tempdir().unwrap();
@@ -473,6 +475,24 @@ fn the_meaning_of_columns_and_sheets_can_be_changed() {
     assert!(b.sheets.values().filter(|s| s.kind == SheetKind::Character).all(|s| s.fields.is_empty()));
     let notes: Vec<_> = b.sheets.values().filter(|s| s.kind == SheetKind::Note).collect();
     assert!(notes.iter().any(|s| s.name == "Fırtına") && notes[0].fields.iter().any(|f| f.name == "Tarih"));
+}
+
+#[test]
+fn a_title_above_a_table_is_left_out_or_kept_as_she_likes() {
+    let mut h = open(empty(), fixture("title.xlsx"));
+    wait_for(&mut h, "2 characters");
+    h.get_by_label_contains("Left out above the column names: Tuz Yolu – Karakterler");
+    click(&mut h, "Keep them as rows");
+    wait_for(&mut h, "3 characters");
+    h.get_by_label_contains("Kept as rows: Tuz Yolu – Karakterler");
+    click(&mut h, "Leave them out");
+    wait_for(&mut h, "2 characters");
+    click(&mut h, "Keep them as rows");
+    import(&mut h);
+    let names: Vec<_> = book(&h).sheets.values().map(|s| s.name.as_str()).collect();
+    assert!(names.len() == 3 && names[0].starts_with("Tuz Yolu") && names[1..] == ["Işıl", "Can"]);
+    undo(&mut h);
+    assert!(book(&h).sheets.is_empty());
 }
 
 #[test]

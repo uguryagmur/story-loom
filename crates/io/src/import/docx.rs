@@ -1,15 +1,17 @@
 //! Word documents. One pass over the XML collects paragraphs; `split` divides them.
 
-use super::archive::{Archive, damaged, too_big};
-use super::split::{self, Line, Role, count};
+mod dropped;
+pub mod parts;
+
+use super::archive::{Archive, Budget, too_big};
+use super::split::{self, Line, Role};
 use super::styles::{Lists, Props, Purpose, Side, Style, Styles, attr};
-use super::{Image, Manuscript, encoding};
+use super::{Image, Manuscript};
 use crate::IoError;
-use loom_core::{Align, AssetId, CommentId, Format, Para, ParaKind, lang};
-use quick_xml::{
-    Reader,
-    events::{BytesStart, Event},
-};
+use dropped::Dropped;
+use loom_core::{Align, AssetId, CommentId, Format, Mark, Para, ParaKind};
+use parts::{Relation, Xml, characters, properties, relations};
+use quick_xml::events::{BytesStart, Event};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -24,12 +26,12 @@ pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, IoError> {
     let start = relations(&mut zip, "")?;
     let main = start.iter().find(|r| r.kind == "officeDocument");
     let main = main.map_or("word/document.xml", |r| &r.target).to_owned();
-    let Some(document) = xml(&mut zip, &main)? else {
+    let Some(document) = parts::text(&mut zip, &main)? else {
         return Err(IoError::Unreadable("it is not a Word (.docx) file".into()));
     };
     let links = relations(&mut zip, &main)?;
     let part = |zip: &mut Archive, kind: &str| match links.iter().find(|r| r.kind == kind) {
-        Some(r) => Ok(xml(zip, &r.target)?.map(|x| (r.target.clone(), x))),
+        Some(r) => Ok(parts::text(zip, &r.target)?.map(|x| (r.target.clone(), x))),
         None => Ok::<_, IoError>(None),
     };
 
@@ -53,7 +55,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, IoError> {
     let mut out = doc.finish(lines);
 
     if let Some(core) = start.iter().find(|r| r.kind == "core-properties")
-        && let Some(x) = xml(&mut zip, &core.target)?
+        && let Some(x) = parts::text(&mut zip, &core.target)?
     {
         let (title, author) = properties(&x)?;
         if out.title.is_empty() {
@@ -62,103 +64,6 @@ pub fn read_docx(bytes: &[u8]) -> Result<Manuscript, IoError> {
         out.author = author;
     }
     Ok(out)
-}
-
-fn xml(zip: &mut Archive, name: &str) -> Result<Option<String>, IoError> {
-    Ok(zip.read(name)?.map(|b| match encoding::utf16(&b) {
-        Some(s) => s,
-        None => String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
-    }))
-}
-
-/// A link from one part of the file to another.
-struct Relation {
-    id: String,
-    kind: String,
-    /// Full name inside the zip file.
-    target: String,
-}
-
-fn relations(zip: &mut Archive, part: &str) -> Result<Vec<Relation>, IoError> {
-    let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
-    let slash = if folder.is_empty() { "" } else { "/" };
-    let Some(xml) = xml(zip, &format!("{folder}{slash}_rels/{file}.rels"))? else { return Ok(vec![]) };
-    let mut reader = Reader::from_str(&xml);
-    let mut out = vec![];
-    loop {
-        let e = match reader.read_event().map_err(damaged)? {
-            Event::Start(e) | Event::Empty(e) => e,
-            Event::Eof => return Ok(out),
-            _ => continue,
-        };
-        let (Some(id), Some(kind), Some(target)) = (attr(&e, "Id"), attr(&e, "Type"), attr(&e, "Target"))
-        else {
-            continue;
-        };
-        if attr(&e, "TargetMode").as_deref() == Some("External") {
-            continue;
-        }
-        let mut path: Vec<&str> = if target.starts_with('/') { vec![] } else { folder.split('/').collect() };
-        for step in target.split('/') {
-            match step {
-                ".." => _ = path.pop(),
-                "." | "" => {}
-                s => path.push(s),
-            }
-        }
-        path.retain(|s| !s.is_empty());
-        let kind = kind.rsplit('/').next().unwrap_or_default().to_owned();
-        out.push(Relation { id, kind, target: path.join("/") });
-    }
-}
-
-/// Title and author from the document properties.
-fn properties(xml: &str) -> Result<(String, String), IoError> {
-    let (mut title, mut author, mut field) = (String::new(), String::new(), String::new());
-    let mut reader = Reader::from_str(xml);
-    loop {
-        let event = reader.read_event().map_err(damaged)?;
-        if let Some(s) = characters(&event) {
-            match field.as_str() {
-                "title" => title.push_str(&s),
-                "creator" => author.push_str(&s),
-                _ => {}
-            }
-        }
-        match event {
-            Event::Start(e) => field = e.local_name().as_ref().to_owned(),
-            Event::End(_) => field.clear(),
-            Event::Eof => break,
-            _ => {}
-        }
-    }
-    // Names that Office fills in by itself.
-    let filler =
-        ["user", "windows user", "microsoft office user", "windows kullanicisi", "kullanici", "admin"];
-    if filler.contains(&super::words::fold(author.trim()).as_str()) {
-        author.clear();
-    }
-    Ok((title.trim().into(), author.trim().into()))
-}
-
-/// The text in an event, with `&amp;` and the like resolved.
-fn characters(event: &Event) -> Option<String> {
-    Some(match event {
-        Event::Text(t) => lang::composed(&t.xml10_content()),
-        Event::CData(t) => lang::composed(&t.xml10_content()),
-        Event::GeneralRef(r) => match r.resolve_char_ref() {
-            Ok(Some(c)) => c.into(),
-            _ => match &**r {
-                "amp" => "&".into(),
-                "lt" => "<".into(),
-                "gt" => ">".into(),
-                "quot" => "\"".into(),
-                "apos" => "'".into(),
-                other => format!("&{other};"),
-            },
-        },
-        _ => return None,
-    })
 }
 
 /// A paragraph while it is read.
@@ -190,19 +95,6 @@ enum Within {
 }
 
 #[derive(Default)]
-struct Dropped {
-    insertions: usize,
-    deletions: usize,
-    tables: usize,
-    notes: usize,
-    images: usize,
-    symbols: usize,
-    documents: usize,
-    contents: bool,
-    hidden: bool,
-}
-
-#[derive(Default)]
 struct Document {
     styles: Styles,
     lists: Lists,
@@ -221,15 +113,18 @@ struct Document {
     run_style: Props,
     /// For every open field whether its code is being read, not its result.
     fields: Vec<bool>,
-    /// For every `AlternateContent` whether its first choice was read.
+    /// For every `AlternateContent` whether one of its versions had something for the book.
     choices: Vec<bool>,
     new_page: bool,
     has_body: bool,
     paras: usize,
+    budget: Budget,
 
     comments: Vec<String>,
     comment_ids: HashMap<String, usize>,
     open_comments: Vec<usize>,
+    /// Those of them that no other covers yet.
+    uncovered: Vec<usize>,
     /// For a comment without text of its own, the one that covers its place.
     covered_by: HashMap<usize, usize>,
     notes: HashMap<(bool, String), Vec<Line>>,
@@ -244,18 +139,16 @@ impl Document {
     fn read(&mut self, xml: &str, links: &[Relation], zip: &mut Archive) -> Result<Vec<Line>, IoError> {
         self.image_ids.clear();
         self.sinks = vec![vec![]];
-        let mut reader = Reader::from_str(xml);
-        reader.config_mut().expand_empty_elements = true;
+        let mut xml = Xml::new(xml);
         let mut text: Option<String> = None;
         let mut note_id = String::new();
-        loop {
-            let event = reader.read_event().map_err(damaged)?;
+        while let Some(event) = xml.event()? {
             match &event {
                 Event::Start(e) => {
                     let name = e.local_name();
                     let name = name.as_ref();
                     if self.skips(name) {
-                        reader.read_to_end(e.name()).map_err(damaged)?;
+                        xml.skip(e)?;
                         continue;
                     }
                     match name {
@@ -295,7 +188,6 @@ impl Document {
                         name => self.end(name)?,
                     }
                 }
-                Event::Eof => break,
                 other => {
                     if let Some(t) = &mut text {
                         t.push_str(&characters(other).unwrap_or_default());
@@ -313,7 +205,7 @@ impl Document {
                 self.dropped.deletions += usize::from(name == "del");
                 true
             }
-            "Fallback" => self.choices.last() == Some(&true),
+            "Choice" | "Fallback" => self.choices.last() == Some(&true),
             "sdtPr" | "tblPr" | "trPr" | "tcPr" | "tblGrid" => true,
             // The formatting before a tracked change.
             _ => name.ends_with("Change"),
@@ -322,6 +214,8 @@ impl Document {
 
     fn start(&mut self, name: &str, e: &BytesStart) -> Result<(), IoError> {
         match (self.within, name) {
+            // Word uses it for the font of an emoji, too.
+            (_, "AlternateContent") => self.choices.push(false),
             (Within::Para, "rPr") => self.within = Within::ParaMark,
             (Within::ParaMark, "del" | "moveFrom") => {
                 if let Some(p) = &mut self.para {
@@ -405,13 +299,14 @@ impl Document {
                 };
                 self.push(sign.encode_utf8(&mut [0; 4]));
             }
-            "ins" => self.dropped.insertions += 1,
-            "AlternateContent" => self.choices.push(false),
-            "Choice" => {
-                if let Some(c) = self.choices.last_mut() {
-                    *c = true;
+            // An emoji. Without a sign that can be read, the other version of it counts.
+            "symEx" => {
+                let code = attr(e, "char").and_then(|c| u32::from_str_radix(&c, 16).ok());
+                if let Some(sign) = code.and_then(char::from_u32).filter(|c| !c.is_control()) {
+                    self.push(sign.encode_utf8(&mut [0; 4]));
                 }
             }
+            "ins" => self.dropped.insertions += 1,
             "fldChar" => match attr(e, "fldCharType").as_deref() {
                 Some("begin") => self.fields.push(true),
                 Some("separate") => {
@@ -422,6 +317,7 @@ impl Document {
                 _ => _ = self.fields.pop(),
             },
             "footnoteReference" | "endnoteReference" => {
+                self.found();
                 if let (Some(p), Some(id)) = (&mut self.para, attr(e, "id")) {
                     p.notes.push((name == "endnoteReference", id));
                 }
@@ -429,20 +325,22 @@ impl Document {
             "commentRangeStart" => {
                 if let Some(c) = self.comment(e) {
                     self.open_comments.push(c);
+                    self.uncovered.push(c);
                 }
             }
             "commentRangeEnd" => {
                 if let Some(c) = self.comment(e) {
-                    self.open_comments.retain(|o| *o != c);
+                    self.close_comment(c);
                 }
             }
             "commentReference" => {
                 if let Some(c) = self.comment(e) {
-                    self.open_comments.retain(|o| *o != c);
-                    self.place_comment(c);
+                    self.close_comment(c);
+                    self.place_comment(c)?;
                 }
             }
             "txbxContent" => {
+                self.found();
                 self.outer.push(self.para.take());
                 self.sinks.push(vec![]);
             }
@@ -453,7 +351,10 @@ impl Document {
             "tr" => self.rows.push(vec![]),
             "tc" => self.sinks.push(vec![]),
             "altChunk" => self.dropped.documents += 1,
-            "chart" | "relIds" => self.dropped.images += 1,
+            "chart" | "relIds" => {
+                self.found();
+                self.dropped.images += 1;
+            }
             _ => {}
         }
         Ok(())
@@ -468,7 +369,11 @@ impl Document {
                 }
             }
             "p" => self.end_para()?,
-            "AlternateContent" => _ = self.choices.pop(),
+            "AlternateContent" => {
+                if self.choices.pop() == Some(true) {
+                    self.found();
+                }
+            }
             "txbxContent" => {
                 let lines = self.close_sink()?;
                 self.para = self.outer.pop().flatten();
@@ -485,6 +390,8 @@ impl Document {
             }
             "tr" => {
                 if let Some(cells) = self.rows.pop() {
+                    // The text of a table in a table is copied once for every table around it.
+                    self.budget.take(cells.iter().map(|c| size(c)).sum())?;
                     self.emit(row_lines(cells))?;
                 }
             }
@@ -513,20 +420,29 @@ impl Document {
         Ok(self.sinks.pop().unwrap_or_default())
     }
 
+    /// Notes that the version of an `AlternateContent` around the current place says something.
+    fn found(&mut self) {
+        if let Some(c) = self.choices.last_mut() {
+            *c = true;
+        }
+    }
+
     fn push(&mut self, text: &str) {
         if self.fields.contains(&true) || text.is_empty() {
             return;
         }
-        let Some(p) = &mut self.para else { return };
+        self.found();
+        // Text goes on after a paragraph inside a paragraph, as in shapes from PowerPoint.
+        let p = self.para.get_or_insert_with(|| Open { style: self.styles.get(None), ..Open::default() });
         let mut format = if matches!(p.style.purpose, Purpose::Heading(_) | Purpose::Title) {
             self.run.format(&self.run_style, &Props::default())
         } else {
             self.run.format(&self.run_style, &p.style.props)
         };
-        if let Some((top, covered)) = self.open_comments.split_last() {
-            format.comment = Some(CommentId(*top as u64));
-            for c in covered {
-                self.covered_by.entry(*c).or_insert(*top);
+        if let Some(&top) = self.open_comments.last() {
+            format.comment = Some(CommentId(top as u64));
+            for c in self.uncovered.extract_if(.., |c| *c != top) {
+                self.covered_by.entry(c).or_insert(top);
             }
         }
         if text.contains(['\n', '\r']) {
@@ -538,12 +454,20 @@ impl Document {
 
     fn page_break(&mut self) -> Result<(), IoError> {
         let Some(p) = &mut self.para else { return Ok(()) };
-        if p.para.text.trim().is_empty() && p.before.is_empty() {
+        if p.para.text.trim().is_empty() && p.before.is_empty() && p.after.is_empty() {
+            // Spaces and empty lines before a new page say nothing.
+            p.para = Para::default();
             self.new_page = true;
             return Ok(());
         }
-        // What follows in the same paragraph goes to the next page.
-        let rest = Open { style: p.style.clone(), props: p.props.clone(), ..Open::default() };
+        // What follows in the same paragraph goes to the next page, and so does its end.
+        let rest = Open {
+            style: p.style.clone(),
+            props: p.props.clone(),
+            joins_next: std::mem::take(&mut p.joins_next),
+            ends_section: std::mem::take(&mut p.ends_section),
+            ..Open::default()
+        };
         self.end_para()?;
         self.new_page = true;
         self.para = Some(rest);
@@ -554,12 +478,18 @@ impl Document {
         self.comment_ids.get(&attr(e, "id")?).copied()
     }
 
+    fn close_comment(&mut self, c: usize) {
+        self.open_comments.retain(|o| *o != c);
+        self.uncovered.retain(|o| *o != c);
+    }
+
     /// A comment on a place and not on words belongs to the word before it.
-    fn place_comment(&mut self, c: usize) {
-        let Some(p) = &mut self.para else { return };
+    fn place_comment(&mut self, c: usize) -> Result<(), IoError> {
+        let Some(p) = &mut self.para else { return Ok(()) };
+        self.budget.take(p.para.marks.len())?;
         let id = CommentId(c as u64);
         if self.covered_by.contains_key(&c) || p.para.marks.iter().any(|m| m.format.comment == Some(id)) {
-            return;
+            return Ok(());
         }
         let text = p.para.text.trim_end();
         let word = text
@@ -573,11 +503,17 @@ impl Document {
         }
         match taken {
             Some(t) => _ = self.covered_by.insert(c, t.0 as usize),
-            None => p.para.format_range(word..end, |f| f.comment = Some(id)),
+            None => {
+                // This makes a copy of the paragraph.
+                self.budget.take(bytes(&p.para))?;
+                p.para.format_range(word..end, |f| f.comment = Some(id));
+            }
         }
+        Ok(())
     }
 
     fn image(&mut self, id: Option<String>, links: &[Relation], zip: &mut Archive) -> Result<(), IoError> {
+        self.found();
         let id = id.unwrap_or_default();
         let known = match self.image_ids.get(&id) {
             Some(n) => *n,
@@ -604,7 +540,12 @@ impl Document {
             (Some(n), Some(p)) => {
                 let para = Para::of(ParaKind::Image(AssetId(n as u64)), "");
                 let line = Line { para, ..Line::default() };
-                if p.para.text.trim().is_empty() { p.before.push(line) } else { p.after.push(line) }
+                if p.para.text.trim().is_empty() {
+                    p.para = Para::default();
+                    p.before.push(line);
+                } else {
+                    p.after.push(line);
+                }
             }
             _ => self.dropped.images += 1,
         }
@@ -623,6 +564,7 @@ impl Document {
         for id in std::mem::take(&mut p.notes) {
             // A note can be referred to more than once.
             let Some(note) = self.notes.get(&id) else { continue };
+            self.budget.take(size(note))?;
             self.dropped.notes += 1;
             let mut words = Para::default();
             for l in note {
@@ -649,8 +591,9 @@ impl Document {
             && last.para.text.is_empty()
             && p.before.is_empty()
         {
-            last.para.push_from(&p.para, 0..p.para.text.len());
-            last.para.text = last.para.text.replace('\u{2028}', " ");
+            for (at, format) in p.para.segments() {
+                last.para.push(&p.para.text[at].replace('\u{2028}', " "), format);
+            }
             return self.emit(p.after);
         }
 
@@ -751,43 +694,12 @@ impl Document {
     }
 }
 
-impl Dropped {
-    fn describe(&self, notes: &mut Vec<String>) {
-        let turned = |n: usize, what: &str, into: &str| {
-            format!("{} {} turned into {into}", count(n, what), if n == 1 { "was" } else { "were" })
-        };
-        if self.tables > 0 {
-            notes.push(turned(self.tables, "table", "text"));
-        }
-        if self.notes > 0 {
-            notes.push(turned(self.notes, "footnote", "text in brackets"));
-        }
-        if self.insertions + self.deletions > 0 {
-            notes.push(format!(
-                "Tracked changes were accepted: {} kept, {} left out",
-                count(self.insertions, "insertion"),
-                count(self.deletions, "deletion")
-            ));
-        }
-        if self.images > 0 {
-            notes.push(format!(
-                "{} could not be taken over; only PNG and JPEG work",
-                count(self.images, "picture")
-            ));
-        }
-        if self.symbols > 0 {
-            notes.push(format!("{} from a special font may look different", count(self.symbols, "symbol")));
-        }
-        if self.documents > 0 {
-            notes.push(format!("{} inside the file could not be read", count(self.documents, "document")));
-        }
-        if self.contents {
-            notes.push("The table of contents was left out; the app makes its own".into());
-        }
-        if self.hidden {
-            notes.push("Hidden text is now visible".into());
-        }
-    }
+/// How many bytes a copy of these lines takes.
+fn size(lines: &[Line]) -> usize {
+    lines.iter().map(|l| size_of::<Line>() + bytes(&l.para)).sum()
+}
+fn bytes(p: &Para) -> usize {
+    p.text.len() + p.marks.len() * size_of::<Mark>()
 }
 
 /// The range of a text without the spaces around it.

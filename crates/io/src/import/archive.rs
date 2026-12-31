@@ -8,6 +8,9 @@ use zip::{ZipArchive, result::ZipError};
 const MAX_TEXT: u64 = 200 << 20;
 const MAX_TOTAL: u64 = 600 << 20;
 
+/// All that a file may repeat: a small one can refer to the same long text again and again.
+const MAX_COPIES: usize = 128 << 20;
+
 pub struct Archive<'a> {
     zip: ZipArchive<Cursor<&'a [u8]>>,
     left: u64,
@@ -18,6 +21,22 @@ pub fn too_big() -> IoError {
 }
 pub fn damaged(e: impl std::fmt::Display) -> IoError {
     IoError::Unreadable(format!("it is damaged ({e})"))
+}
+
+/// The bytes that are left for text in the memory.
+pub struct Budget(usize);
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self(MAX_COPIES)
+    }
+}
+impl Budget {
+    /// Call it before a text is copied.
+    pub fn take(&mut self, bytes: usize) -> Result<(), IoError> {
+        self.0 = self.0.checked_sub(bytes).ok_or_else(too_big)?;
+        Ok(())
+    }
 }
 
 impl<'a> Archive<'a> {
