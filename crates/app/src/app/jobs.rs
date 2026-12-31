@@ -3,7 +3,7 @@
 use super::names;
 use crate::{
     dialogs::password::Secret,
-    i18n::tr,
+    i18n,
     prefs::{Prefs, Recent, file_name},
 };
 use eframe::egui::Context;
@@ -89,7 +89,9 @@ impl Job {
     ) -> Self {
         let (send, result) = channel();
         let (since, ctx) = (ctx.input(|i| i.time), ctx.clone());
+        let language = i18n::language();
         thread::spawn(move || {
+            i18n::set(language);
             _ = send.send(work());
             ctx.request_repaint();
         });
@@ -176,13 +178,12 @@ pub fn readable_copies(path: &Path, uid: &str, listed: Vec<PathBuf>) -> Vec<Path
     let own = path.canonicalize().ok();
     // These have uids of their own.
     let name = file_name(path);
-    let ours = [tr("my version"), tr("version")].map(|word| format!("{name} ({word} "));
     let mut seen = BTreeSet::new();
     let copies = beside.chain(listed).filter(|p| {
         let real = p.canonicalize().ok();
         real.is_some() && real != own && seen.insert(real) && {
             let uid_there = uid_of(p, None);
-            uid_there.is_ok_and(|u| u == uid || ours.iter().any(|o| file_name(p).starts_with(o)))
+            uid_there.is_ok_and(|u| u == uid || names::is_version(&file_name(p), &name))
         }
     });
     let mut copies: Vec<_> = copies.collect();
@@ -202,4 +203,20 @@ pub fn missing(prefs: &Prefs) -> impl FnOnce() -> Done + Send + 'static {
     let paths: Vec<PathBuf> = prefs.recent.iter().map(|r: &Recent| r.path.clone()).collect();
     let gone = |p: &Path| matches!(p.try_exists(), Ok(false));
     move || Done::Missing(paths.into_iter().filter(|p| gone(p)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::Language;
+
+    #[test]
+    fn work_speaks_the_language_of_the_menus() {
+        i18n::set(Language::Finnish);
+        let work = || {
+            assert_eq!(i18n::language(), Language::Finnish);
+            Done::Missing(BTreeSet::new())
+        };
+        assert!(Job::start(&Context::default(), None, work).finish().is_some());
+    }
 }

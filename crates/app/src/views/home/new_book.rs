@@ -2,8 +2,8 @@
 
 use crate::{
     app::{Answer, Fresh, names},
-    dialogs::{buttons, password::NewPassword, question, settings::LANGUAGES},
-    i18n::tr,
+    dialogs::{buttons, password::NewPassword, question},
+    i18n::{tr, tr_in},
     icons,
     theme::Theme,
     widgets,
@@ -124,13 +124,12 @@ impl NewBook {
 
     /// One book or a series. Returns whether that was changed.
     fn kind(&mut self, ui: &mut Ui, t: &Theme, waiting: bool) -> bool {
-        // The layout goes from right to left; the choice itself is read from the left.
-        ui.allocate_ui_with_layout(vec2(200.0, 34.0), Layout::left_to_right(Align::Center), |ui| {
-            let kinds =
-                [(false, icons::BOOK_OPEN, tr("One book")), (true, icons::LIBRARY_BIG, tr("A series"))];
-            ui.add_enabled_ui(!waiting, |ui| widgets::segmented(ui, t, &mut self.series, &kinds)).inner
-        })
-        .inner
+        let mut kinds =
+            [(false, icons::BOOK_OPEN, tr("One book")), (true, icons::LIBRARY_BIG, tr("A series"))];
+        if ui.layout().prefer_right_to_left() {
+            kinds.reverse();
+        }
+        ui.add_enabled_ui(!waiting, |ui| widgets::segmented(ui, t, &mut self.series, &kinds)).inner
     }
 
     fn fields(&mut self, ui: &mut Ui, t: &Theme, mut changed: bool, answer: &mut Answer) {
@@ -143,25 +142,26 @@ impl NewBook {
         let hint = tr("A working title is enough");
         let first = if self.series {
             ui.columns(2, |ui| {
-                let name = tr("Name of the series");
-                widgets::section(&mut ui[0], t, name);
-                let series = widgets::field(&mut ui[0], name, hint, &mut self.series_title);
-                let name = tr("Title of the first book");
-                widgets::section(&mut ui[1], t, name);
-                widgets::field(&mut ui[1], name, hint, &mut self.title);
+                let names = [tr("Name of the series"), tr("Title of the first book")];
+                for (ui, name) in ui.iter_mut().zip(names) {
+                    // A column would spread a long name over its whole width.
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| widgets::section(ui, t, name));
+                }
+                let series = widgets::field(&mut ui[0], names[0], hint, &mut self.series_title);
+                widgets::field(&mut ui[1], names[1], hint, &mut self.title);
                 series
             })
         } else {
-            widgets::section(ui, t, tr("Title"));
-            widgets::field(ui, tr("Title"), hint, &mut self.title)
+            widgets::section(ui, t, tr("Title##of a book, chapter or scene"));
+            widgets::field(ui, tr("Title##of a book, chapter or scene"), hint, &mut self.title)
         };
         if fresh {
             first.request_focus();
         }
-        widgets::section(ui, t, tr("Author"));
-        widgets::field(ui, tr("Author"), tr("Your name or pen name"), &mut self.author);
+        widgets::section(ui, t, tr("Author##of a book"));
+        widgets::field(ui, tr("Author##of a book"), tr("Your name or pen name"), &mut self.author);
         widgets::section(ui, t, tr("Language of the book"));
-        widgets::segmented(ui, t, &mut self.language, &LANGUAGES);
+        widgets::language_menu(ui, t, &mut self.language);
         if !self.import {
             widgets::section(ui, t, tr("Story structure"));
             self.structures(ui, t);
@@ -170,11 +170,11 @@ impl NewBook {
         if self.protect {
             self.password.ui(ui, t);
         }
-        widgets::section(ui, t, tr("Saved in"));
+        widgets::section(ui, t, tr("Saved in##heading above the folder of a new book"));
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let change = format!("{} {}", tr("Change"), tr("the folder"));
-                if widgets::quiet_named(ui, t, "", tr("Change…"), &change, None).clicked() {
+                let change = tr("Change the folder");
+                if widgets::quiet_named(ui, t, "", tr("Change…##the folder"), change, None).clicked() {
                     *answer = Answer::Folder;
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -188,8 +188,8 @@ impl NewBook {
     }
 
     fn structures(&mut self, ui: &mut Ui, t: &Theme) {
-        let all = templates::structures(self.language);
-        let none = tr("None, I follow the story");
+        let all = templates::structures(|text| tr_in(self.language, text));
+        let none = tr("None, I follow the story##instead of a structure such as “Three acts”");
         let now = self.structure.and_then(|i| all.get(i)).map_or(none, |s| &s.name);
         let r = widgets::dropdown(ui, t, icons::MILESTONE, tr("Story structure"), now, ui.available_width());
         ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
@@ -221,7 +221,7 @@ impl NewBook {
             book.title = self.series_title.trim().into();
         }
         if let Some(i) = self.structure.filter(|_| !self.import) {
-            book.structure = templates::structures(self.language).into_iter().nth(i);
+            book.structure = templates::structures(|text| tr_in(self.language, text)).into_iter().nth(i);
         }
         let password = self.protect.then(|| self.password.take());
         Fresh { book, folder: self.folder.clone(), password, import: self.import && self.file.is_none() }

@@ -32,7 +32,9 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 |---|---|
 | lists, names, numbers and moves of books, parts, chapters, scenes | `app/src/tree.rs`, nothing else |
 | buttons, fields, chips, menus, dialogs, side panels, empty states | `widgets.rs` |
-| colours, fonts, shadows | `Theme` from `theme.rs` ✓ |
+| colours, shadows, the families of fonts | `Theme` from `theme.rs` ✓ |
+| font files, those of the system for Chinese, Japanese, Korean | `fonts.rs`; tests fix them with `fonts::fix` |
+| Arabic in a label | `bidi::line`, for several lines `bidi::wrapped`; in a text field `editor::text_field` |
 | choosing scenes by text, label, person … | `filter_bar.rs` |
 | playing the story | `playback.rs` |
 | dates | `clock.rs` (tests fix it with `clock::fix`) |
@@ -64,7 +66,7 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 
 - Small modules by topic, under 650 lines ✓. Few abstractions: a trait needs three users, an option needs somebody who wants it. No dead code.
 - Names in plain words from the author's world (`scene`, `thread`, `stretch`), no abbreviations. Doc comments say what something is for or what surprises; no comments that repeat the code.
-- No `unwrap`, `expect` or index on anything that comes from a file or the author. `expect("why it holds")` for what the code itself guarantees. `unsafe` only in `guard.rs` and `mac_open.rs`.
+- No `unwrap`, `expect` or index on anything that comes from a file or the author. `expect("why it holds")` for what the code itself guarantees. `unsafe` only in `guard.rs`, `mac_open.rs` and `fonts.rs`.
 - Rich text changes only through `Text::replace`, `insert`, `delete`, `format`, `para_mut`. Positions are `Pos { para, byte }`.
 - A new dependency needs a reason in the commit, must be pure Rust (it has to cross-compile), MIT-like, and without network. Prefer what is in `Cargo.lock`.
 - `cargo fmt`, and clippy without warnings.

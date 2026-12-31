@@ -5,7 +5,11 @@ use super::{
     edit::{self, Beside},
     plan::{By, Key, Plan},
 };
-use crate::{cx::Cx, i18n::tr, icons, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{tr, tr_in},
+    icons, widgets,
+};
 use eframe::egui::{self, *};
 use loom_core::templates;
 
@@ -95,7 +99,7 @@ impl TimelineView {
         let label = now.as_deref().unwrap_or(tr("Structure"));
         let r = widgets::dropdown(ui, &t, icons::MILESTONE, tr("Structure"), label, width);
         widgets::menu(&r, 240.0, |ui| {
-            for s in templates::structures(cx.book.language) {
+            for s in templates::structures(|text| tr_in(cx.book.language, text)) {
                 let on = now.as_ref() == Some(&s.name);
                 if widgets::menu_choice(ui, &t, "", &s.name, on).clicked() && !on {
                     let replaced = now.is_some();

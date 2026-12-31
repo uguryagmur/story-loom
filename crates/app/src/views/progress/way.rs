@@ -3,9 +3,10 @@
 use super::{charts::tip, facts::Facts};
 use crate::{
     clock,
-    i18n::tr,
+    i18n::{count, tr},
     theme::{Theme, mix},
-    widgets::{line, number, paint_line, text},
+    views::write::volume,
+    widgets::{line, paint_line, text},
 };
 use eframe::egui::*;
 use jiff::civil::Date;
@@ -79,7 +80,7 @@ pub fn chart(ui: &mut Ui, t: &Theme, f: &Facts) {
     p.extend(Shape::dashed_line(&[plot.left_top(), plot.right_top()], aim, 5.0, 4.0));
     p.line(points, Stroke::new(2.2, t.good));
     let small = |s: String, color| line(ui, text(s, 11.5, 550.0, color), 220.0);
-    let goal_name = small(format!("{} {} {}", tr("Goal"), number(goal), tr("words")), t.accent);
+    let goal_name = small(count!(goal, "Goal: {n} word", "Goal: {n} words"), t.accent);
     paint_line(ui, plot.left(), plot.top() - 13.0, goal_name);
 
     if let Some(day) = arrival {
@@ -109,7 +110,7 @@ pub fn chart(ui: &mut Ui, t: &Theme, f: &Facts) {
     name(now.x, tr("Today").into(), t.text);
     if let (Some(day), Some(date)) = (due.filter(|d| *d <= ahead), &f.deadline) {
         p.vline(x(day), plot.y_range(), Stroke::new(1.2, mix(t.raised, t.danger, 0.7)));
-        name(x(day), format!("{} {}", tr("Deadline"), clock::spoken(date)), t.danger);
+        name(x(day), tr!("Deadline: {date}", date = clock::spoken(date)), t.danger);
     }
     if let (Some(day), Some(date)) = (arrival.filter(|d| *d <= ahead), f.arrival) {
         name(x(day), clock::spoken(&date.to_string()), t.good);
@@ -126,7 +127,7 @@ pub fn chart(ui: &mut Ui, t: &Theme, f: &Facts) {
         let at = pos2(x(i as f32 - before), y(past[i] as f32));
         p.vline(at.x, plot.y_range(), Stroke::new(1.0, t.line));
         p.circle(at, 4.0, t.raised, Stroke::new(2.0, t.good));
-        tip(&r, t, &[clock::spoken(&f.days[first + i].0), format!("{} {}", number(past[i]), tr("words"))]);
+        tip(&r, t, &[clock::spoken(&f.days[first + i].0), volume::words(past[i])]);
     }
 }
 

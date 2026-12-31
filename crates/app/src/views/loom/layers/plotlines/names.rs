@@ -3,7 +3,7 @@
 use super::{LANE, Plotlines};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     views::loom::{
         card,
@@ -151,7 +151,7 @@ impl Plotlines {
         ui.painter().circle_filled(pos2(row.left() + 19.0, y), 5.0, stage.t.tint(color));
         let place = row.with_min_x(row.left() + 28.0).with_max_x(row.right() - 8.0);
         let edit = TextEdit::singleline(&mut naming.text)
-            .hint_text(tr("Name"))
+            .hint_text(tr("Name##of a plotline"))
             .font(FontId::proportional(12.5))
             .margin(Margin::symmetric(6, 5));
         let r = ui.put(place, edit);
@@ -199,11 +199,15 @@ impl Plotlines {
             return;
         };
         let used = used(cx, line);
-        let belong = if used == 1 { tr("scene belongs to") } else { tr("scenes belong to") };
-        let stay = tr("The scenes stay, only the plotline goes. You can undo this.");
-        let body = format!("{} {belong} “{name}”. {stay}", widgets::number(used));
+        let body = count!(
+            used,
+            "{n} scene belongs to “{name}”. The scene stays, only the plotline goes. You can undo this.",
+            "{n} scenes belong to “{name}”. The scenes stay, only the plotline goes. You can undo this.",
+            name = name
+        );
         let head = tr("Delete this plotline?");
-        if let Some(yes) = widgets::confirm(ctx, &cx.theme, "loom-delete-plotline", head, &body, tr("Delete"))
+        if let Some(yes) =
+            widgets::confirm(ctx, &cx.theme, "loom-delete-plotline", head, &body, tr("Delete##verb"))
         {
             self.asking = None;
             if yes {

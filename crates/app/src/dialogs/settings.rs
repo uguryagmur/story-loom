@@ -5,7 +5,7 @@ use crate::{
     app::names,
     cx::{Command, Cx},
     guard::Guard,
-    i18n::tr,
+    i18n::{self, msg, tr},
     icons,
     prefs::{EditorPrefs, Prefs},
     theme::{Theme, ThemeKind, serif},
@@ -66,16 +66,25 @@ pub struct Settings {
     opened: bool,
 }
 
-const LICENCES: [(&str, &str); 7] = [
+const DICTIONARIES: &str = msg!("Dictionaries");
+/// Names of works stay as they are in every language.
+fn licence(name: &'static str) -> &'static str {
+    if name == DICTIONARIES { tr(DICTIONARIES) } else { name }
+}
+const LICENCES: [(&str, &str); 10] = [
     ("StoryLoom", include_str!("../../../../LICENSE")),
-    ("Dictionaries", include_str!("../../../spell/data/LICENSES.md")),
+    (DICTIONARIES, include_str!("../../../spell/data/LICENSES.md")),
     ("Literata", include_str!("../../../../assets/fonts/OFL-Literata.txt")),
     ("Inter", include_str!("../../../../assets/fonts/OFL-Inter.txt")),
     ("EB Garamond", include_str!("../../../../assets/fonts/OFL-EBGaramond.txt")),
     ("Noto Emoji", include_str!("../../../../assets/fonts/OFL-NotoEmoji.txt")),
+    ("Noto Arabic", include_str!("../../../../assets/fonts/OFL-NotoArabic.txt")),
+    ("Noto Devanagari", include_str!("../../../../assets/fonts/OFL-NotoDevanagari.txt")),
+    ("Noto CJK", include_str!("../../../../assets/fonts/OFL-NotoCJK.txt")),
     ("Lucide icons", include_str!("../../../../assets/fonts/LICENSE-Lucide.txt")),
 ];
 
+/// For the form of a new book, until it has [`widgets::language_menu`].
 pub const LANGUAGES: [(Language, &str, &str); 3] = [
     (Language::Turkish, "", "Türkçe"),
     (Language::EnglishUs, "", "English (US)"),
@@ -170,7 +179,7 @@ impl Settings {
             if widgets::quiet(ui, t, icons::ARROW_LEFT, tr("Back")).clicked() {
                 self.licence = None;
             }
-            ui.label(widgets::title(*name, 18.0, t.text));
+            ui.label(widgets::title(licence(name), 18.0, t.text));
             ui.label(widgets::text(*text, 12.0, 400.0, t.muted));
             return;
         }
@@ -180,7 +189,7 @@ impl Settings {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(widgets::title("StoryLoom", 24.0, t.text));
-                let version = format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"));
+                let version = tr!("Version {number}", number = env!("CARGO_PKG_VERSION"));
                 ui.label(widgets::text(version, 12.5, 450.0, t.muted));
             });
         });
@@ -212,7 +221,7 @@ impl Settings {
         ui.label(widgets::text(mit, 13.0, 400.0, t.muted));
         ui.horizontal_wrapped(|ui| {
             for (i, (name, _)) in LICENCES.iter().enumerate() {
-                if widgets::secondary(ui, t, "", name).clicked() {
+                if widgets::secondary(ui, t, "", licence(name)).clicked() {
                     self.licence = Some(i);
                 }
             }
@@ -226,9 +235,9 @@ fn appearance(ui: &mut Ui, t: &Theme, prefs: &mut Prefs) {
         ui.spacing_mut().item_spacing.x = 14.0;
         let width = ((ui.available_width() - 28.0) / 3.0).min(160.0);
         for (kind, name) in [
-            (ThemeKind::Light, tr("Light")),
-            (ThemeKind::Parchment, tr("Parchment")),
-            (ThemeKind::Dark, tr("Dark")),
+            (ThemeKind::Light, tr("Light##theme")),
+            (ThemeKind::Parchment, tr("Parchment##theme")),
+            (ThemeKind::Dark, tr("Dark##theme")),
         ] {
             if theme_tile(ui, t, kind, name, width, prefs.theme == kind).clicked() {
                 prefs.theme = kind;
@@ -236,11 +245,24 @@ fn appearance(ui: &mut Ui, t: &Theme, prefs: &mut Prefs) {
         }
     });
     ui.add_space(10.0);
+    widgets::section(ui, t, tr("Language of the menus"));
+    let mut language = prefs.interface.unwrap_or_default();
+    if widgets::language_menu(ui, t, &mut language) {
+        prefs.interface = Some(language);
+        i18n::set(language);
+    }
+    let note = tr("A book can be in another language. That is set in the book.");
+    ui.label(widgets::text(note, 12.0, 400.0, t.muted));
+    ui.add_space(10.0);
     widgets::section(ui, t, tr("Interface size"));
-    let sizes =
-        [(90, "", tr("Small")), (100, "", tr("Normal")), (115, "", tr("Large")), (130, "", tr("Very large"))];
+    let sizes = [
+        (90, "", tr("Small##size")),
+        (100, "", tr("Normal##size")),
+        (115, "", tr("Large##size")),
+        (130, "", tr("Very large##size")),
+    ];
     let mut size = (prefs.scale * 100.0).round() as u32;
-    if widgets::segmented(ui, t, &mut size, &sizes) {
+    if widgets::choice(ui, t, tr("Interface size"), &mut size, &sizes) {
         prefs.scale = size as f32 / 100.0;
     }
     let note = tr("The size of the text on the page is set under Writing.");
@@ -280,19 +302,28 @@ fn writing(ui: &mut Ui, t: &Theme, e: &mut EditorPrefs) {
     preview(ui, t, e);
     ui.add_space(4.0);
     row(ui, t, tr("Font"), |ui| {
-        widgets::segmented(ui, t, &mut e.serif, &[(true, "", tr("Serif")), (false, "", tr("Sans"))]);
+        widgets::segmented(
+            ui,
+            t,
+            &mut e.serif,
+            &[(true, "", tr("Serif##font")), (false, "", tr("Sans##font without serifs"))],
+        );
     });
-    slider(ui, t, tr("Text size"), &mut e.size, 13.0..=28.0, 1.0, |v| format!("{v:.0}"));
-    slider(ui, t, tr("Line height"), &mut e.line_height, 1.2..=2.2, 0.05, |v| format!("{v:.2}"));
-    slider(ui, t, tr("Width of the page"), &mut e.width, 440.0..=960.0, 20.0, |v| format!("{v:.0}"));
+    slider(ui, t, tr("Text size"), &mut e.size, 13.0..=28.0, 1.0, whole);
+    slider(ui, t, tr("Line height"), &mut e.line_height, 1.2..=2.2, 0.05, |v| i18n::decimal(v.into(), 2));
+    slider(ui, t, tr("Width of the page"), &mut e.width, 440.0..=960.0, 20.0, whole);
     row(ui, t, tr("Paragraphs"), |ui| {
-        let ways = [(true, "", tr("First line indented")), (false, "", tr("Space between"))];
-        widgets::segmented(ui, t, &mut e.indent, &ways);
+        let ways = [(true, "", tr("First line indented")), (false, "", tr("Space between##paragraphs"))];
+        widgets::choice(ui, t, tr("Paragraphs"), &mut e.indent, &ways);
     });
     ui.add_space(4.0);
     widgets::switch(ui, t, tr("Even right edge, like in a printed book"), &mut e.justify);
     widgets::switch(ui, t, tr("Typewriter mode: the line you write stays in the middle"), &mut e.typewriter);
     widgets::switch(ui, t, tr("Check spelling"), &mut e.spelling);
+}
+
+fn whole(value: f32) -> String {
+    widgets::number(value.round() as usize)
 }
 
 fn row(ui: &mut Ui, t: &Theme, label: &str, add: impl FnOnce(&mut Ui)) {
@@ -370,7 +401,7 @@ fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
 
     widgets::section(ui, &t, tr("Language"));
     let mut language = cx.book.language;
-    if widgets::segmented(ui, &t, &mut language, &LANGUAGES) {
+    if widgets::language_menu(ui, &t, &mut language) {
         cx.edit("language", |b| b.language = language);
     }
     let note = tr("Used for spelling, quotation marks, sorting and hyphens.");
@@ -393,11 +424,14 @@ fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
             };
             (icons::LOCK_OPEN, state, tr("Set a password…"))
         };
-        ui.label(widgets::text(format!("{icon}  {state}"), 13.0, 450.0, t.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if widgets::secondary(ui, &t, "", action).clicked() {
                 cx.commands.push(Command::Password);
             }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(widgets::text(icon, 13.0, 450.0, t.text));
+                ui.add(Label::new(widgets::text(state, 13.0, 450.0, t.text)).wrap());
+            });
         });
     });
 
@@ -457,12 +491,12 @@ fn safety(ui: &mut Ui, t: &Theme, on: &mut On, shell: &Shell) {
         widgets::section(ui, t, head);
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let name = format!("{}: {head}", tr("Show in folder"));
-                let r = widgets::quiet_named(ui, t, icons::FOLDER_OPEN, tr("Show"), &name, None);
+                let name = tr!("Show in folder: {what}", what = head);
+                let r = widgets::quiet_named(ui, t, icons::FOLDER_OPEN, tr("Show##verb"), &name, None);
                 if r.clicked()
                     && let Err(e) = names::show_in_folder(path)
                 {
-                    on.command(Command::Say(format!("{} {e}", tr("The folder could not be opened:"))));
+                    on.command(Command::Say(tr!("The folder could not be opened: {reason}", reason = e)));
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add(Label::new(widgets::text(names::spoken(path), 13.0, 500.0, t.text)).truncate())
@@ -483,7 +517,7 @@ fn safety(ui: &mut Ui, t: &Theme, on: &mut On, shell: &Shell) {
         place(ui, tr("Backups"), path, body);
     }
     if let Some(problem) = shell.backup_problem {
-        let problem = format!("{} {problem}", tr("The last backup could not be made:"));
+        let problem = tr!("The last backup could not be made: {reason}", reason = problem);
         ui.label(widgets::text(problem, 12.5, 500.0, t.danger));
     }
     if shell.path.is_some() {

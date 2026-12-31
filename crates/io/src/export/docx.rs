@@ -1,10 +1,13 @@
 mod body;
+mod inner;
+mod run;
 mod style;
 
-use super::{Parts, escape, pack, title_of};
-use crate::{Edition, IoError, SectionKind};
-use body::Body;
-use loom_core::{Book, CommentId, Language, NodeId, lang};
+use super::{Parts, escape, family_first, pack, title_of};
+use crate::{Edition, IoError, SectionKind, words::words};
+use body::{Body, Remarked};
+use loom_core::{Book, Comment, Edit, NodeId, Para, lang};
+use run::text_runs;
 use std::fmt::Write;
 use style::Layout;
 
@@ -50,7 +53,7 @@ pub fn docx(book: &Book, volume: NodeId, style: DocxStyle) -> Result<Vec<u8>, Io
     let edge_xml = format!(
         "{HEAD}<{tag} {W}><w:p><w:pPr><w:pStyle w:val=\"{edge_style}\"/></w:pPr>{}\
          <w:fldSimple w:instr=\" PAGE \"><w:r><w:t>2</w:t></w:r></w:fldSimple></w:p></{tag}>",
-        body::text_runs("", &before_number),
+        text_runs(book.language, "", &before_number),
     );
     let last_page = body.page();
     let document = format!(
@@ -80,9 +83,12 @@ pub fn docx(book: &Book, volume: NodeId, style: DocxStyle) -> Result<Vec<u8>, Io
     let office = |kind: &str| format!("{RELATION}/{kind}");
     add("", "document", "document.main", "", document);
     add("rIdStyles", "styles", "styles", &office("styles"), layout.styles());
-    add("rIdSettings", "settings", "settings", &office("settings"), layout.settings());
+    add("rIdSettings", "settings", "settings", &office("settings"), layout.settings(!body.notes.is_empty()));
     add("rIdNumbering", "numbering", "numbering", &office("numbering"), layout.numbering(body.lists));
     add("rIdEdge", edge, edge, &office(edge), edge_xml);
+    if !body.notes.is_empty() {
+        add("rIdFootnotes", "footnotes", "footnotes", &office("footnotes"), footnotes(&body.notes));
+    }
     if !body.comments.is_empty() {
         let (comments, extended) = comments(book, &edition, &body.comments);
         add("rIdComments", "comments", "comments", &office("comments"), comments);
@@ -134,18 +140,17 @@ fn properties(edition: &Edition, layout: &Layout) -> String {
 
 /// Contact details and word count at the top, title and author in the middle.
 fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
-    let turkish = edition.language == Language::Turkish;
+    let own = words(edition.language);
     let author = edition.info.author.trim();
     let contact = match edition.info.contact.trim() {
         "" => author,
         contact => contact,
     };
-    let words = edition.sections.iter().filter(|s| s.kind == SectionKind::Chapter);
-    let words = rounded(words.flat_map(|s| &s.paras).map(|p| p.word_count()).sum());
-    let words = match (words, turkish) {
-        (0, _) => String::new(),
-        (n, true) => format!("Yaklaşık {} sözcük", thousands(n, '.')),
-        (n, false) => format!("About {} words", thousands(n, ',')),
+    let chapters = edition.sections.iter().filter(|s| s.kind == SectionKind::Chapter);
+    let count = |p: &Para| if own.in_characters { characters(p) } else { p.word_count() };
+    let words = match rounded(chapters.flat_map(|s| &s.paras).map(|p| count(p)).sum()) {
+        0 => String::new(),
+        n => own.length.replace("{n}", &thousands(n, own.thousands)),
     };
     let mut lines = 0;
     for (i, line) in contact.lines().chain(contact.is_empty().then_some("")).enumerate() {
@@ -161,9 +166,14 @@ fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
         body.line("Subtitle", None, subtitle);
     }
     if !author.is_empty() {
-        body.line("Author", None, &format!("{} {author}", if turkish { "Yazan:" } else { "by" }));
+        body.line("Author", None, &own.by.replace("{name}", author));
     }
     body.new_page();
+}
+
+/// With spaces, footnotes and tables, as programs count them.
+fn characters(p: &Para) -> usize {
+    p.readable().iter().map(|line| line.chars().count()).sum()
 }
 
 /// Editors want a round number: to the next thousand for novels, finer for short texts.
@@ -176,12 +186,12 @@ fn rounded(words: usize) -> usize {
     (words + step / 2) / step * step
 }
 
-fn thousands(n: usize, mark: char) -> String {
+fn thousands(n: usize, mark: &str) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(mark);
+            out.push_str(mark);
         }
         out.push(c);
     }
@@ -191,7 +201,7 @@ fn thousands(n: usize, mark: char) -> String {
 /// "Yılmaz / GECE TRENİ / ", before the page number.
 fn running_head(edition: &Edition) -> String {
     let title = title_of(edition);
-    let title = title.split_once(':').map_or(title, |(main, _)| main).trim();
+    let title = title.split_once([':', '：']).map_or(title, |(main, _)| main).trim();
     let mut short = String::new();
     for word in title.split_whitespace() {
         if !short.is_empty() {
@@ -202,7 +212,11 @@ fn running_head(edition: &Edition) -> String {
         }
         short.push_str(word);
     }
-    let surname = edition.info.author.split_whitespace().next_back().unwrap_or_default();
+    let author = edition.info.author.trim();
+    let surname = match family_first(edition.language) {
+        true => author,
+        false => author.split_whitespace().next_back().unwrap_or_default(),
+    };
     [surname, &lang::upper(edition.language, &short)]
         .iter()
         .filter(|s| !s.is_empty())
@@ -210,17 +224,49 @@ fn running_head(edition: &Edition) -> String {
         .collect()
 }
 
-/// The comments, and the part in which Word keeps whether they are resolved.
-fn comments(book: &Book, edition: &Edition, ids: &[CommentId]) -> (String, String) {
-    let author = match (edition.info.author.trim(), edition.language) {
-        ("", Language::Turkish) => "Yazar",
-        ("", _) => "Author",
-        (author, _) => author,
+/// The footnotes. The first two are the lines above them, which Word asks for.
+fn footnotes(notes: &[String]) -> String {
+    let mut o = format!("{HEAD}<w:footnotes {W}>");
+    for (id, kind) in [(-1, "separator"), (0, "continuationSeparator")] {
+        _ = write!(
+            o,
+            "<w:footnote w:type=\"{kind}\" w:id=\"{id}\"><w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr>\
+             <w:r><w:{kind}/></w:r></w:p></w:footnote>"
+        );
+    }
+    for (i, note) in notes.iter().enumerate() {
+        _ = write!(o, "<w:footnote w:id=\"{}\">{note}</w:footnote>", i + 1);
+    }
+    o.push_str("</w:footnotes>");
+    o
+}
+
+/// What a comment says, with the words of a footnote it is on and the change an editor made.
+fn said(edition: &Edition, c: &Comment, quote: &str) -> String {
+    let own = words(edition.language);
+    let marks = edition.language.quotes();
+    let quote =
+        if quote.is_empty() { String::new() } else { format!("{}{quote}{}", marks.open, marks.close) };
+    let change = match c.from.as_ref().and_then(|from| from.change.as_ref()) {
+        None => String::new(),
+        Some(Edit::Inserted) => own.inserted.into(),
+        Some(Edit::Deleted(text)) => own.deleted.replace("{text}", text),
     };
-    let initials: String = author.split_whitespace().filter_map(|w| w.chars().next()).collect();
+    let lines = [&quote, &change, &c.text];
+    lines.into_iter().filter(|l| !l.trim().is_empty()).map(|l| &**l).collect::<Vec<_>>().join("\n")
+}
+
+/// The comments, and the part in which Word keeps whether they are resolved.
+fn comments(book: &Book, edition: &Edition, remarks: &[Remarked]) -> (String, String) {
+    let missing = words(edition.language).author;
+    let writer = Some(edition.info.author.trim()).filter(|a| !a.is_empty()).unwrap_or(missing);
     let mut list = String::new();
     let mut states = String::new();
-    for (i, c) in ids.iter().enumerate().filter_map(|(i, id)| Some((i, book.comments.get(id)?))) {
+    let all = remarks.iter().enumerate();
+    for (i, c, quote) in all.filter_map(|(i, r)| Some((i, book.comments.get(&r.id)?, &r.quote))) {
+        let editor = c.from.as_ref().map(|from| from.author.trim()).filter(|a| !a.is_empty());
+        let author = editor.unwrap_or(writer);
+        let initials: String = author.split_whitespace().filter_map(|w| w.chars().next()).collect();
         let date = if is_date(&c.created) { format!(" w:date=\"{}:00\"", c.created) } else { String::new() };
         _ = write!(
             list,
@@ -230,7 +276,7 @@ fn comments(book: &Book, edition: &Edition, ids: &[CommentId]) -> (String, Strin
             escape(author),
             escape(&initials),
             i + 1,
-            body::text_runs("", &c.text),
+            text_runs(edition.language, "", &said(edition, c, quote)),
         );
         let done = u8::from(c.resolved);
         _ = write!(states, "<w15:commentEx w15:paraId=\"{:08X}\" w15:done=\"{done}\"/>", i + 1);
@@ -275,13 +321,14 @@ fn is_date(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loom_core::Language;
 
     #[test]
     fn word_counts_for_editors() {
         assert_eq!([0, 4, 87, 1_449, 84_600].map(rounded), [0, 0, 90, 1_400, 85_000]);
-        assert_eq!(thousands(85_000, '.'), "85.000");
-        assert_eq!(thousands(1_234_567, ','), "1,234,567");
-        assert_eq!(thousands(90, ','), "90");
+        assert_eq!(thousands(85_000, "."), "85.000");
+        assert_eq!(thousands(1_234_567, ","), "1,234,567");
+        assert_eq!(thousands(90, ","), "90");
     }
 
     #[test]

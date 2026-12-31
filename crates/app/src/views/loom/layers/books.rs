@@ -315,7 +315,7 @@ impl Layer for Books {
             let name = match line {
                 Lane::Books if self.books.iter().any(|b| b.number.is_some()) => tr("Books"),
                 Lane::Books => tr("Book"),
-                Lane::Parts => tr("Parts"),
+                Lane::Parts => tr("Parts##of a book"),
                 Lane::Chapters => tr("Chapters"),
                 Lane::Scenes => tr("Scenes"),
             };

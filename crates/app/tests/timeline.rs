@@ -173,7 +173,7 @@ fn rich() -> Book {
     }
     b.move_in_story(scenes[7], 0);
     b.move_in_story(scenes[10], 1);
-    b.structure = templates::structures(b.language).into_iter().next();
+    b.structure = templates::structures(|text| storyloom::i18n::tr_in(b.language, text)).into_iter().next();
     b.check();
     b
 }
@@ -650,7 +650,7 @@ fn long_names_and_missing_things_do_no_harm() {
         let n = b.node_mut(*id);
         (n.title, n.when, n.synopsis) = (long.clone(), long.clone(), long.clone());
     }
-    b.structure = templates::structures(b.language).into_iter().next();
+    b.structure = templates::structures(|text| storyloom::i18n::tr_in(b.language, text)).into_iter().next();
     b.structure.as_mut().unwrap().beats[0].name = long;
     b.trash_node(s[0]); // linked to another scene
     b.node_mut(s[1]).characters = [SheetId(9999)].into();
@@ -839,7 +839,7 @@ fn speed_of_the_timeline() {
         let id = b.new_id();
         b.links.push(Link { id, from: scenes[i * 3], to: scenes[(i * 3 + 7) % 600], note: "Neden".into() });
     }
-    b.structure = templates::structures(b.language).into_iter().nth(2);
+    b.structure = templates::structures(|text| storyloom::i18n::tr_in(b.language, text)).into_iter().nth(2);
     let mut h = open_at(b, vec2(1440.0, 900.0), |_, _| {});
     h.event(Event::PointerMoved(pos2(800.0, 600.0)));
     let mut run = |name: &str| {

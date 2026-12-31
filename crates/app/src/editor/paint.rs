@@ -7,6 +7,7 @@ use super::{
     selection::{Cursor, Part},
 };
 use crate::{
+    bidi,
     cx::Cx,
     i18n::tr,
     theme::{Theme, mix},
@@ -104,7 +105,8 @@ impl Editor {
         let s = shown.iter().find(|s| s.at == at)?;
         let composing = self.preedit.as_ref().filter(|_| self.cursor == Some(c));
         let byte = c.head.byte + composing.map_or(0, |p| p.1);
-        let (line, x) = s.laid.caret(byte, c.before);
+        let before = c.before || (composing.is_some_and(|p| p.1 > 0) && s.laid.is_mixed());
+        let (line, x) = s.laid.caret(byte, before);
         let kind = s.laid.para.kind;
         let base = origin.y + s.y + s.laid.lines[line].y + look.baseline(kind);
         let size = look.size(kind);
@@ -215,11 +217,8 @@ impl Editor {
             if s.at.para < range.end.para && kind != ParaKind::SceneBreak {
                 let (line, x) = laid.caret(len, false);
                 let min = at + vec2(x, laid.lines[line].y);
-                p.rect_filled(
-                    Rect::from_min_size(min, vec2(size * 0.35, laid.line_height)),
-                    0.0,
-                    t.selection,
-                );
+                let end = min + vec2(size * if laid.rtl { -0.35 } else { 0.35 }, laid.line_height);
+                p.rect_filled(Rect::from_two_pos(min, end), 0.0, t.selection);
             }
         }
 
@@ -227,6 +226,7 @@ impl Editor {
         if let Some(rect) = laid.image {
             picture(ui, cx, kind, rect.translate(at.to_vec2()), look.width, whole);
         }
+        let from_start = |x: f32| if laid.rtl { look.width - x } else { x };
         match kind {
             ParaKind::SceneBreak => {
                 let middle = pos2(look.px(at.x + look.width * 0.5), look.px(at.y + laid.line_height * 0.5));
@@ -237,13 +237,15 @@ impl Editor {
                 ornament(p, middle, size, t.accent);
             }
             ParaKind::Bullet => {
-                p.circle_filled(at + vec2(size * 1.05, base - size * 0.3), size * 0.13, t.accent);
+                p.circle_filled(at + vec2(from_start(size * 1.05), base - size * 0.3), size * 0.13, t.accent);
             }
             ParaKind::Numbered => {
                 let number = self.flow.slot(s.at).map_or(1, |s| s.number);
                 let mut format = look.format(kind, Style::default());
                 format.color = t.accent;
-                write(p, &format!("{number}."), format, at + vec2(size * 1.4, base), 1.0);
+                let (text, align) =
+                    if laid.rtl { (format!(".{number}"), 0.0) } else { (format!("{number}."), 1.0) };
+                write(p, &text, format, at + vec2(from_start(size * 1.4), base), align);
             }
             _ => {}
         }
@@ -270,13 +272,9 @@ impl Editor {
             if let Some(hint) = hint {
                 let mut format = look.format(kind, Style::default());
                 format.color = t.faint;
-                write(
-                    p,
-                    hint,
-                    format,
-                    at + vec2(laid.lines[0].stops[0].1 + 3.0, laid.lines[0].y + base),
-                    0.0,
-                );
+                let (aside, align) = if laid.rtl { (-3.0, 1.0) } else { (3.0, 0.0) };
+                let start = vec2(laid.lines[0].stops[0].1 + aside, laid.lines[0].y + base);
+                write(p, hint, format, at + start, align);
             }
         } else if cx.prefs.editor.spelling && here.is_none_or(|_| self.preedit.is_none()) {
             let typing = here.filter(|_| self.typing).map(|c| c.head.byte);
@@ -295,7 +293,7 @@ impl Editor {
 
 /// Text on a baseline. `align` is 0 for text to the right of the point, 1 to the left.
 fn write(p: &Painter, text: &str, format: TextFormat, at: Pos2, align: f32) -> f32 {
-    let galley = p.layout_job(LayoutJob::single_section(text.into(), format));
+    let galley = p.layout_job(LayoutJob::single_section(bidi::line(text).into_owned(), format));
     let base = galley.rows.first().and_then(|r| r.glyphs.first()).map_or(0.0, |g| g.pos.y);
     let width = galley.size().x;
     p.galley(pos2(at.x - width * align, at.y - base), galley, Color32::PLACEHOLDER);

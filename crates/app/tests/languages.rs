@@ -3,7 +3,7 @@
 //! `UPDATE=1 cargo test -p storyloom --test languages` collects the texts from the source into
 //! `lang/messages.json` and takes those out of the translations that nothing uses any more.
 
-use loom_core::Language;
+use loom_core::{Language, SheetKind, templates};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -46,15 +46,26 @@ fn literal(source: &str) -> Option<(String, &str)> {
 fn collect(source: &str, out: &mut BTreeSet<Vec<String>>) {
     // Texts in tests are not shown to anybody.
     let source = source.split("#[cfg(test)]\nmod tests {").next().unwrap_or_default();
-    for (call, texts) in
-        [("tr(", 1), ("tr!(", 1), ("msg!(", 1), ("edit(", 1), ("edit_run(", 1), ("count!(", 2)]
-    {
+    for (call, texts) in [
+        ("tr(", 1),
+        ("tr!(", 1),
+        ("tr_in(", 1),
+        ("msg!(", 1),
+        ("edit(", 1),
+        ("edit_run(", 1),
+        ("cx.field(", 1),
+        ("count!(", 2),
+    ] {
         for (at, _) in source.match_indices(call) {
             if source[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
                 continue;
             }
             let mut rest = source[at + call.len()..].trim_start();
             rest = rest.strip_prefix("cx, ").unwrap_or(rest);
+            // The first argument is something else.
+            if matches!(call, "cx.field(" | "tr_in(") {
+                rest = rest.split_once(',').map_or("", |r| r.1.trim_start());
+            }
             if texts == 2 {
                 rest = &rest[rest.find('"').unwrap_or(rest.len())..];
             }
@@ -72,6 +83,20 @@ fn collect(source: &str, out: &mut BTreeSet<Vec<String>>) {
     }
 }
 
+/// In the templates of the core every text in quotes is a message.
+fn templates(out: &mut BTreeSet<Vec<String>>) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/src/templates.rs");
+    let source = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
+    let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+    let code: Vec<&str> = source.lines().filter(|l| !l.trim_start().starts_with("//")).collect();
+    let code = code.join("\n");
+    let mut rest = code.as_str();
+    while let Some((text, after)) = rest.find('"').and_then(|at| literal(&rest[at..])) {
+        out.insert(vec![text]);
+        rest = after;
+    }
+}
+
 fn messages() -> BTreeSet<Vec<String>> {
     fn walk(dir: &Path, out: &mut BTreeSet<Vec<String>>) {
         for entry in fs::read_dir(dir).unwrap() {
@@ -85,6 +110,7 @@ fn messages() -> BTreeSet<Vec<String>> {
     }
     let mut out = BTreeSet::new();
     walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+    templates(&mut out);
     out
 }
 
@@ -173,4 +199,44 @@ fn every_text_is_in_every_language() {
     let n = wrong.len();
     wrong.truncate(60);
     assert!(n == 0, "{n} texts:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn structures_and_sheets_are_in_the_language_of_the_book() {
+    let say = |l| move |text| i18n::tr_in(l, text);
+    let names = |l| templates::structures(say(l)).into_iter().map(|s| s.name).collect::<Vec<_>>();
+    assert_eq!(names(Language::Turkish)[..2], ["Üç perde", "Kahramanın yolculuğu"]);
+    assert_eq!(names(Language::EnglishUk)[..2], ["Three acts", "Hero’s Journey"]);
+    for kind in [SheetKind::Character, SheetKind::Place, SheetKind::Note] {
+        let (tr, en) = (
+            templates::fields(kind, say(Language::Turkish)),
+            templates::fields(kind, say(Language::EnglishUs)),
+        );
+        assert!(tr.iter().zip(&en).all(|(t, e)| t.name != e.name && !e.name.contains("##")));
+    }
+    let hints = templates::structures(say(Language::Turkish)).into_iter().flat_map(|s| s.beats);
+    let english = templates::structures(say(Language::EnglishUs)).into_iter().flat_map(|s| s.beats);
+    assert!(hints.zip(english).all(|(t, e)| t.hint != e.hint && t.name != e.name));
+}
+
+#[test]
+fn one_and_several_are_the_same_sentence() {
+    let pairs: Vec<_> = messages().into_iter().filter(|m| m.len() == 2).collect();
+    assert!(pairs.len() > 40, "the collector finds them");
+    for pair in pairs {
+        let [one, many]: [&'static str; 2] = [0, 1].map(|i| &*pair[i].clone().leak());
+        // The large figures on the progress screen stand above their word.
+        let says = places(many).contains("n") || many.contains("##below a large number");
+        assert!(says, "“{many}” does not say how many");
+        let (mut fewer, mut all) = (places(one), places(many));
+        // "The chapter" needs no number.
+        fewer.remove("n");
+        all.remove("n");
+        assert_eq!(fewer, all, "{one}");
+        let said = |n| i18n::counted(n, one, many, &[]);
+        for (n, form) in [(0, many), (1, one), (2, many)] {
+            let plain = form.split("##").next().unwrap_or_default();
+            assert_eq!(said(n), plain.replace("{n}", &n.to_string()));
+        }
+    }
 }

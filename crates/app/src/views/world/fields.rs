@@ -1,7 +1,13 @@
 //! The facts of a sheet: a form of names and values she arranges herself.
 
 use super::{inline, one_line, outdent, typed};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{tr, tr_in},
+    icons,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
 use loom_core::{Book, Field, Language, SheetId, SheetKind, lang, templates};
 
@@ -64,7 +70,7 @@ impl Fields {
         let t = cx.theme;
         let Some(sheet) = cx.book.sheets.get(&id).cloned() else { return };
         ui.label(widgets::title(tr("Profile"), 17.0, t.text));
-        let suggested = names(&templates::fields(cx.book.language, sheet.kind));
+        let suggested = names(&templates::fields(sheet.kind, |text| tr_in(cx.book.language, text)));
         if sheet.fields.is_empty() {
             let what = match sheet.kind {
                 SheetKind::Character => tr("Facts to keep in mind while you write:"),

@@ -1,8 +1,8 @@
 //! What the author may want to look at before the book leaves the house.
 
 use super::formats::Format;
-use crate::i18n::{msg, tr};
-use crate::tree;
+use crate::i18n::{count, msg, tr};
+use crate::{tree, widgets};
 use loom_core::{Book, CommentId, Node, NodeId, NodeKind, ParaKind, Status, Text, TextRef};
 use loom_io::{
     Edition, SectionKind,
@@ -93,7 +93,7 @@ impl Survey {
             }
         }
 
-        let unprintable = unprintable(book, volume);
+        let unprintable = unprintable(book, volume, &crate::fonts::for_print());
         s.sign_after = unprintable.first().map(|u| u.after.clone()).unwrap_or_default();
         for found in unprintable {
             let place = match found.spot {
@@ -136,52 +136,64 @@ impl Survey {
             add(true, tr("The book has no title").into(), one(Place::Title));
         }
         if info.author.trim().is_empty() {
-            add(true, tr("The author's name is missing").into(), one(Place::Author));
+            add(true, tr("The author’s name is missing").into(), one(Place::Author));
         }
         if format == Format::Epub && info.cover.is_none_or(|id| !book.assets.contains_key(&id)) {
             add(true, tr("The e-book has no cover").into(), one(Place::Cover));
         }
         if !self.empty.is_empty() {
-            let text = count(self.empty.len(), tr("scene is empty"), tr("scenes are empty"));
+            let text = count!(self.empty.len(), "{n} scene is empty", "{n} scenes are empty");
             add(true, text, self.empty.clone());
         }
         if self.open_comments > 0 {
             let n = self.open_comments;
             let text = if format.has_comments() {
-                count(
+                count!(
                     n,
-                    tr("open comment will be visible in the document"),
-                    tr("open comments will be visible in the document"),
+                    "{n} open comment will be visible in the document",
+                    "{n} open comments will be visible in the document"
                 )
             } else {
-                count(n, tr("open comment"), tr("open comments"))
+                count!(n, "{n} open comment", "{n} open comments")
             };
             add(format.has_comments(), text, self.comments.clone());
         }
         if !self.signs.is_empty() && matches!(format, Format::Pdf | Format::Epub) {
             // The PDF brings its fonts along; an e-reader uses its own and may have the sign.
             let print = format == Format::Pdf;
-            let n = self.signs.len();
-            let mut text = if print {
-                count(n, tr("sign prints as an empty box"), tr("signs print as empty boxes"))
-            } else {
-                count(n, tr("sign may be missing on e-readers"), tr("signs may be missing on e-readers"))
+            let (n, word) = (self.signs.len(), &self.sign_after);
+            let text = match (print, word.is_empty()) {
+                (true, true) => {
+                    count!(n, "{n} sign prints as an empty box", "{n} signs print as empty boxes")
+                }
+                (true, false) => count!(
+                    n,
+                    "{n} sign prints as an empty box, after “{word}”",
+                    "{n} signs print as empty boxes, the first after “{word}”",
+                    word = word
+                ),
+                (false, true) => {
+                    count!(n, "{n} sign may be missing on e-readers", "{n} signs may be missing on e-readers")
+                }
+                (false, false) => count!(
+                    n,
+                    "{n} sign may be missing on e-readers, after “{word}”",
+                    "{n} signs may be missing on e-readers, the first after “{word}”",
+                    word = word
+                ),
             };
-            if !self.sign_after.is_empty() {
-                let after = if n == 1 { tr("after") } else { tr("the first after") };
-                text += &format!(", {after} “{}”", self.sign_after);
-            }
             add(print, text, self.with_signs.clone());
         }
         if self.scenes_left_out > 0 || !self.left_out.is_empty() {
-            let text = count(self.scenes_left_out, tr("scene is left out"), tr("scenes are left out"));
+            let text = count!(self.scenes_left_out, "{n} scene is left out", "{n} scenes are left out");
             add(false, text, self.left_out.clone());
         }
         if !self.unfinished.is_empty() {
-            let text = count(
+            let text = count!(
                 self.unfinished.len(),
-                tr("scene is not marked Done"),
-                tr("scenes are not marked Done"),
+                "{n} scene is not marked “{done}”",
+                "{n} scenes are not marked “{done}”",
+                done = widgets::status_name(Status::Done)
             );
             add(false, text, self.unfinished.clone());
         }
@@ -194,16 +206,12 @@ type Page = fn(NodeId) -> TextRef;
 
 /// The pages with a text of their own, in the order of the book.
 pub const PAGES: [(Page, &str); 5] = [
-    (TextRef::Copyright, msg!("Copyright")),
-    (TextRef::Dedication, msg!("Dedication")),
-    (TextRef::Epigraph, msg!("Epigraph")),
-    (TextRef::Acknowledgements, msg!("Acknowledgements")),
-    (TextRef::AboutAuthor, msg!("About the author")),
+    (TextRef::Copyright, msg!("Copyright##page of a book")),
+    (TextRef::Dedication, msg!("Dedication##page of a book")),
+    (TextRef::Epigraph, msg!("Epigraph##page of a book")),
+    (TextRef::Acknowledgements, msg!("Acknowledgements##page of a book")),
+    (TextRef::AboutAuthor, msg!("About the author##page of a book")),
 ];
-
-fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", crate::widgets::number(n), if n == 1 { one } else { many })
-}
 
 fn name(n: &Node) -> String {
     let named = [&n.title, &n.synopsis].into_iter().map(|s| s.trim()).find(|s| !s.is_empty());
@@ -241,10 +249,10 @@ mod tests {
             texts(&b, Format::Epub),
             [
                 "The book has no title",
-                "The author's name is missing",
+                "The author’s name is missing",
                 "The e-book has no cover",
                 "1 scene is empty",
-                "1 scene is not marked Done"
+                "1 scene is not marked “Done”"
             ]
         );
         assert_eq!(texts(&b, Format::Pdf).len(), 4);
@@ -267,11 +275,12 @@ mod tests {
 
     #[test]
     fn signs_without_a_letter_in_the_fonts_are_named_with_their_scenes() {
+        crate::fonts::fix(&[]);
         let mut b = Book::new("Işık", "Ela", Language::Turkish);
         let (v, scene) = (b.first(), b.scenes()[0]);
         b.node_mut(scene).title = "Mesaj".into();
         b.node_mut(scene).text = "“Şimdi…” 🙂\nâ — 漢 🙂".into();
-        b.volume_mut(v).info.author = "Ela ॐ".into();
+        b.volume_mut(v).info.author = "Ela ཨ".into();
         b.volume_mut(v).matter.epigraph = "漢".into();
         let find = |b: &Book, format| {
             let checks = Survey::of(b, v).checks(b, v, format);
@@ -301,6 +310,7 @@ mod tests {
         assert_eq!(find(&b, Format::Pdf).unwrap().text, "1 sign prints as an empty box, after “Şimdi”");
         b.node_mut(scene).text = "🙂".into();
         assert_eq!(find(&b, Format::Pdf).unwrap().text, "1 sign prints as an empty box");
+        assert_eq!(find(&b, Format::Epub).unwrap().text, "1 sign may be missing on e-readers");
     }
 
     #[test]
@@ -325,5 +335,56 @@ mod tests {
         b.node_mut(chapter).exclude = true;
         assert_eq!(texts(&b, Format::Text), ["2 scenes are left out"]);
         assert!(!Survey::of(&b, b.first()).has_story);
+    }
+
+    #[test]
+    fn one_and_several_of_everything() {
+        let b = Book::new("Tuz", "Ela", Language::Turkish);
+        let lines = |n: usize, word: &str, format| {
+            let places = vec![(Place::Title, String::new()); n];
+            let survey = Survey {
+                empty: places.clone(),
+                unfinished: places,
+                open_comments: n,
+                scenes_left_out: n,
+                signs: ["☃", "♞"].map(String::from).into_iter().take(n).collect(),
+                sign_after: word.into(),
+                ..Survey::default()
+            };
+            let checks = survey.checks(&b, b.first(), format);
+            checks.into_iter().map(|c| c.text).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            lines(1, "kar", Format::Pdf),
+            [
+                "1 scene is empty",
+                "1 open comment",
+                "1 sign prints as an empty box, after “kar”",
+                "1 scene is left out",
+                "1 scene is not marked “Done”"
+            ]
+        );
+        assert_eq!(
+            lines(2, "kar", Format::Pdf),
+            [
+                "2 scenes are empty",
+                "2 open comments",
+                "2 signs print as empty boxes, the first after “kar”",
+                "2 scenes are left out",
+                "2 scenes are not marked “Done”"
+            ]
+        );
+        let has = |n, word, format, line: &str| {
+            let all = lines(n, word, format);
+            assert!(all.iter().any(|l| l == line), "{line}: {all:?}");
+        };
+        has(1, "", Format::Pdf, "1 sign prints as an empty box");
+        has(2, "", Format::Pdf, "2 signs print as empty boxes");
+        has(1, "", Format::Epub, "1 sign may be missing on e-readers");
+        has(2, "", Format::Epub, "2 signs may be missing on e-readers");
+        has(1, "kar", Format::Epub, "1 sign may be missing on e-readers, after “kar”");
+        has(2, "kar", Format::Epub, "2 signs may be missing on e-readers, the first after “kar”");
+        has(1, "", Format::Manuscript, "1 open comment will be visible in the document");
+        has(2, "", Format::Manuscript, "2 open comments will be visible in the document");
     }
 }

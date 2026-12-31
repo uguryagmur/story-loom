@@ -20,6 +20,8 @@ pub struct Prefs {
     pub theme: ThemeKind,
     pub scale: f32,
     pub author: String,
+    /// Of the menus. The program fills it at the first start; see [`Prefs::interface_language`].
+    pub interface: Option<Language>,
     /// Of the last new book.
     pub language: Language,
     pub recent: Vec<Recent>,
@@ -118,6 +120,7 @@ impl Default for Prefs {
             theme: ThemeKind::default(),
             scale: 1.0,
             author: String::new(),
+            interface: None,
             language: Language::default(),
             recent: vec![],
             editor: EditorPrefs::default(),
@@ -197,6 +200,11 @@ impl Prefs {
         fs::rename(new, dir.join(FILE))
     }
 
+    /// The language of the menus.
+    pub fn interface_language(&self) -> Language {
+        self.interface.unwrap_or(Language::EnglishUs)
+    }
+
     pub fn recent(&self, path: &Path) -> Option<&Recent> {
         self.recent.iter().find(|r| same(&r.path, path))
     }
@@ -238,7 +246,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("new folder");
         assert_eq!(Prefs::load(&data), Prefs::default());
-        let mut prefs = Prefs { author: "Işıl".into(), scale: 1.2, ..Prefs::default() };
+        let interface = Some(Language::Turkish);
+        let mut prefs = Prefs { author: "Işıl".into(), scale: 1.2, interface, ..Prefs::default() };
         prefs.opened(Path::new("/books/Kış.loom"), "2027-01-31T18:20".into());
         prefs.save(&data, &Prefs::default()).unwrap();
         assert_eq!(Prefs::load(&data), prefs);
@@ -297,6 +306,7 @@ mod tests {
     fn settings_of_another_version_of_the_loom_are_read() {
         let old: Prefs =
             serde_json::from_str(r#"{ "loom": { "hidden": ["notes"], "by_length": true } }"#).unwrap();
+        assert_eq!((old.interface, old.interface_language()), (None, Language::EnglishUs));
         assert!(old.loom.by_length && old.loom.hidden.contains("notes") && old.loom.order.is_empty());
         let new =
             r#"{ "loom": { "order": ["weather"], "folded": ["weather"], "rhythm": "moon", "sky": 3 } }"#;

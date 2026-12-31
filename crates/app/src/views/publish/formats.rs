@@ -1,6 +1,10 @@
 //! What the book can become, the measures of its pages, the name of the file, and writing it.
 
-use crate::{i18n::tr, icons};
+use crate::{
+    fonts,
+    i18n::{tr, tr_in},
+    icons,
+};
 use eframe::egui::{Vec2, vec2};
 use loom_core::{Book, Language, NodeId};
 use loom_io::{
@@ -110,7 +114,7 @@ impl Format {
             Self::Epub => {
                 export::epub(book, volume, &jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
             }
-            Self::Pdf => export::pdf(book, volume, pdf),
+            Self::Pdf => export::pdf(book, volume, pdf, &fonts::for_print()),
             Self::Markdown => Ok(export::markdown(book, volume).into_bytes()),
             Self::Text => Ok(export::text(book, volume).into_bytes()),
         }
@@ -121,8 +125,7 @@ impl Format {
         let info = &book.volume(volume).info;
         let title = match clean(&info.title) {
             t if !t.is_empty() => t,
-            _ if book.language == Language::Turkish => "Adsız".into(),
-            _ => "Untitled".into(),
+            _ => tr_in(book.language, "Untitled##name of a file with a book").into(),
         };
         let author = clean(&info.author);
         let name = match self {
@@ -214,7 +217,18 @@ pub fn reason(e: &io::Error) -> String {
         _ if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) => {
             tr("The file is open in another program. Close it there and try again.").into()
         }
-        _ => format!("{} {e}", tr("The computer says:")),
+        _ => tr!("The computer says: {reason}", reason = e),
+    }
+}
+
+/// Why the content of a file could not be made, for the author.
+pub fn problem(e: &IoError) -> String {
+    let (IoError::Unreadable(why) | IoError::Failed(why)) = e;
+    match why.as_str() {
+        "an image is missing in the book" => {
+            tr("A picture is missing in the book. Take it out of the text or add it again.").into()
+        }
+        _ => tr!("The file could not be made: {reason}", reason = why),
     }
 }
 
@@ -429,6 +443,13 @@ mod tests {
         let gone = write(&dir.path().join("gone/a.pdf"), b"x").unwrap_err();
         assert!(reason(&gone).contains("does not exist"));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "nothing is left behind");
+    }
+
+    #[test]
+    fn what_goes_wrong_is_said_in_sentences() {
+        let missing = IoError::Failed("an image is missing in the book".into());
+        assert!(problem(&missing).starts_with("A picture is missing in the book."));
+        assert_eq!(problem(&IoError::Failed("x".into())), "The file could not be made: x");
     }
 
     #[test]

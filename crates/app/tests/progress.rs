@@ -143,7 +143,7 @@ fn the_numbers_of_the_book() {
     let chart = h.get_by_label("Words of the last weeks").rect();
     h.hover_at(chart.right_center() - vec2(60.0, 0.0));
     h.run_steps(40);
-    assert!(shows(&h, "7 written, 4 taken out"));
+    assert!(shows(&h, "7 words written, 4 words deleted"));
     let s = session(&mut h);
     s.book.node_mut(scene).text = "bir iki üç dört beş altı yedi sekiz dokuz on".into();
     s.revision += 1;

@@ -173,7 +173,7 @@ fn whoever_is_selected_stays_when_few_are_shown() {
     click(&mut h, "Show all 150");
     assert!(there(&mut h, few) && there(&mut h, rare));
     click(&mut h, "Kişi 1");
-    click(&mut h, "Show the most present");
+    click(&mut h, "Show fewer people");
     assert!(there(&mut h, few) && there(&mut h, rare));
     click(&mut h, "Weave");
     assert!(there(&mut h, rare));

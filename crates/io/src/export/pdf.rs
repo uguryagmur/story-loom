@@ -1,3 +1,4 @@
+mod bidi;
 mod breaks;
 mod design;
 mod draw;
@@ -5,13 +6,19 @@ mod flow;
 mod fonts;
 mod hyphen;
 mod layout;
+mod line;
 mod para;
 mod picture;
+mod screen;
+mod script;
 mod signs;
+mod table;
+mod text;
+mod word;
 
 pub use signs::{Spot, Unprintable, unprintable};
 
-use crate::{Edition, IoError};
+use crate::{Edition, FontFile, IoError};
 use loom_core::{Book, NodeId};
 
 /// Width and height in points (1/72 inch).
@@ -56,12 +63,19 @@ impl Default for PdfOptions {
     }
 }
 
-/// A print-ready book: mirrored margins, chapters on right-hand pages, page numbers, running
-/// heads, hyphenation in the language of the book, embedded fonts.
-pub fn pdf(book: &Book, volume: NodeId, options: &PdfOptions) -> Result<Vec<u8>, IoError> {
+/// A print-ready book: mirrored margins, chapters on right-hand pages (in Arabic left-hand ones),
+/// page numbers, running heads, footnotes, hyphenation in the language of the book, embedded fonts.
+///
+/// `fonts` are those of the computer for Chinese, Japanese and Korean; the program has all others.
+pub fn pdf(
+    book: &Book,
+    volume: NodeId,
+    options: &PdfOptions,
+    fonts: &[FontFile],
+) -> Result<Vec<u8>, IoError> {
     let edition = Edition::of(book, volume);
-    let design = design::Design::new(options)?;
-    let fonts = fonts::Fonts::new(edition.language)
+    let design = design::Design::new(options, edition.language)?;
+    let fonts = fonts::Fonts::new(edition.language, fonts)
         .ok_or_else(|| IoError::Failed("the fonts of the program are damaged".into()))?;
     let layout = layout::lay_out(book, &edition, &design, &fonts)?;
     draw::write(layout, &fonts, &edition.info)

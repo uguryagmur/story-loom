@@ -1,7 +1,9 @@
 //! Selected words that are carried to another place with the mouse.
 
 use super::{
-    Cursor, Editor, edit,
+    Cursor, Editor,
+    breaks::stands_alone,
+    edit,
     selection::{Part, join},
 };
 use crate::cx::Cx;
@@ -104,12 +106,12 @@ fn around(t: &Text, at: Pos) -> (Option<char>, Option<char>) {
     (before.chars().next_back(), after.chars().next())
 }
 fn in_word(c: Option<char>) -> bool {
-    c.is_some_and(char::is_alphanumeric)
+    c.is_some_and(|c| c.is_alphanumeric() && !stands_alone(c))
 }
 
 /// Whether a range begins and ends with whole words.
 fn is_whole(t: &Text, r: &Range<Pos>) -> bool {
-    let cut = |at| matches!(around(t, at), (Some(a), Some(b)) if a.is_alphanumeric() && b.is_alphanumeric());
+    let cut = |at| matches!(around(t, at), (a, b) if in_word(a) && in_word(b));
     !cut(r.start) && !cut(r.end)
 }
 
@@ -135,8 +137,10 @@ fn put(t: &mut Text, at: Pos, words: &Text, whole: bool) -> Range<Pos> {
     let (first, last) = (around(&words, words.start()).1, around(&words, words.end()).0);
     let (before, after) = around(t, at);
     let mut start = at;
-    let closing = |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '…' | '”' | '’' | ')');
-    if whole && in_word(first) && before.is_some_and(|c| c.is_alphanumeric() || closing(c)) {
+    let closing = |c: char| {
+        matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '…' | '”' | '’' | ')' | '»' | '،' | '؛' | '؟' | '।')
+    };
+    if whole && in_word(first) && (in_word(before) || before.is_some_and(closing)) {
         words.insert(words.start()..words.start(), " ", Format::default());
         start.byte += 1;
     }

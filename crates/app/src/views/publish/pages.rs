@@ -5,7 +5,7 @@ use crate::{
     clock,
     cx::Cx,
     editor::{Editor, Layout},
-    i18n::tr,
+    i18n::{count, tr, tr_in},
     icons,
     theme::Theme,
     widgets,
@@ -38,13 +38,13 @@ impl Pages {
             let matter = &cx.book.volume(volume).matter;
             (matter.title_page, matter.contents)
         };
-        if row_switch(ui, &t, tr("Title page"), &mut title) {
+        if row_switch(ui, &t, tr("Title page##page of a book"), &mut title) {
             cx.edit("title page", |b| b.volume_mut(volume).matter.title_page = title);
         }
         for (page, name) in &PAGES[..3] {
             self.page(ui, cx, page(volume), tr(name));
         }
-        if row_switch(ui, &t, tr("Contents"), &mut contents) {
+        if row_switch(ui, &t, tr("Contents##table of contents"), &mut contents) {
             cx.edit("contents", |b| b.volume_mut(volume).matter.contents = contents);
         }
         story(ui, cx.book, volume, &t);
@@ -124,7 +124,7 @@ fn header(ui: &mut Ui, t: &Theme, name: &str, text: &Text, open: bool) -> Respon
     );
     let start = text.paras().iter().map(|p| p.text.trim()).find(|s| !s.is_empty());
     if !open {
-        let (words, color) = start.map_or((tr("Empty"), t.faint), |s| (s, t.muted));
+        let (words, color) = start.map_or((tr("Empty##a page"), t.faint), |s| (s, t.muted));
         let room = rect.right() - 12.0 - end - 16.0;
         let line = widgets::line(ui, widgets::text(words, 12.5, 400.0, color), room);
         widgets::paint_line(ui, rect.right() - 12.0 - line.size().x, y, line);
@@ -142,7 +142,7 @@ fn row_switch(ui: &mut Ui, t: &Theme, name: &str, on: &mut bool) -> bool {
 fn story(ui: &mut Ui, book: &Book, volume: NodeId, t: &Theme) {
     let chapters =
         book.walk_in(volume).iter().filter(|(_, id)| book.node(*id).kind == NodeKind::Chapter).count();
-    let count = format!("{chapters} {}", if chapters == 1 { tr("chapter") } else { tr("chapters") });
+    let count = count!(chapters, "{n} chapter", "{n} chapters");
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
     let band = rect.shrink2(vec2(0.0, 4.0));
     ui.painter().rect_filled(band, 8.0, t.selection.gamma_multiply(0.6));
@@ -157,24 +157,15 @@ fn story(ui: &mut Ui, book: &Book, volume: NodeId, t: &Theme) {
 
 /// The usual words of a copyright page.
 fn copyright(info: &Info, language: Language, year: &str) -> Text {
-    let turkish = language == Language::Turkish;
     let author = match info.author.trim() {
-        "" if turkish => "Yazarın adı",
-        "" => "Name of the author",
+        "" => tr_in(language, "Name of the author##in the copyright of a book"),
         name => name,
     };
-    let mut parts = vec![format!("© {year} {author}")];
-    parts.extend(if turkish {
-        [
-            "Tüm hakları saklıdır. Bu kitabın hiçbir bölümü, tanıtım amacıyla yapılacak kısa alıntılar dışında, hak sahibinin yazılı izni olmadan çoğaltılamaz, yayımlanamaz ve dağıtılamaz.".into(),
-            "Bu kitap bir kurgu eseridir. Kişiler, yerler ve olaylar yazarın hayal gücünün ürünüdür; gerçek kişi ve olaylarla benzerlikler rastlantıdır.".into(),
-        ]
-    } else {
-        [
-            String::from("All rights reserved. No part of this book may be reproduced, published or distributed without written permission from the copyright holder, except for brief quotations in reviews."),
-            "This is a work of fiction. Names, characters, places and events are products of the author’s imagination. Any resemblance to real people or events is a coincidence.".into(),
-        ]
-    });
+    let mut parts = vec![
+        format!("© {year} {author}"),
+        tr_in(language, "All rights reserved. No part of this book may be reproduced, published or distributed without written permission from the copyright holder, except for brief quotations in reviews.").into(),
+        tr_in(language, "This is a work of fiction. Names, characters, places and events are products of the author’s imagination. Any resemblance to real people or events is a coincidence.").into(),
+    ];
     if !info.publisher.trim().is_empty() {
         parts.push(info.publisher.trim().into());
     }

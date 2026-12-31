@@ -2,7 +2,13 @@
 //! tell when something is switched off or selected.
 
 use super::{LoomView, card, layer::Target};
-use crate::{cx::Cx, i18n::tr, icons, theme::Theme, tree, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{count, tr},
+    icons,
+    theme::Theme,
+    tree, widgets,
+};
 use eframe::egui::*;
 use loom_core::{NodeId, moment::Order, story::Story};
 
@@ -159,10 +165,11 @@ impl LoomView {
             }
         } else {
             let on = switches.iter().filter(|b| b.on).count();
-            let label = if on == switches.len() {
-                format!("{on} {}", tr("books"))
+            let all = switches.len();
+            let label = if on == all {
+                count!(all, "{n} book", "{n} books")
             } else {
-                format!("{on} {} {} {}", tr("of"), switches.len(), tr("books"))
+                count!(all, "{on} of {n} book", "{on} of {n} books", on = on)
             };
             let width = room.min(134.0);
             let button = widgets::dropdown(ui, &t, icons::LIBRARY, tr("Books to show"), &label, width);
@@ -225,23 +232,22 @@ impl LoomView {
         ui.spacing_mut().item_spacing.x = 6.0;
         if let Some((label, color)) = self.selected.and_then(|target| self.what(cx, story, target)) {
             let sign = |p: &Painter, at: Pos2| _ = p.circle_filled(at, 4.5, color.unwrap_or(t.accent));
-            if pill(&mut ui, &t, sign, &label, tr("Let go")).clicked() {
+            if pill(&mut ui, &t, sign, &label, tr("Let go##of what is selected")).clicked() {
                 self.selected = None;
             }
         }
         let off = |p: &Painter, at: Pos2| {
             p.text(at, Align2::CENTER_CENTER, icons::EYE_OFF, FontId::proportional(13.0), t.muted);
         };
-        let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         if !self.hidden.is_empty() {
-            let label = count(self.hidden.len(), tr("book hidden"), tr("books hidden"));
+            let label = count!(self.hidden.len(), "{n} book hidden", "{n} books hidden");
             if pill(&mut ui, &t, off, &label, tr("Show all books")).clicked() {
                 self.hidden.clear();
             }
         }
         let layers = self.rows.iter().skip(1).filter(|r| !Self::shows(cx.prefs, &*r.layer)).count();
         if layers > 0 {
-            let label = count(layers, tr("layer hidden"), tr("layers hidden"));
+            let label = count!(layers, "{n} layer hidden", "{n} layers hidden");
             if pill(&mut ui, &t, off, &label, tr("Show all layers")).clicked() {
                 cx.prefs.loom.hidden.clear();
             }
@@ -253,7 +259,7 @@ impl LoomView {
         let t = &cx.theme;
         let scenes = |name: &str, n: usize| {
             let name = if name.trim().is_empty() { tr("Without a name") } else { name };
-            format!("{name} · {} {}", widgets::number(n), if n == 1 { tr("scene") } else { tr("scenes") })
+            format!("{name} · {}", count!(n, "{n} scene", "{n} scenes"))
         };
         Some(match target {
             Target::Node(id) => {
@@ -287,14 +293,20 @@ impl LoomView {
 fn order(ui: &mut Ui, cx: &mut Cx, wide: bool) {
     let t = cx.theme;
     // From right to left, like the row they are in.
-    let orders = [(Order::Reading, "", tr("As read")), (Order::Story, "", tr("As it happens"))];
+    let orders = [
+        (Order::Reading, "", tr("As read##order of the scenes")),
+        (Order::Story, "", tr("As it happens##order of the scenes")),
+    ];
     if wide {
         widgets::segmented(ui, &t, &mut cx.nav.playhead.order, &orders);
         return;
     }
     let now = cx.nav.playhead.order;
     let label = orders.iter().find(|o| o.0 == now).map_or("", |o| o.2);
-    let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, 126.0);
+    let words = widgets::line(ui, widgets::text(label, 13.0, 500.0, t.text), f32::INFINITY).size().x;
+    let most = if ui.available_width() > 400.0 { 180.0 } else { 126.0 };
+    let width = (words + 36.0).clamp(100.0, most);
+    let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, width);
     widgets::menu(&button, 160.0, |ui| {
         for (order, _, label) in orders.into_iter().rev() {
             if widgets::menu_choice(ui, &t, "", label, order == now).clicked() {
@@ -323,7 +335,7 @@ fn layer_switch(ui: &mut Ui, t: &Theme, icon: &str, name: &str, on: bool, named:
     if let Some(line) = line {
         widgets::paint_line(ui, rect.left() + 28.0, rect.center().y, line);
     }
-    let label = format!("{}: {name}", tr("Layer"));
+    let label = tr!("Layer: {name}", name = name);
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, &label));
     r
 }

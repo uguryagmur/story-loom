@@ -4,7 +4,7 @@
 use crate::{
     cx::{Cx, View},
     filter_bar::submenu,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::{Theme, mix},
     tree, widgets,
@@ -44,13 +44,22 @@ impl Length {
     }
     /// "12,345 of 80,000 words"
     pub fn spoken(self) -> String {
-        let words = widgets::number(self.words);
         match self.goal {
-            Some(goal) => format!("{words} {} {} {}", tr("of"), widgets::number(goal), tr("words")),
-            None if self.words == 1 => format!("1 {}", tr("word")),
-            None => format!("{words} {}", tr("words")),
+            Some(goal) => words_of(&widgets::number(self.words), goal),
+            None => words(self.words),
         }
     }
+}
+
+pub fn words(n: usize) -> String {
+    count!(n, "{n} word", "{n} words")
+}
+/// "12,345 of 80,000 words"
+pub fn words_of(written: &str, goal: usize) -> String {
+    count!(goal, "{written} of {n} word", "{written} of {n} words", written = written)
+}
+pub fn scenes(n: usize) -> String {
+    count!(n, "{n} scene", "{n} scenes")
 }
 
 /// Shows the pages, details and formats of a book.
@@ -104,13 +113,11 @@ impl Farewell {
             self.0 = None;
             return None;
         };
-        let head = format!("{} “{}”", tr("Move to the trash:"), tree::name(cx.book, row.id, row.number));
-        let body = format!(
-            "{} {}, {}. {}",
-            tr("The book goes there with everything in it:"),
-            scenes(cx.book.scenes_in(row.id).len()),
-            Length { goal: None, ..Length::of(cx, row.id) }.spoken(),
-            tr("Until you empty the trash, you can bring it back.")
+        let head = tr!("Move “{name}” to the trash?", name = tree::name(cx.book, row.id, row.number));
+        let body = tr!(
+            "The book goes there with everything in it: {scenes}, {words}. Until you empty the trash, you can bring it back.",
+            scenes = scenes(cx.book.scenes_in(row.id).len()),
+            words = words(cx.counts.words(cx.book, row.id))
         );
         let yes = widgets::confirm(ctx, &cx.theme, "trash-book", &head, &body, tr("Move to trash"))?;
         self.0 = None;
@@ -118,14 +125,18 @@ impl Farewell {
     }
 }
 
-pub fn scenes(n: usize) -> String {
-    format!("{n} {}", if n == 1 { tr("scene") } else { tr("scenes") })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sample;
+
+    #[test]
+    fn lengths_are_whole_sentences() {
+        let spoken = |words, goal| Length { words, goal }.spoken();
+        assert_eq!([spoken(1, None), spoken(1234, None)], ["1 word", "1,234 words"]);
+        assert_eq!([spoken(0, Some(1)), spoken(1, Some(80_000))], ["0 of 1 word", "1 of 80,000 words"]);
+        assert_eq!([scenes(1), scenes(2)], ["1 scene", "2 scenes"]);
+    }
 
     #[test]
     fn books_have_the_numbers_of_the_list() {

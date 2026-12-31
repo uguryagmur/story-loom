@@ -11,7 +11,7 @@ mod specimen;
 
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{self, count, tr},
     icons,
     theme::{self, Theme},
     widgets,
@@ -25,7 +25,10 @@ use loom_core::{Book, NodeId};
 use loom_io::export::{PaperSize, PdfOptions, PdfTheme};
 use pages::Pages;
 use specimen::Viewer;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 /// Below this width the details are a tab and not a panel.
 const NARROW: f32 = 860.0;
@@ -156,7 +159,7 @@ impl PublishView {
                 |ui| {
                     let mut tab = self.on_side.then_some(self.side);
                     let tabs = [
-                        (None, tr("Export")),
+                        (None, tr("Export##noun: a tab")),
                         (Some(Side::Details), tr("Book details")),
                         (Some(Side::Pages), tr("Pages around the story")),
                     ];
@@ -209,7 +212,7 @@ impl PublishView {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(widgets::title(tr("Publish"), 26.0, t.text));
+                            ui.label(widgets::title(tr("Publish##verb: a screen"), 26.0, t.text));
                             let body = tr("Choose what you need. The layout is done for you.");
                             ui.label(widgets::text(body, 14.0, 400.0, t.muted));
                         });
@@ -231,10 +234,12 @@ impl PublishView {
         let gap = 12.0;
         let columns = if ui.available_width() > 600.0 { 3 } else { 2 };
         let width = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32;
+        let height = Format::ALL.iter().map(|f| card_height(ui, t, *f, width)).fold(0.0, f32::max);
         for row in Format::ALL.chunks(columns) {
             ui.horizontal(|ui| {
                 for format in row {
-                    if card(ui, t, *format, self.format == *format, width).clicked() && self.format != *format
+                    let size = vec2(width, height);
+                    if card(ui, t, *format, self.format == *format, size).clicked() && self.format != *format
                     {
                         self.format = *format;
                         if !matches!(self.export, Some(Export::Working(_))) {
@@ -323,14 +328,16 @@ impl PublishView {
                 }
             }
         });
-        widgets::section(ui, &t, &format!("{} · {} pt", tr("Text size"), self.pdf.font_size));
+        let half = usize::from(self.pdf.font_size.fract() != 0.0);
+        let size = i18n::decimal(self.pdf.font_size.into(), half);
+        widgets::section(ui, &t, &tr!("Text size · {size} pt", size = size));
         let sizes = [
-            (10.0, "", tr("Small")),
-            (11.0, "", tr("Normal")),
-            (12.5, "", tr("Large")),
+            (10.0, "", tr("Small##size")),
+            (11.0, "", tr("Normal##size")),
+            (12.5, "", tr("Large##size")),
             (16.0, "", tr("Large print")),
         ];
-        widgets::segmented(ui, &t, &mut self.pdf.font_size, &sizes);
+        widgets::choice(ui, &t, tr("Text size"), &mut self.pdf.font_size, &sizes);
     }
 
     fn start(&mut self, ctx: &Context, cx: &mut Cx) {
@@ -346,7 +353,7 @@ impl PublishView {
         self.folder = path.parent().map(Path::to_owned);
         let (book, pdf): (Book, PdfOptions) = (cx.book.clone(), self.pdf);
         self.export = Some(Export::Working(Job::start(ctx, move || {
-            let bytes = format.make(&book, volume, &pdf).map_err(|e| e.to_string())?;
+            let bytes = format.make(&book, volume, &pdf).map_err(|e| formats::problem(&e))?;
             formats::write(&path, &bytes).map_err(|e| formats::reason(&e))?;
             let pages = if format == Format::Pdf { formats::pages(&bytes) } else { None };
             Ok(Saved { path, pages })
@@ -358,15 +365,11 @@ impl PublishView {
             Some(Export::Done(saved)) => {
                 let name = saved.path.file_name().unwrap_or_default().to_string_lossy();
                 let head = match saved.pages {
-                    Some(n) => format!(
-                        "{name} · {} {}",
-                        widgets::number(n),
-                        if n == 1 { tr("page") } else { tr("pages") }
-                    ),
+                    Some(n) => format!("{name} · {}", count!(n, "{n} page", "{n} pages")),
                     None => name.into_owned(),
                 };
                 let folder = saved.path.parent().unwrap_or(&saved.path).to_string_lossy();
-                (icons::CIRCLE_CHECK, t.good, head, format!("{} {folder}", tr("Saved in")))
+                (icons::CIRCLE_CHECK, t.good, head, tr!("Saved in {folder}", folder = folder))
             }
             Some(Export::Failed(why)) => {
                 (icons::CIRCLE_ALERT, t.danger, tr("The file was not saved").into(), why.clone())
@@ -462,10 +465,35 @@ fn right(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.with_layout(Layout::right_to_left(Align::Center), add);
 }
 
-/// One of the things the book can become. A narrow card has only its name.
-fn card(ui: &mut Ui, t: &Theme, format: Format, on: bool, width: f32) -> Response {
-    let small = width < 226.0;
-    let (rect, r) = ui.allocate_exact_size(vec2(width, if small { 62.0 } else { 100.0 }), Sense::click());
+/// A card narrower than this has only the name of its format.
+const FULL_CARD: f32 = 226.0;
+/// From the top of a card to its name, below the icon.
+const CARD_HEAD: f32 = 39.0;
+
+/// The name and the purpose of a format, as they stand on a card of this width.
+fn card_texts(ui: &Ui, t: &Theme, format: Format, width: f32) -> [Arc<Galley>; 2] {
+    let small = width < FULL_CARD;
+    let set = |s: &str, size, weight, color| {
+        let s = WidgetText::from(widgets::text(s, size, weight, color));
+        let room = width - if small { 58.0 } else { 28.0 };
+        s.into_galley(ui, Some(TextWrapMode::Wrap), room, TextStyle::Body)
+    };
+    let name = set(format.name(), if small { 13.0 } else { 13.5 }, 600.0, t.text);
+    [name, set(format.purpose(), 12.0, 400.0, t.muted)]
+}
+/// High enough for all lines, however long the words of a language are.
+fn card_height(ui: &Ui, t: &Theme, format: Format, width: f32) -> f32 {
+    let [name, purpose] = card_texts(ui, t, format, width).map(|g| g.size().y);
+    if width < FULL_CARD {
+        (name + 24.0).max(62.0)
+    } else {
+        (CARD_HEAD + name + 2.0 + purpose + 12.0).max(100.0)
+    }
+}
+/// One of the things the book can become.
+fn card(ui: &mut Ui, t: &Theme, format: Format, on: bool, size: Vec2) -> Response {
+    let small = size.x < FULL_CARD;
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     let how = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
     let edge =
         if on { Stroke::new(1.8, t.accent) } else { Stroke::new(1.0, theme::mix(t.line, t.faint, how)) };
@@ -477,13 +505,9 @@ fn card(ui: &mut Ui, t: &Theme, format: Format, on: bool, width: f32) -> Respons
     let icon = |at, align| {
         ui.painter().text(at, align, format.icon(), FontId::proportional(20.0), color);
     };
-    let set = |s: &str, size, weight, color, width| {
-        let s = WidgetText::from(widgets::text(s, size, weight, color));
-        s.into_galley(ui, Some(TextWrapMode::Wrap), width, TextStyle::Body)
-    };
+    let [name, purpose] = card_texts(ui, t, format, size.x);
     if small {
         icon(inner.left_center(), Align2::LEFT_CENTER);
-        let name = set(format.name(), 13.0, 600.0, t.text, inner.width() - 30.0);
         ui.painter().galley(pos2(inner.left() + 30.0, inner.center().y - name.size().y / 2.0), name, t.text);
     } else {
         icon(inner.left_top(), Align2::LEFT_TOP);
@@ -491,11 +515,9 @@ fn card(ui: &mut Ui, t: &Theme, format: Format, on: bool, width: f32) -> Respons
             let font = FontId::proportional(15.0);
             ui.painter().text(inner.right_top(), Align2::RIGHT_TOP, icons::CIRCLE_CHECK, font, t.accent);
         }
-        let name = set(format.name(), 13.5, 600.0, t.text, inner.width());
-        let top = inner.top() + 27.0;
+        let top = rect.top() + CARD_HEAD;
         let below = top + name.size().y + 2.0;
         ui.painter().galley(pos2(inner.left(), top), name, t.text);
-        let purpose = set(format.purpose(), 12.0, 400.0, t.muted, inner.width());
         ui.painter().galley(pos2(inner.left(), below), purpose, t.muted);
     }
     r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, format.name()));
