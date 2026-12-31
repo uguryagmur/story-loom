@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::{Theme, mix},
     views::publish::books::{Shelved, spine},
@@ -141,7 +141,7 @@ impl Several {
         let mut out = None;
         footer(ui, |ui| {
             ui.add_enabled_ui(books > 0, |ui| {
-                let label = format!("{} {}", tr("Import"), super::count(books, tr("book"), tr("books")));
+                let label = count!(books, "Import {n} book", "Import {n} books");
                 if main_button(ui, &t, icons::IMPORT, &label).clicked() {
                     out = Some(true);
                 }
@@ -158,7 +158,7 @@ impl Several {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 ui.label(widgets::text(icons::INFO, 13.0, 400.0, t.accent));
-                let words = format!("“{name}” {} {why}", tr("is left out."));
+                let words = tr!("“{file}” is left out. {reason}", file = name, reason = why);
                 ui.add(Label::new(widgets::text(words, 12.5, 400.0, t.muted)).wrap());
             });
         }
@@ -187,12 +187,12 @@ fn row(ui: &mut Ui, t: &Theme, file: &mut File, number: usize, i: usize, last: b
     let hint = file.plan.stand_in().to_owned();
     ui.scope_builder(UiBuilder::new().max_rect(title), |ui| {
         ui.add_enabled_ui(file.keep, |ui| {
-            let name = format!("{} {}", tr("Title of"), file.name);
+            let name = tr!("Title of {file}", file = file.name);
             widgets::field(ui, &name, &hint, &mut file.plan.title);
         });
     });
     let (size, name) = if file.keep { (t.text, t.muted) } else { (t.faint, t.faint) };
-    let words = super::count(file.plan.words(), tr("word"), tr("words"));
+    let words = count!(file.plan.words(), "{n} word", "{n} words");
     let shown = widgets::line(ui, widgets::text(words, 13.0, 550.0, size), FACTS - 8.0);
     widgets::paint_line(ui, facts, y - 9.0, shown);
     let shown = widgets::line(ui, widgets::text(&file.name, 12.0, 400.0, name), FACTS - 8.0);

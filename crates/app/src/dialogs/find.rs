@@ -7,7 +7,7 @@ mod results;
 use crate::{
     cx::{Cx, View},
     editor::Editor,
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     views::publish::books::{shelf, spine},
     widgets::{self, number, text},
@@ -94,7 +94,7 @@ impl Find {
         let t = cx.theme;
         let (mut open, mut turned) = (true, false);
         ui.horizontal(|ui| {
-            let kinds = [(false, tr("Find")), (true, tr("Replace"))];
+            let kinds = [(false, tr("Find##verb")), (true, tr("Replace##verb"))];
             let width = ui.available_width() - 38.0;
             ui.allocate_ui(vec2(width, 34.0), |ui| {
                 turned = widgets::tabs(ui, &t, &mut self.replacing, &kinds);
@@ -123,7 +123,7 @@ impl Find {
         if cx.book.is_series() {
             ui.horizontal(|ui| {
                 let scopes = [(true, "", tr("This book")), (false, "", tr("All books"))];
-                if widgets::segmented(ui, &t, &mut self.one, &scopes) {
+                if widgets::choice(ui, &t, tr("Where to search"), &mut self.one, &scopes) {
                     field.request_focus();
                 }
                 if self.one {
@@ -235,11 +235,10 @@ impl Find {
         if self.query.text.is_empty() || self.typed.is_some() {
             return;
         }
-        let count = number(self.results.count);
+        let count = self.results.count;
         let label = match self.current(editor) {
-            Some(i) => format!("{} {} {count}", number(i + 1), tr("of")),
-            None if self.results.count == 1 => tr("1 match").into(),
-            None => format!("{count} {}", tr("matches")),
+            Some(i) => tr!("{at} of {all}##matches", at = number(i + 1), all = number(count)),
+            None => count!(count, "{n} match##found", "{n} matches##found"),
         };
         ui.label(text(label, 12.0, 500.0, t.muted));
     }

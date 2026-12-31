@@ -7,7 +7,7 @@ mod window;
 
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, msg, tr},
     icons,
     views::loom::{
         brief::{Ink, Mark},
@@ -112,7 +112,7 @@ impl Notes {
             let text = widgets::text(format!("+{}", notes.len()), 11.0, 600.0, t.muted);
             let text = widgets::line(ui, text, 40.0);
             widgets::paint_line(ui, rect.center().x - text.size().x / 2.0, rect.center().y, text);
-            let name = format!("{} {}", notes.len(), tr("more notes here"));
+            let name = count!(notes.len(), "{n} more note here", "{n} more notes here");
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
             widgets::menu(&r, 230.0, |ui| {
                 ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
@@ -169,14 +169,25 @@ impl Layer for Notes {
     fn head(&mut self, ui: &mut Ui, cx: &mut Cx, stage: &Stage) {
         let t = &stage.t;
         let [important, other] = self.count;
+        // "3 important" and below it "5 more", or "5 notes" if none is important.
+        let rest = if important > 0 {
+            count!(other, "{n} more##note", "{n} more##notes")
+        } else {
+            count!(other, "{n} note", "{n} notes")
+        };
         let lines = [
-            (icons::STAR, t.accent, important, tr("important")),
-            (icons::STICKY_NOTE, t.muted, other, if important > 0 { tr("more") } else { tr("notes") }),
+            (
+                icons::STAR,
+                t.accent,
+                important,
+                count!(important, "{n} important##note", "{n} important##notes"),
+            ),
+            (icons::STICKY_NOTE, t.muted, other, rest),
         ];
-        for (row, (icon, color, count, name)) in lines.into_iter().filter(|l| l.2 > 0).enumerate() {
+        for (row, (icon, color, _, name)) in lines.into_iter().filter(|l| l.2 > 0).enumerate() {
             let at = stage.head.left_top() + vec2(19.0, (row as f32 + 0.5) * ROW);
             ui.painter().text(at, Align2::CENTER_CENTER, icon, FontId::proportional(12.0), color);
-            let text = widgets::text(format!("{} {name}", widgets::number(count)), 12.0, 450.0, t.muted);
+            let text = widgets::text(name, 12.0, 450.0, t.muted);
             widgets::paint_line(ui, at.x + 11.0, at.y, widgets::line(ui, text, stage.head.width() - 40.0));
         }
 
@@ -315,7 +326,7 @@ impl Layer for Notes {
         match pull {
             Pull::Going => self.drag = Some(drag),
             Pull::Dropped if drag.new != drag.old => {
-                let label = if drag.part == Part::Whole { "move note" } else { "stretch note" };
+                let label = if drag.part == Part::Whole { msg!("move note") } else { msg!("stretch note") };
                 cx.edit(label, |b| {
                     if let Some(n) = b.notes.get_mut(&drag.note) {
                         pack::write(stage.story, &mut n.span, &drag.old, &drag.new);

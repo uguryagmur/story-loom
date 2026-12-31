@@ -4,7 +4,7 @@ use super::{TOP, bar_row, facts::Facts, section, title, way_row};
 use crate::tree;
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, msg, tr},
     icons, theme,
     views::loom::{LoomView, card, layer::Target},
     widgets,
@@ -29,10 +29,15 @@ impl LoomView {
             return;
         };
 
-        let scenes = card::count(thread.scenes.len(), tr("scene"), tr("scenes"));
+        let scenes = count!(thread.scenes.len(), "{n} scene", "{n} scenes");
         let inside = facts.books.iter().filter(|b| b.2 > 0).count();
         let line = if facts.books.len() > 1 {
-            format!("{scenes} {} {}", tr("in"), card::count(inside, tr("book"), tr("books")))
+            count!(
+                inside,
+                "{scenes} in {n} book",
+                "{scenes} in {n} books##12 scenes in 3 books",
+                scenes = scenes
+            )
         } else {
             scenes
         };
@@ -44,17 +49,24 @@ impl LoomView {
                 let name = cx.book.title_of(*book).to_owned();
                 let part = *here as f32 / *all as f32;
                 let r = bar_row(ui, &t, color, Some(nth + 1), &name, *here, part);
-                let hint = format!("{here} {} {all} {}", tr("of"), tr("scenes"));
+                let hint = count!(
+                    *all,
+                    "{here} of {n} scene",
+                    "{here} of {n} scenes",
+                    here = widgets::number(*here)
+                );
                 if r.on_hover_text(hint).clicked() {
                     self.close_up(cx, Target::Node(*book));
                 }
             }
             ui.add_space(4.0);
         }
-        for (label, at) in [(tr("First"), first), (tr("Last"), last)] {
+        let ends = [tr("First##scene"), tr("Last##scene")];
+        let indent = card::column(ui, &ends, 11.5);
+        for (label, at) in ends.into_iter().zip([first, last]) {
             let scene = story.scenes[at].id;
             let sign = widgets::text(label, 11.5, 500.0, t.muted);
-            if way_row(ui, &t, sign, 38.0, &card::scene_name(cx.book, scene), "").clicked() {
+            if way_row(ui, &t, sign, indent, &card::scene_name(cx.book, scene), "").clicked() {
                 self.follow_to(cx, scene);
             }
         }
@@ -62,12 +74,7 @@ impl LoomView {
         if let Some((from, to)) = facts.away.filter(|(from, to)| to - from > AWAY) {
             ui.add_space(4.0);
             let after = card::scene_name(cx.book, story.scenes[from].id);
-            let line = format!(
-                "{} {} {} “{after}”",
-                tr("Away for"),
-                card::count(to - from - 1, tr("scene"), tr("scenes")),
-                tr("after")
-            );
+            let line = card::away(to - from - 1, &after);
             if absence(ui, cx, &line).clicked() {
                 self.close_up_on(&(from..to + 1));
             }
@@ -84,7 +91,7 @@ impl LoomView {
         {
             section(ui, &t, tr("Colour of the plotline"));
             if widgets::colors(ui, &t, &mut color) {
-                cx.edit("colour", |b| {
+                cx.edit("colour##undo", |b| {
                     if let Some(p) = b.plotlines.get_mut(&line) {
                         p.color = color;
                     }
@@ -101,7 +108,9 @@ fn head(ui: &mut Ui, cx: &mut Cx, id: ThreadId, color: Color32) {
         ui.horizontal_top(|ui| {
             let (dot, _) = ui.allocate_exact_size(vec2(12.0, 28.0), Sense::hover());
             ui.painter().circle_filled(dot.center(), 5.5, color);
-            title(ui, cx, "name", tr("Without a name"), |b| b.plotlines.get_mut(&line).map(|p| &mut p.name));
+            title(ui, cx, msg!("name##undo"), tr("Without a name"), |b| {
+                b.plotlines.get_mut(&line).map(|p| &mut p.name)
+            });
         });
         return;
     };
@@ -126,7 +135,9 @@ fn head(ui: &mut Ui, cx: &mut Cx, id: ThreadId, color: Color32) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add_space(3.0);
-            title(ui, cx, "name", tr("Without a name"), |b| b.sheet_mut(sheet).map(|s| &mut s.name));
+            title(ui, cx, msg!("name##undo"), tr("Without a name"), |b| {
+                b.sheet_mut(sheet).map(|s| &mut s.name)
+            });
             tagline(ui, cx, &s.tagline, sheet);
         });
     });
@@ -143,7 +154,7 @@ fn tagline(ui: &mut Ui, cx: &mut Cx, now: &str, sheet: loom_core::SheetId) {
         .margin(Margin::ZERO);
     let r = ui.add(edit);
     r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, tr("Tagline")));
-    super::changed(cx, &r, "tagline", value, |b| b.sheet_mut(sheet).map(|s| &mut s.tagline));
+    super::changed(cx, &r, msg!("tagline##undo"), value, |b| b.sheet_mut(sheet).map(|s| &mut s.tagline));
 }
 
 /// The longest absence, set apart because it is worth a thought.

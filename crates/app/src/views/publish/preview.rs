@@ -7,8 +7,8 @@ use super::{
     specimen::garamond,
 };
 use crate::{
+    i18n::{count, tr, within},
     theme::{Theme, serif, serif_italic},
-    widgets,
 };
 use eframe::egui::{
     epaint::text::{TextWrapping, VariationCoords},
@@ -236,7 +236,6 @@ impl Setter<'_> {
 
     /// What editors look for: whom to write to, how long it is, and the title.
     fn front_page(&mut self, edition: &Edition) {
-        let turkish = self.language == Language::Turkish;
         let info = &edition.info;
         let (author, body) = (info.author.trim(), self.look.body);
         self.open(false);
@@ -247,12 +246,11 @@ impl Setter<'_> {
             1_000..10_000 => 100,
             _ => 1_000,
         };
-        let words = widgets::number((words + step / 2) / step * step);
-        let words = if turkish {
-            format!("Yaklaşık {} sözcük", words.replace(',', "."))
-        } else {
-            format!("About {words} words")
-        };
+        // Like the file, in the language of the book.
+        let words = (words + step / 2) / step * step;
+        let words = within(self.language, || {
+            count!(words, "About {n} word", "About {n} words##on the first page of a manuscript")
+        });
         let set = self.plain(&words, body);
         self.place(set, 0, Side::Right);
         let contact = Some(info.contact.trim()).filter(|c| !c.is_empty()).unwrap_or(author);
@@ -262,7 +260,7 @@ impl Setter<'_> {
         self.heading(&info.title, body.scaled(1.2), Side::Center);
         self.heading(&info.subtitle, body, Side::Center);
         if !author.is_empty() {
-            let by = format!("{} {author}", if turkish { "Yazan:" } else { "by" });
+            let by = within(self.language, || tr!("by {author}##below the title of a book", author = author));
             self.heading(&by, body, Side::Center);
         }
     }

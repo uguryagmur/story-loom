@@ -143,7 +143,7 @@ impl Links {
         let title = cx.book.node(stage.story.scenes[goal].id).title.trim();
         let title = if title.is_empty() { tr("Untitled scene") } else { title };
         let text =
-            line(p, widgets::text(format!("{} “{title}”", tr("leads to")), 12.0, 600.0, t.text), 260.0);
+            line(p, widgets::text(tr!("leads to “{scene}”", scene = title), 12.0, 600.0, t.text), 260.0);
         let size = text.size() + vec2(18.0, 8.0);
         let (top, _) = arch.top(stage.clip.x_range());
         let most = (stage.clip.right() - size.x - 4.0).max(stage.clip.left() + 4.0);

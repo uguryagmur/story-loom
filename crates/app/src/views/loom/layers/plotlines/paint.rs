@@ -6,9 +6,12 @@ use super::{
 };
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     theme::{Theme, mix},
-    views::loom::layer::{Detail, Stage, Target},
+    views::loom::{
+        card,
+        layer::{Detail, Stage, Target},
+    },
     widgets,
 };
 use eframe::egui::*;
@@ -245,16 +248,19 @@ impl Plotlines {
             if away < least || room.span() <= FEW_WORDS {
                 continue;
             }
-            let mut text = format!("{} {}", tr("rests for"), widgets::number(away));
-            if room.span() > WORDS {
-                text = format!("{text} {}", tr("scenes"));
-            }
-            say(text, room, true);
+            let full = count!(away, "rests for {n} scene", "rests for {n} scenes");
+            let wide = card::line(p, widgets::text(&full, 11.0, 450.0, stage.t.muted), f32::INFINITY);
+            let short = || tr!("rests for {n}##so many scenes, in little room", n = widgets::number(away));
+            say(if wide.size().x <= room.span() { full } else { short() }, room, true);
         }
         if let Some((last, after)) = self.dropped(stage, thread) {
             let room = Rangef::new(stage.axis.x(last + 1).max(view.min) + 14.0, view.max);
             if room.span() > WORDS + 60.0 && stage.shown.contains(&last) {
-                say(format!("{} {after} {}", tr("not seen in the last"), tr("scenes")), room, false);
+                say(
+                    count!(after, "not seen in the last {n} scene", "not seen in the last {n} scenes"),
+                    room,
+                    false,
+                );
             }
         }
     }

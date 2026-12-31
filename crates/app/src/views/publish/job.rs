@@ -1,5 +1,6 @@
 //! Slow work beside the window, so that it never freezes.
 
+use crate::i18n;
 use eframe::egui::Context;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -17,8 +18,9 @@ pub struct Crashed;
 impl<T: Send + 'static> Job<T> {
     pub fn start(ctx: &Context, work: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, rx) = channel();
-        let ctx = ctx.clone();
+        let (ctx, language) = (ctx.clone(), i18n::language());
         thread::spawn(move || {
+            i18n::set(language);
             _ = tx.send(catch_unwind(AssertUnwindSafe(work)).ok());
             ctx.request_repaint();
         });
@@ -45,6 +47,13 @@ mod tests {
             }
             thread::yield_now();
         }
+    }
+
+    #[test]
+    fn messages_from_the_thread_are_in_the_language_of_the_menus() {
+        i18n::set(loom_core::Language::Finnish);
+        let job = Job::start(&Context::default(), i18n::language);
+        assert_eq!(wait(&job), Ok(loom_core::Language::Finnish));
     }
 
     #[test]

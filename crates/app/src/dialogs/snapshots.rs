@@ -6,7 +6,7 @@ use crate::tree::{self, titles};
 use crate::{
     clock,
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr, within},
     icons,
     theme::{Theme, mix, serif},
     widgets::{self, line, number, paint_line, text},
@@ -139,9 +139,7 @@ impl Snapshots {
         ui.add_space(4.0);
         if self.scopes.len() > 1 {
             let options: Vec<_> = self.scopes.iter().map(|(id, name)| (*id, "", *name)).collect();
-            ui.spacing_mut().button_padding.x = 9.0;
-            widgets::segmented(ui, &t, &mut self.node, &options);
-            ui.spacing_mut().button_padding.x = 12.0;
+            widgets::choice(ui, &t, tr("What to keep"), &mut self.node, &options);
         }
         let field = widgets::field(ui, tr("Name of the version"), tr("Name, if you like"), &mut self.name);
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
@@ -174,9 +172,9 @@ impl Snapshots {
             if on || r.hovered() || r.has_focus() {
                 ui.painter().rect_filled(rect, 8.0, if on { t.selection } else { t.hover });
             }
-            let when = when(v);
             let holds = holds(v);
-            let below = if v.name.is_empty() { holds } else { format!("{when} · {holds}") };
+            let below =
+                if v.name.is_empty() { holds } else { format!("{} · {holds}", clock::moment(&v.created)) };
             let room = rect.width() - 20.0;
             let x = rect.left() + 10.0;
             paint_line(ui, x, rect.top() + 17.0, line(ui, text(title(v), 13.0, 600.0, t.text), room));
@@ -204,7 +202,7 @@ impl Snapshots {
             self.deleting = None;
             return;
         };
-        let head = format!("{} “{}”?", tr("Delete"), title(v));
+        let head = tr!("Delete “{name}”?", name = title(v));
         let body = tr("Your book stays as it is. Only this kept version goes away; Undo brings it back.");
         let answer = widgets::confirm(ctx, &cx.theme, "delete version", &head, body, tr("Delete version"));
         if answer == Some(true) {
@@ -257,8 +255,8 @@ impl Snapshots {
             }
             if same > 0 {
                 ui.add_space(6.0);
-                let scenes = if same == 1 { tr("scene is the same") } else { tr("scenes are the same") };
-                ui.label(text(format!("{} {scenes}", number(same)), 12.5, 450.0, t.muted));
+                let line = count!(same, "{n} scene is the same", "{n} scenes are the same");
+                ui.label(text(line, 12.5, 450.0, t.muted));
             }
         });
         if let Some(id) = restore {
@@ -298,16 +296,17 @@ impl Snapshots {
         let changed: Vec<NodeId> =
             self.scenes.iter().filter(|s| s.state != State::Same).map(|s| s.id).collect();
         ui.horizontal(|ui| {
-            ui.label(text(when(v), 12.5, 450.0, t.muted));
+            ui.label(text(clock::moment(&v.created), 12.5, 450.0, t.muted));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::icon_button(ui, &t, icons::TRASH_2, tr("Delete this version…"), false).clicked()
                 {
                     self.deleting = Some(v.id);
                 }
                 ui.add_enabled_ui(!changed.is_empty(), |ui| {
-                    let label = if changed.len() == 1 { tr("Restore") } else { tr("Restore everything") };
+                    let label =
+                        if changed.len() == 1 { tr("Restore##verb") } else { tr("Restore everything") };
                     let r = widgets::secondary(ui, &t, icons::ROTATE_CCW, label);
-                    let hint = tr("Today's text is kept as a version first");
+                    let hint = tr("Today’s text is kept as a version first");
                     if r.on_hover_text(hint).clicked() {
                         self.restore(cx, v, &changed);
                     }
@@ -317,9 +316,9 @@ impl Snapshots {
         if !changed.is_empty() {
             let mut job = LayoutJob::default();
             for (s, change) in [
-                (tr("Added since"), Change::Added),
+                (tr("Added since##words since this version"), Change::Added),
                 ("   ", Change::Same),
-                (tr("removed since"), Change::Removed),
+                (tr("Removed since##words since this version"), Change::Removed),
             ] {
                 styled(&t, s, change, 12.0).append_to(
                     &mut job,
@@ -334,7 +333,7 @@ impl Snapshots {
 
     /// Puts scenes back after keeping the text of today; both are one step to undo.
     fn restore(&mut self, cx: &mut Cx, v: &Snapshot, scenes: &[NodeId]) {
-        let name = format!("{} “{}”", tr("Before restoring"), title(v));
+        let name = within(cx.book.language, || tr!("Before restoring “{name}”", name = title(v)));
         cx.edit("restore version", |b| {
             let today: Vec<NodeId> = scenes.iter().copied().filter(|id| b.get(*id).is_some()).collect();
             if !today.is_empty() {
@@ -368,8 +367,8 @@ impl Snapshots {
             let mut child = UiBuilder::new().id_salt(("restore", s.id)).max_rect(place);
             child.layout = Some(Layout::right_to_left(Align::Min));
             let button = ui.scope_builder(child, |ui| {
-                let name = format!("{} {}", tr("Restore"), s.title);
-                widgets::quiet_named(ui, t, icons::ROTATE_CCW, tr("Restore"), &name, None)
+                let name = tr!("Restore {scene}", scene = s.title);
+                widgets::quiet_named(ui, t, icons::ROTATE_CCW, tr("Restore##verb"), &name, None)
             });
             restore = button.inner.clicked();
             right = button.inner.rect.left() - 10.0;
@@ -392,7 +391,11 @@ impl Snapshots {
                 }
             }
             (Some(_), _) => {
-                let what = if s.was.is_some() { tr("another title") } else { tr("another look") };
+                let what = if s.was.is_some() {
+                    tr("another title##changed since")
+                } else {
+                    tr("another look##only the format has changed")
+                };
                 let l = quiet(what.into(), t.muted);
                 right -= l.size().x;
                 paint_line(ui, right, y, l);
@@ -415,7 +418,7 @@ impl Snapshots {
         let s = &self.scenes[i];
         let Some(diff) = &s.diff else { return };
         if let Some(was) = &s.was {
-            ui.label(text(format!("{} “{was}”", tr("The title was")), 12.5, 450.0, t.muted));
+            ui.label(text(tr!("The title was “{title}”", title = was), 12.5, 450.0, t.muted));
         }
         let silent = diff.added + diff.removed == 0 && s.state == State::Changed;
         if silent && s.was.is_none() {
@@ -431,7 +434,11 @@ impl Snapshots {
                     }
                 }
                 Block::Fold(lines) => {
-                    let label = format!("{} {}", number(lines.len()), tr("paragraphs without a change"));
+                    let label = count!(
+                        lines.len(),
+                        "{n} paragraph without a change",
+                        "{n} paragraphs without a change"
+                    );
                     if widgets::quiet(ui, t, icons::ELLIPSIS, &label).clicked() {
                         self.unfolded.insert((s.id, n));
                     }
@@ -502,19 +509,13 @@ fn scopes(book: &Book, node: Option<NodeId>) -> Vec<(Option<NodeId>, &'static st
     out
 }
 
-/// "14 March 2027, 09:30"
-fn when(v: &Snapshot) -> String {
-    let day = clock::spoken(&v.created);
-    v.created.get(11..16).map_or(day.clone(), |time| format!("{day}, {time}"))
-}
 /// Its name, or when it was kept.
 fn title(v: &Snapshot) -> String {
-    if v.name.trim().is_empty() { when(v) } else { v.name.clone() }
+    if v.name.trim().is_empty() { clock::moment(&v.created) } else { v.name.clone() }
 }
 fn holds(v: &Snapshot) -> String {
     match v.scenes.as_slice() {
         [(_, title, _)] if !title.trim().is_empty() => title.clone(),
-        [_] => tr("1 scene").into(),
-        all => format!("{} {}", number(all.len()), tr("scenes")),
+        all => count!(all.len(), "{n} scene", "{n} scenes"),
     }
 }

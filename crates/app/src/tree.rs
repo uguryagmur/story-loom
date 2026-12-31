@@ -151,16 +151,18 @@ pub fn color_of(book: &Book, volume: NodeId) -> Rgb {
 pub fn kind_name(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Volume => tr("Book"),
-        NodeKind::Part => tr("Part"),
+        NodeKind::Part => tr("Part##of a book"),
         NodeKind::Chapter => tr("Chapter"),
-        NodeKind::Scene => tr("Scene"),
+        NodeKind::Scene => tr("Scene##of a story"),
     }
 }
 /// What stands for a missing title: "Chapter 3", "Untitled scene".
 pub fn stand_in(kind: NodeKind, number: Option<usize>) -> String {
     match (kind, number) {
         (NodeKind::Scene, _) => tr("Untitled scene").into(),
-        (_, Some(n)) => format!("{} {n}", kind_name(kind)),
+        (NodeKind::Volume, Some(n)) => tr!("Book {n}##of a series", n = n),
+        (NodeKind::Part, Some(n)) => tr!("Part {n}##of a book", n = n),
+        (NodeKind::Chapter, Some(n)) => tr!("Chapter {n}", n = n),
         (NodeKind::Volume, None) => tr("Untitled book").into(),
         (NodeKind::Part, None) => tr("Untitled part").into(),
         (NodeKind::Chapter, None) => tr("Untitled chapter").into(),

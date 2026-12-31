@@ -3,7 +3,7 @@
 use super::{long, section, title, way_row};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{msg, tr},
     icons,
     playback::cut,
     theme::Theme,
@@ -20,8 +20,10 @@ impl LoomView {
     pub(super) fn note(&mut self, ui: &mut Ui, cx: &mut Cx, story: &Story, id: StoryNoteId) {
         let t = cx.theme;
         let Some(note) = cx.book.notes.get(&id).cloned() else { return };
-        title(ui, cx, "note", tr("Untitled note"), |b| b.notes.get_mut(&id).map(|n| &mut n.title));
-        let words = ("note", tr("Text of the note"), tr("What should not be forgotten"));
+        title(ui, cx, msg!("note##undo"), tr("Untitled note"), |b| {
+            b.notes.get_mut(&id).map(|n| &mut n.title)
+        });
+        let words = (msg!("note##undo"), tr("Text of the note"), tr("What should not be forgotten"));
         long(ui, cx, words, 4, |b| b.notes.get_mut(&id).map(|n| &mut n.text));
         ui.add_space(2.0);
         let mut important = note.important;
@@ -33,8 +35,18 @@ impl LoomView {
             });
         }
         for (heading, name, open, start) in [
-            (tr("From"), tr("First scene of the note"), tr("The start of the story"), true),
-            (tr("Until"), tr("Last scene of the note"), tr("The end of the story"), false),
+            (
+                tr("From##first scene of a note"),
+                tr("First scene of the note"),
+                tr("The start of the story"),
+                true,
+            ),
+            (
+                tr("Until##last scene of a note"),
+                tr("Last scene of the note"),
+                tr("The end of the story"),
+                false,
+            ),
         ] {
             section(ui, &t, heading);
             let now = if start { note.span.from } else { note.span.until };
@@ -55,7 +67,7 @@ impl LoomView {
         section(ui, &t, tr("Colour"));
         let mut color = note.color;
         if widgets::colors(ui, &t, &mut color) {
-            cx.edit("colour", |b| {
+            cx.edit("colour##undo", |b| {
                 if let Some(n) = b.notes.get_mut(&id) {
                     n.color = color;
                 }
@@ -71,11 +83,13 @@ impl LoomView {
     pub(super) fn link(&mut self, ui: &mut Ui, cx: &mut Cx, id: LinkId) {
         let t = cx.theme;
         let Some(link) = cx.book.links.iter().find(|l| l.id == id).cloned() else { return };
-        for (label, scene) in [(tr("Cause"), link.from), (tr("Effect"), link.to)] {
+        let ends = [tr("Cause##and effect"), tr("Effect##of a cause")];
+        let indent = card::column(ui, &ends, 11.5);
+        for (label, scene) in ends.into_iter().zip([link.from, link.to]) {
             let sign = widgets::text(label, 11.5, 500.0, t.muted);
             let name = card::scene_name(cx.book, scene);
             let place = self.names().up(cx.book, scene).unwrap_or_default();
-            if way_row(ui, &t, sign, 46.0, &name, &place).clicked() {
+            if way_row(ui, &t, sign, indent, &name, &place).clicked() {
                 self.follow_to(cx, scene);
             }
         }
@@ -86,7 +100,7 @@ impl LoomView {
             ui.label(widgets::text(line, 12.5, 600.0, t.danger));
         }
         section(ui, &t, tr("Why it leads there"));
-        let words = ("link note", tr("Note"), tr("Why does it lead there?"));
+        let words = (msg!("link note"), tr("Note##on a link"), tr("Why does it lead there?"));
         long(ui, cx, words, 2, |b| b.links.iter_mut().find(|l| l.id == id).map(|l| &mut l.note));
         ui.add_space(6.0);
         ui.spacing_mut().item_spacing.y = 1.0;

@@ -245,8 +245,8 @@ fn heading(source: &Source, titles: &HashMap<NodeId, Titled>) -> (String, String
         }
         Source::Sheet(_, s, _) => {
             let (kind, icon) = match s.kind {
-                SheetKind::Character => (tr("Characters"), icons::USER),
-                SheetKind::Place => (tr("Places"), icons::MAP_PIN),
+                SheetKind::Character => (tr("Characters##people in the story"), icons::USER),
+                SheetKind::Place => (tr("Places##in the story"), icons::MAP_PIN),
                 SheetKind::Note => (tr("Notes"), icons::STICKY_NOTE),
             };
             let name = if s.name.is_empty() { tr("Without a name") } else { &s.name };

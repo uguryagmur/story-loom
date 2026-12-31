@@ -2,7 +2,7 @@
 
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{count, tr},
     icons, tree,
     views::loom::{
         brief::{Ink, Mark},
@@ -246,7 +246,7 @@ impl Rhythm {
             let ink = stage.of_thread(t.danger, id);
             let away = (to - from - 1) as usize;
             let mut label = card::line(p, widgets::text(widgets::number(away), 10.5, 600.0, ink), 60.0);
-            let long = format!("{} {}", widgets::number(away), tr("scenes without"));
+            let long = count!(away, "{n} scene without##this narrator", "{n} scenes without##this narrator");
             if x.span() > 170.0 {
                 label = card::line(p, widgets::text(long, 10.5, 600.0, ink), 160.0);
             }
@@ -409,7 +409,7 @@ impl Layer for Rhythm {
         // From right to left, like the strip.
         let kinds = [
             (By::Book, "", tr("Book")),
-            (By::Status, "", tr("Status")),
+            (By::Status, "", tr("Status##of a scene")),
             (By::Teller, "", tr("Who tells it")),
         ];
         if widgets::segmented(ui, &t, &mut self.by, &kinds) {
@@ -419,7 +419,7 @@ impl Layer for Rhythm {
             let label = if self.everyone {
                 tr("Show fewer").to_owned()
             } else {
-                format!("{} {}", tr("Show all"), self.voices.len())
+                tr!("Show all {n}", n = self.voices.len())
             };
             if widgets::quiet(ui, &t, "", &label).clicked() {
                 self.everyone = !self.everyone;

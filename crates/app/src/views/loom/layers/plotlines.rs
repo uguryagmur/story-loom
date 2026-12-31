@@ -194,7 +194,7 @@ impl Layer for Plotlines {
             let (icon, label) = if self.all {
                 (icons::CHEVRON_UP, tr("Show fewer").to_owned())
             } else {
-                (icons::CHEVRON_DOWN, format!("{} {count}", tr("Show all")))
+                (icons::CHEVRON_DOWN, tr!("Show all {n}", n = count))
             };
             if widgets::quiet(ui, &t, icon, &label).clicked() {
                 self.all = !self.all;
@@ -257,13 +257,13 @@ impl Layer for Plotlines {
         let name = names::name_of(thread);
         match target {
             Some(Target::Node(scene)) => {
-                let label = format!("{} “{name}”", tr("Take out of"));
+                let label = tr!("Take out of “{name}”", name = name);
                 if widgets::menu_item(ui, &t, icons::UNLINK, &label, None).clicked() {
                     cx.edit("take out of plotline", |b| b.node_mut(scene).plotlines.remove(&line));
                 }
             }
             Some(Target::Crossing(_, scene)) => {
-                let label = format!("{} “{name}”", tr("Add to"));
+                let label = tr!("Add to “{name}”", name = name);
                 if widgets::menu_item(ui, &t, icons::PLUS, &label, None).clicked() {
                     tie(cx, line, &[scene]);
                 }
