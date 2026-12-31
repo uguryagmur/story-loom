@@ -238,14 +238,24 @@ fn an_arabic_word_in_a_turkish_novel_has_its_letters() {
     assert!(at("üstünde") < at("الضوء") && at("الضوء") < at("بيت") && at("بيت") < at("yazıyordu,"));
 }
 
-/// The lines of all full pages, read as they stand.
+/// The lines of all pages as they stand on the paper. Put together from the places of the words,
+/// because older versions of poppler break the lines of Japanese text where the page does not.
 fn lines(language: Language, text: &str, width: f32) -> Option<Vec<String>> {
     let (book, volume) = scene(language, vec![Para::plain(text)]);
     let paper = PaperSize { name: "", width, height: 600.0 };
     let bytes = pdf(&book, volume, &PdfOptions { paper, ..PdfOptions::default() }, &fonts()).unwrap();
-    let pages = read(&format!("lines-{language:?}-{width}.pdf"), &bytes, "-raw")?;
-    let all = pages.iter().flat_map(|p| p.lines()).map(|l| l.trim().to_string());
-    Some(all.filter(|l| !l.is_empty() && l.parse::<u32>().is_err()).collect())
+    let mut all = vec![];
+    for mut words in boxes(&format!("lines-{language:?}-{width}.pdf"), &bytes)? {
+        // Letters of another font on the same line are a little higher or lower.
+        let middle = |w: &Placed| (w.top + w.bottom) / 2.0;
+        words.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+        for line in words.chunk_by(|a, b| middle(b) - middle(a) < 4.0) {
+            let mut line: Vec<&Placed> = line.iter().collect();
+            line.sort_by(|a, b| a.left.total_cmp(&b.left));
+            all.push(line.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "));
+        }
+    }
+    Some(all.into_iter().filter(|l| l.parse::<u32>().is_err()).collect())
 }
 
 #[test]

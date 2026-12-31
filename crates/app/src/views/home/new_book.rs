@@ -179,9 +179,7 @@ impl NewBook {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let path = names::free_path(&self.folder, &self.file_name());
-                    let line = format!("{}  {}", icons::FOLDER, dialogs::file(&path));
-                    ui.add(Label::new(widgets::text(line, 13.0, 450.0, t.muted)).truncate())
-                        .on_hover_text(path.display().to_string());
+                    dialogs::file_line(ui, icons::FOLDER, &path, |s| widgets::text(s, 13.0, 450.0, t.muted));
                 });
             });
         });

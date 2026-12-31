@@ -3,11 +3,11 @@
 use super::{
     Action, App,
     jobs::{Fresh, Source},
-    keys, names, versions,
+    keys, versions,
 };
 use crate::{
     dialogs::{
-        buttons,
+        self, buttons,
         password::{Secret, secret_field},
         question,
     },
@@ -185,8 +185,7 @@ fn note(ui: &mut Ui, t: &Theme, error: Option<&String>) {
 }
 /// The name of a file on a line of its own.
 fn file_line(ui: &mut Ui, t: &Theme, path: &Path) {
-    let line = widgets::text(format!("{}  {}", icons::BOOK_OPEN, names::spoken(path)), 12.5, 500.0, t.text);
-    ui.add(Label::new(line).truncate()).on_hover_text(path.display().to_string());
+    dialogs::file_line(ui, icons::BOOK_OPEN, path, |s| widgets::text(s, 12.5, 500.0, t.text));
 }
 
 impl Prompt {

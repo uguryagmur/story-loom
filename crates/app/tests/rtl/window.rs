@@ -184,7 +184,9 @@ fn a_file_is_read_from_left_to_right() {
             Shape::Vec(all) => all.iter().for_each(|s| lines(s, out)),
             Shape::Text(t) => {
                 for row in &t.galley.rows {
-                    let mut glyphs: Vec<_> = row.glyphs.iter().map(|g| (g.pos.x, g.chr)).collect();
+                    // Letters that became part of another one are still there, without a picture.
+                    let seen = row.glyphs.iter().filter(|g| !g.uv_rect.is_nothing());
+                    let mut glyphs: Vec<_> = seen.map(|g| (g.pos.x, g.chr)).collect();
                     glyphs.sort_by(|a, b| a.0.total_cmp(&b.0));
                     out.push(glyphs.into_iter().map(|g| g.1).collect());
                 }

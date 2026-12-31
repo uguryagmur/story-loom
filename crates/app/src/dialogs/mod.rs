@@ -14,10 +14,11 @@ use crate::{
     app::names,
     cx::{Command, Cx},
     editor::Editor,
-    mirror,
+    mirror, widgets,
 };
 use eframe::egui::{
-    Align, Context, Frame, Id, Key, Layout, Modal, Modifiers, ScrollArea, Sense, Ui, UiBuilder, vec2,
+    Align, Context, Frame, Id, Key, Label, Layout, Modal, Modifiers, Response, RichText, ScrollArea, Sense,
+    Ui, UiBuilder, vec2,
 };
 use settings::{On, Shell};
 use std::path::Path;
@@ -91,10 +92,29 @@ pub fn buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.data_mut(|d| d.insert_temp(id, row.response.rect.height().max(34.0)));
 }
 
-/// A file as it is shown to the author. It is read from left to right in an Arabic window, too.
-pub fn file(path: &Path) -> String {
+/// A file on one line, behind an icon or `""`. It is read from left to right in an Arabic window,
+/// too. Without room for the whole path the first folders become "…", because the name of the file
+/// at the end is what the author looks for.
+pub fn file_line(ui: &mut Ui, icon: &str, path: &Path, look: impl Fn(String) -> RichText) -> Response {
     let words = names::spoken(path);
-    if mirror::on() { format!("\u{2066}{words}\u{2069}") } else { words }
+    let show = |words: &str| {
+        let words = if mirror::on() { format!("\u{2066}{words}\u{2069}") } else { words.into() };
+        look(if icon.is_empty() { words } else { format!("{icon}  {words}") })
+    };
+    let room = ui.available_width();
+    let fits = |words: &str| !widgets::line(ui, show(words), room).elided;
+    let mut shown = words.clone();
+    if !fits(&words) {
+        for (at, sign) in words.char_indices() {
+            if sign == '›' || std::path::is_separator(sign) {
+                shown = format!("…{}{}", if sign == '›' { " " } else { "" }, &words[at..]);
+                if fits(&shown) {
+                    break;
+                }
+            }
+        }
+    }
+    ui.add(Label::new(show(&shown)).truncate()).on_hover_text(path.display().to_string())
 }
 
 impl Dialogs {
@@ -136,5 +156,44 @@ impl Dialogs {
         if !stays {
             self.open = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{RawInput, Shape};
+
+    /// The line of a file in a window that is so wide, and whether it was cut at its end.
+    fn painted(path: &str, width: f32) -> (String, bool) {
+        let ctx = Context::default();
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            ui.set_max_width(width);
+            file_line(ui, "", Path::new(path), |s| RichText::new(s).size(13.0));
+        });
+        out.textures_delta.clear();
+        let text = out.shapes.drain(..).find_map(|s| match s.shape {
+            Shape::Text(t) => Some((t.galley.text().to_owned(), t.galley.elided)),
+            _ => None,
+        });
+        text.expect("the line of the file")
+    }
+
+    #[test]
+    fn the_name_of_a_file_is_always_seen() {
+        let deep = "/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/StoryLoom/Adsız kitap.loom";
+        assert_eq!(painted(deep, 2000.0), (deep.into(), false));
+        for width in [420.0, 300.0, 200.0] {
+            let (line, cut) = painted(deep, width);
+            assert!(line.starts_with("…/") && line.ends_with("/Adsız kitap.loom") && !cut, "{width}: {line}");
+        }
+        assert!(painted(deep, 420.0).0.len() > painted(deep, 200.0).0.len(), "as many folders as fit");
+        // No room even for the name: its beginning is there.
+        assert_eq!(painted(deep, 60.0), ("…/Adsız kitap.loom".into(), true));
+        let home = std::env::home_dir().unwrap().join("Documents").join("StoryLoom").join("Kış Güneşi.loom");
+        let mut lines: Vec<_> = (30..80).map(|w| painted(home.to_str().unwrap(), w as f32 * 5.0).0).collect();
+        lines.dedup();
+        let shorter = ["… › Kış Güneşi.loom", "… › StoryLoom › Kış Güneşi.loom"];
+        assert_eq!(lines, [&shorter[..], &["Documents › StoryLoom › Kış Güneşi.loom"]].concat());
     }
 }

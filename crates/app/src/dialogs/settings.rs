@@ -526,8 +526,7 @@ fn safety(ui: &mut Ui, t: &Theme, on: &mut On, shell: &Shell) {
                     on.command(Command::Say(tr!("The folder could not be opened: {reason}", reason = e)));
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(Label::new(widgets::text(super::file(path), 13.0, 500.0, t.text)).truncate())
-                        .on_hover_text(path.display().to_string());
+                    super::file_line(ui, "", path, |s| widgets::text(s, 13.0, 500.0, t.text));
                 });
             });
         });
