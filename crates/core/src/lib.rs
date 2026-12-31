@@ -13,6 +13,7 @@ mod ids;
 pub mod lang;
 mod model;
 pub mod moment;
+mod pictures;
 pub mod progress;
 pub mod snapshots;
 pub mod store;

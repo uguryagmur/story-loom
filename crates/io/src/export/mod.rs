@@ -7,7 +7,7 @@ mod plain;
 
 pub use docx::{DocxStyle, docx};
 pub use epub::epub;
-pub use pdf::{PaperSize, PdfOptions, PdfTheme, pdf};
+pub use pdf::{PaperSize, PdfOptions, PdfTheme, Spot, Unprintable, pdf, unprintable};
 pub use plain::{markdown, text};
 
 use crate::{IoError, edition::Edition};

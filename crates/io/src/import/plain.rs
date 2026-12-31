@@ -491,6 +491,15 @@ mod tests {
     }
 
     #[test]
+    fn every_word_of_code_and_quotes_arrives() {
+        let source = "a\n```text\n# no heading\n  two  words\n```\nb\n``` not code ```\n> one\n>\n> two\n\n~~~\nopen to the end";
+        assert_eq!(
+            plain(&read_markdown(source)),
+            [["a\n# no heading\ntwo  words\nb\n``` not code ```\none\ntwo\nopen to the end"]]
+        );
+    }
+
+    #[test]
     fn a_line_below_a_sentence_is_a_break() {
         assert_eq!(
             plain(&read_markdown("He left.\n---\nShe came.\n\n***\nEnd.")),

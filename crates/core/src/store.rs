@@ -172,7 +172,7 @@ impl BookFile {
         }
         if let Err(e) = temp.replace(&self.real) {
             if let Some(other) = other {
-                _ = fs::rename(other, &self.real);
+                disk::put_back(&other, &self.real);
             }
             return Err(e.into());
         }

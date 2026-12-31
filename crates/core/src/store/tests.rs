@@ -3,12 +3,15 @@ use crate::*;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     io::{Cursor, Write},
     sync::{Arc, mpsc},
     time::Duration,
 };
 use tempfile::TempDir;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+mod edits;
 
 /// A book that uses every part of the model.
 fn sample() -> Book {
@@ -22,8 +25,9 @@ fn sample() -> Book {
     b.trash_node(gone);
     b.move_in_story(second, 0);
     let image = b.add_asset("Ev.png", "image/png", vec![7; 300].into());
-    b.add_asset("photo", "image/jpeg", Arc::from([0xff, 0xd8, 0, 1]));
-    b.add_asset("empty", "image/png", Arc::from([]));
+    let photo = b.add_asset("photo", "image/jpeg", Arc::from([0xff, 0xd8, 0, 1]));
+    let empty = b.add_asset("empty", "image/png", Arc::from([]));
+    b.volume_mut(b.first()).info.cover = Some(photo);
     let comment = b.new_id();
     b.comments.insert(comment, Comment { text: "Neden?".into(), ..Comment::default() });
     let mut bold = Para::plain("Yağmur ");
@@ -61,7 +65,8 @@ fn sample() -> Book {
     let beats = vec![Beat { name: "Midpoint".into(), hint: String::new(), at: 0.5 }];
     b.structure = Some(Structure { name: "Three acts".into(), beats });
     b.filters.push(SavedFilter { id: f, name: "Ada".into(), filter: Filter::default() });
-    let scenes = vec![(first, "old".into(), Text::from("eski\nmetin"))];
+    let old = vec![Para::plain("eski"), Para::plain("metin"), Para::of(ParaKind::Image(empty), "")];
+    let scenes = vec![(first, "old".into(), old.into())];
     b.snapshots.push(Arc::new(Snapshot { id: s, name: "v1".into(), created: String::new(), scenes }));
     b.days.insert("2027-01-31".into(), Day { net: -3, added: 5, minutes: 9 });
     b.dictionary.insert("İnci".into());
@@ -157,6 +162,12 @@ fn other_files_are_no_books() {
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
     assert!(matches!(BookFile::open(dir.path(), None), Err(StoreError::NotABook)));
+    // A film, which must not be read into memory.
+    fs::write(&path, "PK").unwrap();
+    File::options().write(true).open(&path).unwrap().set_len(format::MAX_FILE + 1).unwrap();
+    assert!(
+        matches!(BookFile::open(&path, None), Err(StoreError::Damaged(what)) if what.contains("too big"))
+    );
     fs::write(&path, "").unwrap();
     assert!(matches!(BookFile::open(&path, None), Err(StoreError::Damaged(_))));
     let missing = BookFile::open(&dir.path().join("y.loom"), None);
@@ -199,6 +210,11 @@ fn a_broken_structure_is_refused() {
 
 #[test]
 fn harmless_damage_is_mended() {
+    // A new note must never take the number, and so the place, of an older one.
+    let note = json!({ "7000": { "title": "Sır" } });
+    let mut book = edited(|j| (j["book"]["notes"], j["book"]["next_id"]) = (note, 5.into())).unwrap();
+    assert_eq!(book.new_id::<StoryNoteId>(), StoryNoteId(7001));
+
     for next in [json!(0), json!(2), json!(u64::MAX)] {
         let mut book = edited(|j| j["book"]["next_id"] = next).unwrap();
         let id: u64 = book.new_id();
@@ -231,12 +247,66 @@ fn harmless_damage_is_mended() {
 }
 
 #[test]
+fn books_from_before_any_field_was_added_still_open() {
+    /// Every place of a field in the file, by its path. Numbers of things are no fields.
+    fn fields(value: &Value, path: &str, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => map.iter().for_each(|(name, v)| {
+                let path = format!("{path}/{name}");
+                if name.parse::<u64>().is_err() {
+                    out.push(path.clone());
+                }
+                fields(v, &path, out);
+            }),
+            Value::Array(list) => {
+                list.iter().enumerate().for_each(|(i, v)| fields(v, &format!("{path}/{i}"), out));
+            }
+            _ => {}
+        }
+    }
+    let mut all = vec![];
+    let mut book = sample();
+    book.assets.clear();
+    fields(&json!(book), "/book", &mut all);
+    let mut refused = BTreeSet::new();
+    for path in &all {
+        let (parent, name) = path.rsplit_once('/').unwrap();
+        let result = edited(|j| _ = j.pointer_mut(parent).unwrap().as_object_mut().unwrap().remove(name));
+        if result.is_err() {
+            refused.insert(name);
+        }
+    }
+    // What a thing cannot be without. A new field must not appear here.
+    let needed = [
+        "Heading", "Image", "Place", "at", "beats", "children", "created", "end", "filter", "from", "id",
+        "image", "kind", "name", "nodes", "pos", "scenes", "sheet", "start", "story", "target", "to",
+        "trash",
+    ];
+    assert_eq!(refused.into_iter().collect::<Vec<_>>(), needed);
+}
+
+#[test]
 fn positions_that_are_no_numbers_do_not_make_a_file_unreadable() {
     let mut book = sample();
     Arc::make_mut(&mut book.chart).nodes[0].pos[0] = f32::NAN;
     book.maps[0].pins[0].pos[1] = f32::INFINITY;
     let back = format::decode(&format::encode(&book).unwrap()).unwrap();
     assert_eq!((back.chart.nodes[0].pos, back.maps[0].pins[0].pos), ([0.0, 0.1], [0.25, 0.0]));
+}
+
+#[test]
+fn pictures_nobody_uses_are_gone_after_opening() {
+    let (_dir, path, mut file) = new_file(None);
+    let mut book = sample();
+    let old = book.add_asset("old map", "image/png", vec![9; 50_000].into());
+    file.save(&book).unwrap();
+    let big = fs::metadata(&path).unwrap().len();
+    drop(file);
+    let (mut file, opened) = BookFile::open(&path, None).unwrap();
+    assert!(!opened.assets.contains_key(&old));
+    assert_eq!(opened.assets, sample().assets);
+    file.save(&opened).unwrap();
+    assert!(fs::metadata(&path).unwrap().len() + 50_000 <= big);
 }
 
 #[test]
@@ -343,6 +413,19 @@ fn the_real_key_is_slow_and_says_nothing() {
         bytes[10..22].chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     assert_eq!(numbers, [64 * 1024, 3, 1]);
     assert_eq!(title(&path, Some("gizli")), "Kış Güneşi");
+}
+
+#[test]
+fn a_key_knows_its_password() {
+    let key = Key::cheap("doğru");
+    assert!(key.opens_with("doğru"));
+    for wrong in ["", "dogru", "doğru ", "DOĞRU"] {
+        assert!(!key.opens_with(wrong), "{wrong}");
+    }
+    let (_dir, path, file) = new_file(Some(Key::cheap("")));
+    drop(file);
+    let key = BookFile::open(&path, Some("")).unwrap().0.key.unwrap();
+    assert!(key.opens_with("") && !key.opens_with(" "));
 }
 
 #[test]
@@ -506,6 +589,28 @@ fn changes_from_outside_are_noticed_and_kept() {
 }
 
 #[test]
+fn a_version_set_aside_for_nothing_goes_back() {
+    let (dir, path, _file) = new_file(None);
+    let before = fs::read(&path).unwrap();
+    // The new version could not replace the old one, which is still there …
+    let other = disk::set_aside(&path).unwrap();
+    disk::put_back(&other, &path);
+    assert!(only(dir.path(), &["Kitabım.loom"]));
+    // … or had to make room on a disk without links …
+    let other = disk::set_aside(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    disk::put_back(&other, &path);
+    assert!(only(dir.path(), &["Kitabım.loom"]));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    // … or a third version came in between.
+    let other = disk::set_aside(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, "third").unwrap();
+    disk::put_back(&other, &path);
+    assert_eq!((fs::read(&other).unwrap(), fs::read(&path).unwrap()), (before, b"third".to_vec()));
+}
+
+#[test]
 fn a_new_date_alone_is_no_change() {
     let (_dir, path, mut file) = new_file(Some(Key::cheap("p")));
     let touch = |seconds| {
@@ -610,6 +715,27 @@ fn failures_come_back_and_are_tried_again_at_the_end() {
     fs::rename(&away, dir.path()).unwrap();
     second.finish().unwrap();
     assert_eq!(title(&path, None), "two");
+}
+
+#[test]
+fn a_saver_that_stopped_says_so_at_the_next_save() {
+    let (_dir, _path, file) = new_file(None);
+    let saver = Saver::new(file, None, || panic!("the window is gone"));
+    saver.save(retitled("one"), 1);
+    let answer = || loop {
+        match saver.poll() {
+            Some(saved) => break saved,
+            None => std::thread::yield_now(),
+        }
+    };
+    assert!(answer().result.is_ok());
+    for revision in 2..4 {
+        saver.save(retitled("two"), revision);
+        let saved = answer();
+        assert!(saved.revision == revision && matches!(saved.result, Err(StoreError::Io(_))));
+        assert!(saver.poll().is_none());
+    }
+    assert!(saver.finish().is_err());
 }
 
 #[test]
@@ -734,4 +860,32 @@ fn readable_backups_can_be_encrypted_later() {
     }
     assert_eq!(fs::read(folder.join("notes.txt")).unwrap(), b"mine");
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 5);
+}
+
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_opening_and_saving() {
+    let mut book = sample();
+    let chapter = book.children(book.first())[0];
+    let text = "Işık, İstanbul'un üstünde ağır ağır sönerken Şule kıyıda bekliyordu.\n".repeat(28);
+    for _ in 0..600 {
+        let scene = book.add_node(chapter, usize::MAX, NodeKind::Scene, "").unwrap();
+        book.node_mut(scene).text = text.as_str().into();
+    }
+    assert!(Counts::default().total(&book) >= 150_000);
+    let dir = tempfile::tempdir().unwrap();
+    for (name, key) in [("plain", None), ("encrypted", Some(Key::cheap("p")))] {
+        let path = dir.path().join(name);
+        let mut file = BookFile::create(&path, &mut book, key, false).unwrap();
+        let start = std::time::Instant::now();
+        file.save(&book).unwrap();
+        let saved = start.elapsed();
+        drop(file);
+        let start = std::time::Instant::now();
+        let (_file, back) = BookFile::open(&path, Some("p")).unwrap();
+        let opened = start.elapsed();
+        println!("{name}: saved in {saved:?}, opened in {opened:?}");
+        assert!(back == book);
+        assert!(saved < Duration::from_millis(500) && opened < Duration::from_millis(200));
+    }
 }

@@ -83,6 +83,8 @@ impl History {
         let mut step = from.pop()?;
         // The writing record is not part of undo: words written today stay counted.
         step.book.days.clone_from(&book.days);
+        // Neither is the name of its backup folder, which a copy gets anew.
+        step.book.uid.clone_from(&book.uid);
         let current = std::mem::replace(book, step.book);
         to.push(Step { label: step.label, book: current, place });
         Some(step.place)
@@ -124,6 +126,19 @@ mod tests {
         }
         assert_eq!((b.title.as_str(), b.node(scene).text.plain()), ("New", "abc".into()));
         assert_eq!(h.redo_label(), None);
+    }
+
+    #[test]
+    fn undo_keeps_the_backup_folder() {
+        let (mut h, mut b) = (History::default(), Book::new("", "", Language::Turkish));
+        typed(&mut h, &mut b, "a");
+        // The first save gives the book its name for backups.
+        b.uid = "0123".into();
+        h.undo(&mut b, None);
+        assert_eq!(b.uid, "0123");
+        b.uid = "4567".into();
+        h.redo(&mut b, None);
+        assert_eq!(b.uid, "4567");
     }
 
     #[test]

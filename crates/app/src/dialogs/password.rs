@@ -8,6 +8,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::{text_edit::TextEditState, *};
+use loom_core::store::{self, StoreError};
 
 /// A typed password. Its letters are wiped from memory as soon as it is not needed any more.
 pub struct Secret(String);
@@ -164,6 +165,18 @@ pub struct Request {
     pub new: Option<Secret>,
 }
 
+impl Request {
+    /// The new key, if the old password fits the key of the book. Takes about half a second, so
+    /// it belongs on another thread.
+    pub fn key(self, now: Option<&store::Key>) -> Result<Option<store::Key>, StoreError> {
+        let old = self.old.as_ref().map_or("", Secret::as_str);
+        if now.is_some_and(|k| !k.opens_with(old)) {
+            return Err(StoreError::WrongPassword);
+        }
+        Ok(self.new.map(|n| store::Key::new(n.as_str())))
+    }
+}
+
 /// The dialog for the open book.
 pub struct Password {
     /// The book has a password already.
@@ -286,6 +299,21 @@ mod tests {
         ] {
             assert_eq!(strength(password), expected, "{password}");
         }
+    }
+
+    #[test]
+    fn only_the_old_password_gives_a_new_key() {
+        let now = store::Key::new("ığdır");
+        let ask = |old: Option<&str>, new: Option<&str>| {
+            Request { old: old.map(Secret::from), new: new.map(Secret::from) }.key(Some(&now))
+        };
+        for wrong in [None, Some("igdir")] {
+            assert!(matches!(ask(wrong, Some("yeni")), Err(StoreError::WrongPassword)));
+        }
+        assert!(matches!(ask(Some("ığdır"), None), Ok(None)));
+        assert!(ask(Some("ığdır"), Some("yeni")).unwrap().unwrap().opens_with("yeni"));
+        let first = Request { old: None, new: Some("ilk".into()) };
+        assert!(first.key(None).unwrap().unwrap().opens_with("ilk"));
     }
 
     #[test]

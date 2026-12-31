@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
+// Files hold them as plain numbers. `pictures.rs` knows an `AssetId` by its name, which
+// `#[serde(transparent)]` would hide.
 macro_rules! ids {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
         $(#[$doc])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-        #[serde(transparent)]
         pub struct $name(pub u64);
         impl From<u64> for $name { fn from(n: u64) -> Self { Self(n) } }
     )*};

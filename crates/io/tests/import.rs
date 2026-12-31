@@ -241,6 +241,36 @@ fn tracked_changes_and_fields() {
 }
 
 #[test]
+fn unusual_parts_of_a_document_keep_their_words() {
+    let m = read(
+        "<w:p><w:r><w:rPr><w:vanish/><w:highlight w:val='cyan'/></w:rPr><w:t>hidden</w:t></w:r>\
+         <w:r><w:rPr><w:highlight w:val='green'/></w:rPr><w:t> green</w:t></w:r>\
+         <w:r><w:rPr><w:highlight w:val='none'/></w:rPr><w:t> none</w:t><w:cr/><w:t><![CDATA[a &lt; b]]> &quot;c&quot; &apos;d&apos;</w:t></w:r></w:p>\
+         <w:p><w:pPr><w:sectPr><w:type w:val='continuous'/></w:sectPr></w:pPr><w:r><w:t>same page</w:t></w:r></w:p>\
+         <w:p><w:r><w:t>two\nlines</w:t><w:sym w:font='Webdings' w:char='61'/></w:r></w:p><w:altChunk/>",
+    );
+    assert_eq!(shape(&m), ["[hidden green none / a &lt; b \"c\" 'd' / same page / two lines\u{f061}]"]);
+    let colours: Vec<_> = paras(&m)[0].marks.iter().map(|k| k.format.highlight).collect();
+    assert_eq!(colours, [Some(Highlight::Blue), Some(Highlight::Green)]);
+    assert_eq!(
+        m.notes,
+        [
+            "1 symbol from a special font may look different",
+            "1 document inside the file could not be read",
+            "Hidden text is now visible"
+        ]
+    );
+}
+
+#[test]
+fn a_document_in_utf_16_is_read() {
+    let xml = format!("<w:document xmlns:w='w'><w:body>{}</w:body></w:document>", p("Işık söndü."));
+    let wide: Vec<u8> =
+        "\u{feff}".encode_utf16().chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    assert_eq!(shape(&checked(&zip(&[("word/document.xml", &wide)]))), ["[Işık söndü.]"]);
+}
+
+#[test]
 fn automatic_numbers_as_chapter_headings() {
     let numbering = "<w:numbering><w:abstractNum w:abstractNumId='0'><w:lvl w:ilvl='0'><w:numFmt w:val='decimal'/><w:lvlText w:val='%1. Bölüm'/></w:lvl></w:abstractNum>
         <w:num w:numId='5'><w:abstractNumId w:val='0'/></w:num></w:numbering>";

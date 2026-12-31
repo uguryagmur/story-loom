@@ -75,6 +75,8 @@ pub struct Heading {
     pub title: String,
     /// The title follows without any mark between, as in "Chapter One was the hardest".
     pub loose: bool,
+    /// A comma follows, as in "Chapter 3, she thought".
+    pub comma: bool,
 }
 
 const UNITS: [[&str; 3]; 9] = [
@@ -233,7 +235,8 @@ pub fn heading(line: &str) -> Option<Heading> {
     };
     let done = |kind, number, end: usize| {
         let (title, loose) = title_after(&line[end..])?;
-        (title.split(' ').count() <= 12).then_some(Heading { kind, number, title, loose })
+        let comma = line[end..].trim_start().starts_with(',');
+        (title.split(' ').count() <= 12).then_some(Heading { kind, number, title, loose, comma })
     };
     if NAMED.contains(&first.word.as_str()) || (first.word == "son" && t.len() == 2 && t[1].word == "bolum") {
         let end = if first.word == "son" { t[1].at.end } else { first.at.end };

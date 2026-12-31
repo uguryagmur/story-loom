@@ -4,7 +4,10 @@ use super::formats::Format;
 use crate::i18n::tr;
 use crate::tree;
 use loom_core::{Book, CommentId, Node, NodeId, NodeKind, ParaKind, Status, Text, TextRef};
-use loom_io::{Edition, SectionKind};
+use loom_io::{
+    Edition, SectionKind,
+    export::{Spot, unprintable},
+};
 use std::collections::BTreeSet;
 
 /// Where something is put right.
@@ -46,6 +49,11 @@ pub struct Survey {
     unfinished: Vec<(Place, String)>,
     comments: Vec<(Place, String)>,
     open_comments: usize,
+    /// Signs no font of the book has, each once, the word before the first one, and where they
+    /// are. The fonts of the screen may not have them either, so they are not shown.
+    signs: BTreeSet<String>,
+    sign_after: String,
+    with_signs: Vec<(Place, String)>,
 }
 
 impl Survey {
@@ -83,6 +91,23 @@ impl Survey {
                 s.open_comments += open;
                 s.comments.push((Place::Page(at), tr(name).into()));
             }
+        }
+
+        let unprintable = unprintable(book, volume);
+        s.sign_after = unprintable.first().map(|u| u.after.clone()).unwrap_or_default();
+        for found in unprintable {
+            let place = match found.spot {
+                Spot::TitlePage => (Place::Title, tr("Title page").into()),
+                Spot::Heading(id) | Spot::Text(TextRef::Scene(id)) => (Place::Node(id), name(book.node(id))),
+                Spot::Text(at) => {
+                    let page = PAGES.iter().find(|(page, _)| page(volume) == at);
+                    (Place::Page(at), page.map_or("", |p| tr(p.1)).into())
+                }
+            };
+            if !s.with_signs.contains(&place) {
+                s.with_signs.push(place);
+            }
+            s.signs.insert(found.sign);
         }
 
         let edition = Edition::of(book, volume);
@@ -132,6 +157,21 @@ impl Survey {
                 count(n, tr("open comment"), tr("open comments"))
             };
             add(format.has_comments(), text, self.comments.clone());
+        }
+        if !self.signs.is_empty() && matches!(format, Format::Pdf | Format::Epub) {
+            // The PDF brings its fonts along; an e-reader uses its own and may have the sign.
+            let print = format == Format::Pdf;
+            let n = self.signs.len();
+            let mut text = if print {
+                count(n, tr("sign prints as an empty box"), tr("signs print as empty boxes"))
+            } else {
+                count(n, tr("sign may be missing on e-readers"), tr("signs may be missing on e-readers"))
+            };
+            if !self.sign_after.is_empty() {
+                let after = if n == 1 { tr("after") } else { tr("the first after") };
+                text += &format!(", {after} “{}”", self.sign_after);
+            }
+            add(print, text, self.with_signs.clone());
         }
         if self.scenes_left_out > 0 || !self.left_out.is_empty() {
             let text = count(self.scenes_left_out, tr("scene is left out"), tr("scenes are left out"));
@@ -223,6 +263,44 @@ mod tests {
         let opening =
             Opening { number: "Bölüm 1".into(), title: "Mektup".into(), text: "Bir.\nİki.".into() };
         assert_eq!(s.opening, opening);
+    }
+
+    #[test]
+    fn signs_without_a_letter_in_the_fonts_are_named_with_their_scenes() {
+        let mut b = Book::new("Işık", "Ela", Language::Turkish);
+        let (v, scene) = (b.first(), b.scenes()[0]);
+        b.node_mut(scene).title = "Mesaj".into();
+        b.node_mut(scene).text = "“Şimdi…” 🙂\nâ — 漢 🙂".into();
+        b.volume_mut(v).info.author = "Ela ॐ".into();
+        b.volume_mut(v).matter.epigraph = "漢".into();
+        let find = |b: &Book, format| {
+            let checks = Survey::of(b, v).checks(b, v, format);
+            checks.into_iter().find(|c| c.text.contains("sign"))
+        };
+        let print = find(&b, Format::Pdf).unwrap();
+        assert_eq!(
+            (print.text.as_str(), print.serious),
+            ("3 signs print as empty boxes, the first after “Ela”", true)
+        );
+        let places = [
+            (Place::Title, "Title page".to_owned()),
+            (Place::Page(TextRef::Epigraph(v)), "Epigraph".into()),
+            (Place::Node(scene), "Mesaj".into()),
+        ];
+        assert_eq!(print.places, places);
+        let e_book = find(&b, Format::Epub).unwrap();
+        assert_eq!(
+            (e_book.text.as_str(), e_book.serious),
+            ("3 signs may be missing on e-readers, the first after “Ela”", false)
+        );
+        assert_eq!(find(&b, Format::Manuscript), None);
+
+        b.volume_mut(v).info.author = "Ela".into();
+        b.volume_mut(v).matter.epigraph = "".into();
+        b.node_mut(scene).text = "Şimdi 🙂 🙂".into();
+        assert_eq!(find(&b, Format::Pdf).unwrap().text, "1 sign prints as an empty box, after “Şimdi”");
+        b.node_mut(scene).text = "🙂".into();
+        assert_eq!(find(&b, Format::Pdf).unwrap().text, "1 sign prints as an empty box");
     }
 
     #[test]

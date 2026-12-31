@@ -136,6 +136,15 @@ mod tests {
     fn english_keeps_accents_beside_their_letter() {
         let names = ["Cab", "Çelik", "Cub", "Emil", "Émile", "Ernest", "Irmak", "Işıl", "Zoe", "Zoë"];
         assert_eq!(sorted(EnglishUs, &names), names);
+        let foreign = ["Ángel", "Đorđe", "Ólafur", "Øyvind", "Řehoř", "Šárka", "Țepeș", "Úrsula", "Ždana"];
+        let mixed = ["Zoe", "Tom", "Rita", "Sue", "Oz", "Ute", "Dora", "Anna"];
+        let all = sorted(EnglishUs, &[&foreign[..], &mixed].concat());
+        assert_eq!(
+            all.join(" "),
+            "Ángel Anna Dora Đorđe Ólafur Øyvind Oz Řehoř Rita Šárka Sue Țepeș Tom Úrsula Ute Ždana Zoe"
+        );
+        // Accents typed as characters of their own, as files from a Mac have them.
+        assert_eq!(sorted(EnglishUs, &["Zoe", "E\u{301}mile", "Emil"]), ["Emil", "E\u{301}mile", "Zoe"]);
     }
 
     #[test]
