@@ -6,11 +6,15 @@ use super::{
     edit,
     flow::At,
     selection::join,
+    smart::{is_trigger, smart},
 };
-use crate::cx::{Command, Cx};
-use eframe::egui::{Event, EventFilter, ImeEvent, Key, Modifiers, PointerButton, Pos2, Response, Ui};
-use loom_core::{Format, ParaKind, Pos, Style, Text, TextRef};
-use std::{ops::Range, sync::Arc};
+use crate::{
+    bidi::has_rtl,
+    cx::{Command, Cx},
+};
+use eframe::egui::{Event, EventFilter, Key, Modifiers, PointerButton, Pos2, Response, Ui};
+use loom_core::{Book, ParaKind, Pos, Style, Text, TextRef};
+use std::ops::Range;
 
 /// Counts clicks that belong together.
 #[derive(Default)]
@@ -282,9 +286,13 @@ impl Editor {
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End
         );
         let selected = self.cursor.is_some_and(|c| !c.is_empty());
+        let laid =
+            self.here().and_then(|(text, c)| self.flow.laid(ui.ctx(), cx, At { text, para: c.head.para }));
+        // The arrows go to a side of the screen, which in Arabic is the other way in the text.
+        let onward = if laid.as_ref().is_some_and(|l| l.rtl) { Key::ArrowLeft } else { Key::ArrowRight };
         if moves && selected && !m.shift {
             // Without Shift the selection ends on the side where the cursor goes.
-            let end = matches!(key, Key::ArrowRight | Key::ArrowDown | Key::End);
+            let end = key == onward || matches!(key, Key::ArrowDown | Key::End);
             let Some((text, pos)) = self.edges().map(|e| e[usize::from(end)]) else { return false };
             self.move_to(cx, Cursor::at(text, pos));
             if matches!(key, Key::ArrowLeft | Key::ArrowRight) && !word && !line {
@@ -306,7 +314,7 @@ impl Editor {
 
         let to = match key {
             Key::ArrowLeft | Key::ArrowRight if line => {
-                return self.go_to_line_end(ui, cx, key == Key::ArrowRight, m);
+                return self.go_to_line_end(ui, cx, key == onward, m);
             }
             Key::Home | Key::End if !m.command => return self.go_to_line_end(ui, cx, key == Key::End, m),
             Key::Home | Key::End | Key::ArrowUp | Key::ArrowDown
@@ -314,25 +322,33 @@ impl Editor {
             {
                 let end = matches!(key, Key::End | Key::ArrowDown);
                 if let Some((text, pos)) = far(end) {
-                    self.go(cx, text, pos, m.shift);
+                    self.go(cx, Cursor::at(text, pos), m.shift);
                     return true;
                 }
                 ends(end)
             }
             Key::ArrowLeft | Key::ArrowRight => {
-                let left = key == Key::ArrowLeft;
-                let to = match (left, word) {
-                    (true, true) => text.prev_word(head),
-                    (true, false) => text.prev(head),
-                    (false, true) => edit::word_right(text, head, mac),
-                    (false, false) => text.next(head),
+                let forward = key == onward;
+                let mut from = head;
+                if let Some(laid) = laid.filter(|l| l.is_mixed() && !word) {
+                    if let Some((byte, before)) = laid.step((head.byte, c.before), key == Key::ArrowLeft) {
+                        let to = Cursor::at(c.text, Pos::new(head.para, byte));
+                        self.go(cx, Cursor { before, ..to }, m.shift);
+                        return true;
+                    }
+                    from.byte = if forward { len } else { 0 };
+                }
+                let to = match (forward, word) {
+                    (false, true) => text.prev_word(from),
+                    (false, false) => text.prev(from),
+                    (true, true) => edit::word_right(text, from, mac),
+                    (true, false) => text.next(from),
                 };
-                if to == head {
-                    let other = if left { index.checked_sub(1) } else { Some(index + 1) };
+                if to == from {
+                    let other = if forward { Some(index + 1) } else { index.checked_sub(1) };
                     if let Some(p) = other.and_then(|i| self.flow.pieces.get(i)) {
-                        let pos = if left { cx.text(p.at).end() } else { Pos::default() };
-                        let text = p.at;
-                        self.go(cx, text, pos, m.shift);
+                        let pos = if forward { Pos::default() } else { cx.text(p.at).end() };
+                        self.go(cx, Cursor::at(p.at, pos), m.shift);
                         return true;
                     }
                 }
@@ -387,7 +403,7 @@ impl Editor {
             Key::Tab => return true,
             _ => return self.shortcut(cx, key, m, mac),
         };
-        self.go(cx, c.text, to, m.shift);
+        self.go(cx, Cursor::at(c.text, to), m.shift);
         true
     }
 
@@ -413,10 +429,9 @@ impl Editor {
         true
     }
 
-    fn go(&mut self, cx: &mut Cx, text: TextRef, to: Pos, extend: bool) {
-        let there = Cursor::at(text, to);
+    fn go(&mut self, cx: &mut Cx, to: Cursor, extend: bool) {
         let old = self.cursor.filter(|_| extend);
-        self.move_to(cx, old.map_or(there, |c| Cursor { from: c.from, anchor: c.anchor, ..there }));
+        self.move_to(cx, old.map_or(to, |c| Cursor { from: c.from, anchor: c.anchor, ..to }));
     }
 
     /// The start or end of the line on the screen.
@@ -431,10 +446,7 @@ impl Editor {
         if let Some((_, c)) = self.here()
             && let Some((to, before)) = self.line_end(ui, cx, end)
         {
-            self.go(cx, c.text, to, m.shift);
-            if let Some(c) = &mut self.cursor {
-                c.before = before;
-            }
+            self.go(cx, Cursor { before, ..Cursor::at(c.text, to) }, m.shift);
         }
         true
     }
@@ -463,11 +475,8 @@ impl Editor {
             }
         }
         let (byte, before) = end.map_or_else(|| laid.hit(line, goal), |byte| (byte, false));
-        let head = Pos::new(at.para, byte);
-        self.go(cx, self.flow.pieces[at.text].at, head, extend);
-        if let Some(c) = &mut self.cursor {
-            c.before = before;
-        }
+        let to = Cursor::at(self.flow.pieces[at.text].at, Pos::new(at.para, byte));
+        self.go(cx, Cursor { before, ..to }, extend);
         self.goal = Some(goal);
         true
     }
@@ -504,7 +513,7 @@ impl Editor {
     // --- typing and the clipboard ------------------------------------------------------
 
     /// Text from the keyboard or from speaking, which may have several paragraphs.
-    fn dictate(&mut self, cx: &mut Cx, s: &str) {
+    pub(super) fn dictate(&mut self, cx: &mut Cx, s: &str) {
         let s = edit::clean(s);
         // The Enter key comes as a key; some systems send its character as well.
         if s.trim_matches('\n').is_empty() {
@@ -519,11 +528,16 @@ impl Editor {
     }
 
     /// Types text at the cursor, with typographic quotes, dashes and ellipses.
-    fn type_text(&mut self, cx: &mut Cx, s: &str) {
+    pub(super) fn type_text(&mut self, cx: &mut Cx, s: &str) {
+        let language = cx.book.language;
         let mut rest = s;
+        let mut quoted = true;
         while !rest.is_empty() {
-            let special = rest.find(['"', '\'', '-', '.']).map_or(rest.len(), |i| i + 1);
-            let (now, later) = rest.split_at(special);
+            // What follows a quotation mark may show that it is an apostrophe.
+            let mut chars = rest.char_indices();
+            let last = chars.find(|(i, c)| is_trigger(*c) || (*i == 0 && quoted));
+            quoted = last.is_some_and(|(_, c)| c == '\'');
+            let (now, later) = rest.split_at(last.map_or(rest.len(), |(i, c)| i + c.len_utf8()));
             rest = later;
             let format = self.typing_format(cx.book);
             self.edit(cx, "typing", true, |t, range| edit::insert(t, range, now, format));
@@ -532,14 +546,23 @@ impl Editor {
             let Some(c) = self.cursor else { return };
             let Some(text) = cx.book.text(c.text) else { return };
             // What was typed comes first, so that one undo brings it back.
-            if let Some((range, new)) = edit::smart(&text.para(c.head.para).text, c.head.byte) {
+            if let Some((range, new)) = smart(&text.para(c.head.para).text, c.head.byte, language) {
                 let at = |byte| Pos::new(c.head.para, byte);
                 let label = "smart punctuation";
                 self.edit(cx, label, false, |t, _| {
-                    edit::insert(t, at(range.start)..at(range.end), new, format)
+                    edit::insert(t, at(range.start)..at(range.end), &new, format)
                 });
             }
         }
+        self.stay_behind(cx.book);
+    }
+
+    /// Between words of two directions the cursor stays beside the letter that was just typed.
+    fn stay_behind(&mut self, book: &Book) {
+        let Some(c) = &mut self.cursor else { return };
+        let Some(text) = book.text(c.text).map(|t| &t.para(c.head.para).text) else { return };
+        let typed = text[..c.head.byte].chars().next_back();
+        c.before = has_rtl(text) && typed.is_some_and(|t| !t.is_whitespace());
     }
 
     pub(super) fn copy(&mut self, ui: &Ui, cx: &mut Cx, cut: bool) {
@@ -570,63 +593,5 @@ impl Editor {
         if !s.is_empty() {
             self.edit(cx, "paste", false, |t, range| edit::insert(t, range, s, format));
         }
-    }
-
-    // --- input methods -----------------------------------------------------------------
-
-    fn ime(&mut self, cx: &mut Cx, e: &ImeEvent) {
-        match e {
-            ImeEvent::Preedit { text, active_range_chars } => {
-                if text.is_empty() {
-                    self.preedit = None;
-                    return;
-                }
-                if self.cursor.is_some_and(|c| !c.is_empty()) {
-                    self.edit(cx, "typing", true, edit::delete);
-                }
-                let chars = active_range_chars.as_ref().map_or(usize::MAX, |r| r.end);
-                let at = text.char_indices().nth(chars).map_or(text.len(), |(i, _)| i);
-                self.preedit = Some((text.clone(), at));
-                (self.reveal, self.blink) = (Some(Reveal::Near), None);
-            }
-            ImeEvent::Commit(s) => {
-                self.preedit = None;
-                self.dictate(cx, s);
-            }
-            ImeEvent::DeleteSurrounding { before_chars, after_chars } => {
-                let (before, after) = (*before_chars, *after_chars);
-                self.edit(cx, "typing", true, |t, range| {
-                    let at = t.clamp(range.start);
-                    let (left, right) = t.para(at.para).text.split_at(at.byte);
-                    let from = left.char_indices().rev().take(before).last().map_or(at.byte, |(i, _)| i);
-                    let to = right.char_indices().nth(after).map_or(right.len(), |(i, _)| i) + at.byte;
-                    edit::delete(t, Pos::new(at.para, from)..Pos::new(at.para, to))
-                });
-            }
-            _ => {}
-        }
-    }
-    /// Keeps what the input method shows so far, before the cursor goes elsewhere.
-    pub(super) fn finish_preedit(&mut self, cx: &mut Cx) {
-        if let Some((text, _)) = self.preedit.take() {
-            self.type_text(cx, &text);
-            self.show_preedit(cx);
-            self.interrupt_ime = true;
-        }
-    }
-    /// Shows the text of the input method inside the paragraph.
-    fn show_preedit(&mut self, cx: &Cx) {
-        let shown = self.preedit.as_ref().and_then(|(s, _)| {
-            let (text, c) = self.here()?;
-            let old = cx.book.text(c.text)?.paras().get(c.head.para)?;
-            let mut para = loom_core::Para { kind: old.kind, align: old.align, ..Default::default() };
-            let mut format: Format = old.typing_format(c.head.byte);
-            format.style = format.style.with(Style::UNDERLINE, true);
-            para.push_from(old, 0..c.head.byte);
-            para.push(s, format);
-            para.push_from(old, c.head.byte..old.text.len());
-            Some((At { text, para: c.head.para }, Arc::new(para)))
-        });
-        self.flow.set_preedit(shown);
     }
 }

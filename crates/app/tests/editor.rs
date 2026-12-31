@@ -9,10 +9,14 @@ use loom_core::*;
 use storyloom::{
     cx::{Command, Cx},
     editor::{Action, Editor, Layout},
+    fonts,
     prefs::Prefs,
     session::Session,
-    theme::{self, Theme},
+    theme::Theme,
 };
+
+#[path = "editor/scripts.rs"]
+mod scripts;
 
 struct Desk {
     session: Session,
@@ -57,7 +61,8 @@ impl Desk {
     }
     fn ui(&mut self, ui: &mut eframe::egui::Ui) {
         if !std::mem::replace(&mut self.ready, true) {
-            theme::install_fonts(ui.ctx());
+            fonts::fix(include_bytes!("../../../assets/test-fonts/cjk.otf"));
+            fonts::install(ui.ctx(), &[self.session.book.language]);
             Theme::of(self.prefs.theme).apply(ui.ctx());
             return ui.ctx().request_repaint();
         }
@@ -963,7 +968,34 @@ fn memory() -> f32 {
 #[test]
 #[ignore = "timing: tools/test.py --speed"]
 fn speed_of_the_editor() {
-    let words = LONG.split(' ').collect::<Vec<_>>();
+    let slow = speed(Language::Turkish, LONG);
+    assert!(slow < 2.0, "{slow} ms");
+}
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_other_scripts() {
+    for (language, text) in [
+        (
+            Language::Arabic,
+            "كان المفتاح أثقل مما يبدو، ولم يكن يناسب «شيئًا». جرّبته Ela في الباب (الأمامي) عام 1987 ثم ضحكت.",
+        ),
+        (
+            Language::Hindi,
+            "चाबी जितनी दिखती थी उससे भारी थी, और वह किसी ताले में नहीं लगी। क्योंकि यह बिल्कुल वैसा ही था।",
+        ),
+        (
+            Language::Japanese,
+            "海は青く、 空は高い。 「この本は、 どこの？」と、 父の声が 聞こえた。 小さな 島の 灯台に 行った。",
+        ),
+    ] {
+        let slow = speed(language, text);
+        assert!(slow < 4.0, "{language:?}: {slow} ms");
+    }
+}
+/// Writes and scrolls in 150,000 words. The slowest of a hundred frames in milliseconds.
+fn speed(language: Language, words: &str) -> f32 {
+    println!("{language:?}");
+    let words = words.split(' ').collect::<Vec<_>>();
     let mut count = 0;
     let texts: Vec<Text> = (0..600)
         .map(|scene| {
@@ -992,7 +1024,7 @@ fn speed_of_the_editor() {
         slow
     };
     let before = memory();
-    let mut h = open_on(OperatingSystem::Nix, Language::Turkish, texts);
+    let mut h = open_on(OperatingSystem::Nix, language, texts);
     println!("{count} words, 3600 paragraphs, {:.1} MB more with the window open", memory() - before);
     report("opening", &mut h.state_mut().times);
     let at = h.state().texts[300];
@@ -1000,7 +1032,13 @@ fn speed_of_the_editor() {
     h.run_steps(5);
     report("jump to the middle", &mut h.state_mut().times);
     for i in 0..400 {
-        h.event(Event::Text(["ğ", "a", " ", "ş", "."][i % 5].into()));
+        let letters = match language {
+            Language::Arabic => ["ن", "ع", " ", "م", "."],
+            Language::Hindi => ["क", "ि", " ", "म", "।"],
+            Language::Japanese => ["海", "は", "、", "本", "。"],
+            _ => ["ğ", "a", " ", "ş", "."],
+        };
+        h.event(Event::Text(letters[i % 5].into()));
         h.step();
     }
     let typing = report("typing", &mut h.state_mut().times);
@@ -1019,5 +1057,5 @@ fn speed_of_the_editor() {
     }
     let scrolling = report("scrolling", &mut h.state_mut().times);
     println!("{:.1} MB more in the end", memory() - before);
-    assert!(typing < 2.0 && scrolling < 2.0, "typing {typing} ms, scrolling {scrolling} ms");
+    typing.max(scrolling)
 }

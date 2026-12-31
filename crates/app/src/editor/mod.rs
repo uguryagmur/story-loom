@@ -1,19 +1,26 @@
 //! The rich text editor. One widget for manuscript scenes, notes and front matter pages.
 //!
 //! `edit` changes texts, `selection` applies that to the book, `layout` sets one paragraph in
-//! lines, `flow` puts the paragraphs of all shown texts below each other, `input`, `carry`,
-//! `format` and `menu` react to the author, `paint` draws, `place` remembers for undo.
+//! lines with the letters from `shape`, `flow` puts the paragraphs of all shown texts below each
+//! other, `input`, `compose`, `carry`, `format` and `menu` react to the author, `paint` draws,
+//! `place` remembers for undo.
 
+mod breaks;
 mod carry;
+mod compose;
 mod edit;
+mod field;
 mod flow;
 mod format;
 mod input;
 mod layout;
+mod line;
 mod menu;
 mod paint;
 pub mod place;
 mod selection;
+mod shape;
+mod smart;
 
 use crate::{
     cx::Cx,
@@ -25,6 +32,7 @@ use eframe::egui::{
     containers::scroll_area::{DragScroll, ScrollSource},
     pos2, vec2,
 };
+pub use field::text_field;
 use flow::{At, Flow};
 use layout::Look;
 use loom_core::{
