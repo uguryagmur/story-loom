@@ -243,8 +243,12 @@ pub struct Remark {
 pub enum Edit {
     /// The commented words are new.
     Inserted,
-    /// These words stood beside the commented ones.
+    /// These words stood right behind the commented ones, which are not part of the change.
     Deleted(String),
+    /// The same at the start of a paragraph: they stood right before the commented words.
+    DeletedBefore(String),
+    /// The commented words are new and stand where these stood.
+    Replaced(String),
 }
 
 /// Which scenes to show. Empty parts match everything.
