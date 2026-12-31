@@ -1,7 +1,9 @@
-use super::runs;
+mod table;
+
+use super::{printed, runs};
 use crate::{Edition, SectionKind};
-use loom_core::{Book, NodeId, Para, ParaKind, Style};
-use std::iter::repeat_n;
+use loom_core::{Book, NOTE, NodeId, Para, ParaKind, Screen, Style, Text};
+use std::{iter::repeat_n, sync::Arc};
 
 /// CommonMark, with strikethrough as on GitHub and `<u>` for underline. Small capitals have no
 /// Markdown form and become normal letters.
@@ -9,7 +11,7 @@ pub fn markdown(book: &Book, volume: NodeId) -> String {
     write(book, volume, true)
 }
 
-/// Plain text with a blank line between paragraphs.
+/// Plain text with a blank line between paragraphs. A screenplay is a Fountain file.
 pub fn text(book: &Book, volume: NodeId) -> String {
     write(book, volume, false)
 }
@@ -25,6 +27,7 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
     };
 
     let mut out = Blocks { text: String::new(), last: ParaKind::Body };
+    let mut notes = Notes { md, before: 0, found: vec![] };
     for s in &edition.sections {
         if s.kind == SectionKind::Title {
             let info = &edition.info;
@@ -41,18 +44,42 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
         let mut number = 0;
         for p in &s.paras {
             number = if p.kind == ParaKind::Numbered { number + 1 } else { 0 };
-            let body = styled(p, md);
+            let body = notes.number(styled(&printed(edition.language, p), md), p);
             let (block, gap) = match p.kind {
                 ParaKind::SceneBreak => ("* * *".into(), "\n\n"),
+                ParaKind::Table => {
+                    if let Some(table) = &p.table {
+                        let table = if md { table::markdown(table) } else { table::text(table) };
+                        out.add(p.kind, &table, "\n\n");
+                    }
+                    (body, "\n\n")
+                }
                 _ if body.is_empty() => continue,
                 ParaKind::Heading(l) => (heading(level + usize::from(l.max(1)), body), "\n\n"),
                 ParaKind::Quote if md => (format!("> {body}"), "\n>\n"),
                 ParaKind::Quote => (format!("    {body}"), "\n\n"),
                 ParaKind::Bullet => (format!("{} {body}", if md { '-' } else { '•' }), "\n"),
                 ParaKind::Numbered => (format!("{number}. {body}"), "\n"),
-                ParaKind::Body | ParaKind::Image(_) | ParaKind::Table | ParaKind::Screen(_) => (body, "\n\n"),
+                ParaKind::Screen(line) => {
+                    let speech = matches!(line, Screen::Parenthetical | Screen::Dialogue)
+                        && matches!(
+                            out.last,
+                            ParaKind::Screen(Screen::Character | Screen::Parenthetical | Screen::Dialogue)
+                        );
+                    let block = if md { body } else { format!("{}{body}", " ".repeat(margin(line))) };
+                    if speech {
+                        // Two spaces keep the lines apart in Markdown.
+                        out.continues(p.kind, &block, if md { "  \n" } else { "\n" });
+                        continue;
+                    }
+                    (block, "\n\n")
+                }
+                ParaKind::Body | ParaKind::Image(_) => (body, "\n\n"),
             };
             out.add(p.kind, &block, gap);
+        }
+        for note in notes.written() {
+            out.add(ParaKind::Body, &note, "\n\n");
         }
     }
     if !out.text.is_empty() {
@@ -61,12 +88,76 @@ fn write(book: &Book, volume: NodeId, md: bool) -> String {
     out.text
 }
 
+/// Where a line of a screenplay starts, as a typewriter would set it.
+fn margin(line: Screen) -> usize {
+    match line {
+        Screen::Scene | Screen::Action => 0,
+        Screen::Dialogue => 10,
+        Screen::Parenthetical => 15,
+        Screen::Character => 20,
+        Screen::Transition => 45,
+    }
+}
+
+/// The footnotes of a chapter. In a text they count from 1 again; in Markdown a name stands for one
+/// footnote of the whole file, so there they go on.
+struct Notes {
+    md: bool,
+    before: usize,
+    found: Vec<Arc<Text>>,
+}
+
+impl Notes {
+    fn mark(&self, n: usize) -> String {
+        if self.md { format!("[^{}]", self.before + n) } else { format!("[{n}]") }
+    }
+
+    /// Puts numbers in the places of the footnotes of a paragraph.
+    fn number(&mut self, body: String, p: &Para) -> String {
+        if p.notes.is_empty() {
+            return body;
+        }
+        let mut out = String::new();
+        for (i, part) in body.split(NOTE).enumerate() {
+            if i > 0
+                && let Some(note) = p.notes.get(i - 1)
+            {
+                self.found.push(note.clone());
+                out.push_str(&self.mark(self.found.len()));
+            }
+            out.push_str(part);
+        }
+        out
+    }
+
+    /// The footnotes with their numbers. The next chapter starts without any.
+    fn written(&mut self) -> Vec<String> {
+        let found = std::mem::take(&mut self.found);
+        let written = found.iter().enumerate().map(|(i, note)| {
+            let lines = note.paras().iter().map(|p| styled(p, self.md)).filter(|l| !l.is_empty());
+            // Four spaces keep a paragraph in the footnote.
+            let lines = lines.collect::<Vec<_>>().join(if self.md { "\n\n    " } else { "\n    " });
+            format!("{}{} {lines}", self.mark(i + 1), if self.md { ":" } else { "" })
+        });
+        let written = written.collect();
+        self.before += found.len();
+        written
+    }
+}
+
 struct Blocks {
     text: String,
     last: ParaKind,
 }
 
 impl Blocks {
+    /// Adds a line that belongs to the block before it.
+    fn continues(&mut self, kind: ParaKind, line: &str, gap: &str) {
+        self.text.push_str(gap);
+        self.text.push_str(line);
+        self.last = kind;
+    }
+
     /// Adds a block unless it is empty. `gap` separates it from a block of the same kind.
     fn add(&mut self, kind: ParaKind, block: &str, gap: &str) {
         if block.is_empty() {

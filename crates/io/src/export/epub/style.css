@@ -20,6 +20,32 @@ ul, ol { margin: 1em 0; padding-left: 1.8em; }
 figure { margin: 1.5em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
 figure img { max-width: 100%; max-height: 85vh; }
 figcaption { font-size: 0.85em; margin-top: 0.5em; }
+figure.table { break-inside: auto; page-break-inside: auto; }
+table { width: 100%; margin: 0 auto; border-collapse: collapse; font-size: 0.9em; line-height: 1.35; }
+.wide table { font-size: 0.75em; }
+th, td { padding: 0.4em 0.5em; border-bottom: 1px solid; border-color: rgba(128, 128, 128, 0.5); text-align: start; vertical-align: top; overflow-wrap: break-word; }
+tr:first-child > * { border-top: 1px solid; border-color: rgba(128, 128, 128, 0.5); }
+th { font-weight: bold; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+td p { text-indent: 0; }
+td p, td li { line-height: inherit; }
+td ul, td ol { margin: 0.3em 0; }
+.ref { font-size: 0.7em; line-height: 0; vertical-align: super; text-decoration: none; }
+.notes { margin-top: 2.5em; font-size: 0.85em; }
+.notes::before { content: ""; display: block; width: 25%; margin-bottom: 1em; border-top: 1px solid; }
+.notes p { text-indent: 0; }
+.notes aside { margin-bottom: 0.5em; }
+.back { text-decoration: none; }
+.back::after { content: "."; }
+
+.scene-heading, .action, .character, .parenthetical, .dialogue, .transition { text-indent: 0; -webkit-hyphens: none; hyphens: none; }
+.scene-heading { margin-top: 1.6em; font-weight: bold; }
+.action, .character, .transition { margin-top: 0.9em; }
+.scene-heading, .character, .parenthetical { break-after: avoid; page-break-after: avoid; }
+.character { margin-left: 38%; }
+.parenthetical { margin-left: 28%; margin-right: 24%; }
+.dialogue { margin-left: 16%; margin-right: 16%; }
+.transition { text-align: right; }
 .small-caps { font-variant: small-caps; }
 
 .title-page { text-align: center; }
