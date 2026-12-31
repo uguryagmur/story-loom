@@ -1,5 +1,6 @@
 //! Which part of the picture is on screen.
 
+use crate::mirror;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// Free space around the whole picture.
@@ -28,20 +29,22 @@ impl Camera {
     pub fn picture(&self, view: Rect, image: Vec2) -> Rect {
         let room = (view.size() - Vec2::splat(MARGIN * 2.0)).max(Vec2::splat(40.0));
         let size = image * (room.x / image.x).min(room.y / image.y) * self.zoom;
-        Rect::from_min_size(view.center() - vec2(self.center[0] * size.x, self.center[1] * size.y), size)
+        let [x, y] = facing(self.center);
+        Rect::from_min_size(view.center() - vec2(x * size.x, y * size.y), size)
     }
     pub fn pan(&mut self, view: Rect, image: Vec2, by: Vec2) {
         let size = self.picture(view, image).size();
-        self.center = [self.center[0] - by.x / size.x, self.center[1] - by.y / size.y];
+        let [x, y] = facing(self.center);
+        self.center = facing([x - by.x / size.x, y - by.y / size.y]);
         self.settle(view, image);
     }
     /// Zooms so that the spot below `at` stays there.
     pub fn zoom(&mut self, view: Rect, image: Vec2, factor: f32, at: Pos2) {
-        let spot = spread(self.picture(view, image), at);
+        let [x, y] = facing(spread(self.picture(view, image), at));
         self.zoom = (self.zoom * factor).clamp(LEAST, MOST);
         let size = self.picture(view, image).size();
         let off = at - view.center();
-        self.center = [spot[0] - off.x / size.x, spot[1] - off.y / size.y];
+        self.center = facing([x - off.x / size.x, y - off.y / size.y]);
         self.settle(view, image);
     }
     /// Keeps the picture from getting lost outside the window.
@@ -68,13 +71,18 @@ impl Camera {
 
 fn spread(picture: Rect, at: Pos2) -> Share {
     let p = (at - picture.min) / picture.size();
-    [p.x, p.y]
+    facing([p.x, p.y])
+}
+/// A map is not turned round in a mirrored window: its left side is the right one for the screen.
+fn facing([x, y]: Share) -> Share {
+    if mirror::on() { [1.0 - x, y] } else { [x, y] }
 }
 /// The spot of the picture below a point on screen; points beside it count as its edge.
 pub fn share(picture: Rect, at: Pos2) -> Share {
     spread(picture, at).map(|v| v.clamp(0.0, 1.0))
 }
-pub fn on_screen(picture: Rect, [x, y]: Share) -> Pos2 {
+pub fn on_screen(picture: Rect, spot: Share) -> Pos2 {
+    let [x, y] = facing(spot);
     pos2(picture.left() + x * picture.width(), picture.top() + y * picture.height())
 }
 

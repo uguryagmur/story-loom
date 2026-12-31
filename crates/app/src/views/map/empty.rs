@@ -1,7 +1,9 @@
 //! The screen before there is a map: what it could look like, and the first step.
 
 use super::{
-    MapView, add_parchment, chart,
+    MapView, add_parchment,
+    camera::on_screen,
+    chart,
     layout::Ink,
     path::{self, RIM},
     spots::PLACE,
@@ -67,7 +69,7 @@ impl MapView {
             (tr("Lost at sea##on an example map"), [0.61, 0.735], 7),
             (tr("The last chapter##on an example map"), [0.705, 0.575], 4),
         ];
-        let at = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * rect.size();
+        let at = |spot| on_screen(rect, spot);
         let edge = paper.page.gamma_multiply(0.7);
         for pair in stops.windows(2) {
             let way = path::bow(at(pair[0].1), at(pair[1].1), 0);

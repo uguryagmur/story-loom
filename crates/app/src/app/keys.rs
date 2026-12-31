@@ -213,7 +213,7 @@ fn line(ui: &mut Ui, t: &Theme, label: &str, shortcut: KeyboardShortcut) {
     let space = tr("Space##the key");
     let keys = [("Comma", ","), ("Backslash", "\\"), ("Slash", "/"), ("Space", space)]
         .iter()
-        .fold(ui.ctx().format_shortcut(&shortcut), |s, (name, sign)| s.replace(name, sign));
+        .fold(widgets::keys(ui.ctx(), &shortcut), |s, (name, sign)| s.replace(name, sign));
     let keys = widgets::line(ui, widgets::text(keys, 12.0, 500.0, t.muted), 200.0);
     let cap = Rect::from_center_size(
         pos2(rect.right() - keys.size().x / 2.0 - 8.0, rect.center().y),

@@ -10,7 +10,6 @@ use super::{
     selection::{Cursor, Part},
 };
 use crate::{
-    bidi,
     cx::Cx,
     i18n::tr,
     theme::{Theme, mix},
@@ -286,7 +285,7 @@ impl Editor {
             if para < range.end.para && kind != ParaKind::SceneBreak {
                 let (line, x) = laid.caret(len, false);
                 let min = at + vec2(x, laid.lines[line].y);
-                let end = min + vec2(size * if laid.rtl { -0.35 } else { 0.35 }, laid.line_height);
+                let end = min + vec2(size * if laid.stands_right() { -0.35 } else { 0.35 }, laid.line_height);
                 p.rect_filled(Rect::from_two_pos(min, end), 0.0, t.selection);
             }
         }
@@ -311,7 +310,7 @@ impl Editor {
                 p.hline(at.x + a..=at.x + b, y, stroke);
             }
         };
-        let from_start = |x: f32| if laid.rtl { look.width - x } else { x };
+        let from_start = |x: f32| if laid.stands_right() { look.width - x } else { x };
         match kind {
             ParaKind::SceneBreak => {
                 let middle = pos2(look.px(at.x + look.width * 0.5), look.px(at.y + laid.line_height * 0.5));
@@ -323,8 +322,11 @@ impl Editor {
             ParaKind::Numbered => {
                 let mut format = look.format(kind, Style::default());
                 format.color = t.accent;
-                let (text, align) =
-                    if laid.rtl { (format!(".{number}"), 0.0) } else { (format!("{number}."), 1.0) };
+                let align = if laid.stands_right() { 0.0 } else { 1.0 };
+                // A sign without width tells to which side the full stop belongs.
+                let side = if laid.rtl { "\u{200F}" } else { "\u{200E}" };
+                let text =
+                    if laid.rtl || laid.turned { format!("{side}{number}.") } else { format!("{number}.") };
                 write(p, &text, format, at + vec2(from_start(size * 1.4), base), align);
             }
             _ => {}
@@ -355,8 +357,8 @@ impl Editor {
             if let Some(hint) = hint {
                 let mut format = look.format(kind, Style::default());
                 format.color = t.faint;
-                let (aside, align) = if laid.rtl { (-3.0, 1.0) } else { (3.0, 0.0) };
-                let start = vec2(laid.lines[0].stops[0].1 + aside, laid.lines[0].y + base);
+                let (aside, align) = if laid.stands_right() { (-3.0, 1.0) } else { (3.0, 0.0) };
+                let start = vec2(laid.caret(0, false).1 + aside, laid.lines[0].y + base);
                 write(p, hint, format, at + start, align);
             }
         } else if cx.prefs.editor.spelling && here.is_none_or(|_| self.preedit.is_none()) {
@@ -376,7 +378,7 @@ impl Editor {
 
 /// Text on a baseline. `align` is 0 for text to the right of the point, 1 to the left.
 fn write(p: &Painter, text: &str, format: TextFormat, at: Pos2, align: f32) -> f32 {
-    let galley = p.layout_job(LayoutJob::single_section(bidi::line(text).into_owned(), format));
+    let galley = p.layout_job(LayoutJob::single_section(text.into(), format));
     let base = galley.rows.first().and_then(|r| r.glyphs.first()).map_or(0.0, |g| g.pos.y);
     let width = galley.size().x;
     p.galley(pos2(at.x - width * align, at.y - base), galley, Color32::PLACEHOLDER);

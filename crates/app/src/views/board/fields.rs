@@ -202,16 +202,16 @@ pub fn input(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, id: NodeId, field: Field
         (Field::Title, Look::Card(size, hint)) => widgets::title_input(ui, &t, name, hint, &mut value, *size),
         (Field::Synopsis, _) => {
             let hint = tr("What happens, in a sentence or two");
-            let edit = TextEdit::multiline(&mut value)
-                .hint_text(widgets::text(hint, 13.0, 400.0, t.faint))
-                .font(FontId::proportional(13.0))
-                .desired_width(f32::INFINITY)
-                .desired_rows(3);
-            let edit = match look {
-                Look::Card(..) => edit.frame(Frame::NONE).margin(Margin::ZERO),
-                Look::Cell => edit.margin(Margin::symmetric(10, 7)),
-            };
-            let r = ui.add(edit);
+            let r = widgets::input(ui, &mut value, Some(FontId::proportional(13.0)), true, |edit| {
+                let edit = edit
+                    .hint_text(widgets::text(hint, 13.0, 400.0, t.faint))
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(3);
+                match look {
+                    Look::Card(..) => edit.frame(Frame::NONE).margin(Margin::ZERO),
+                    Look::Cell => edit.margin(Margin::symmetric(10, 7)),
+                }
+            });
             r.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, name));
             r
         }

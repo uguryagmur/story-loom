@@ -70,7 +70,7 @@ pub fn tool(
 /// A tooltip with the name of an action and its shortcut in the style of the system.
 fn hint(r: Response, name: &str, shortcut: Option<KeyboardShortcut>) -> Response {
     let hint = match shortcut {
-        Some(s) => format!("{name}  {}", r.ctx.format_shortcut(&s)),
+        Some(s) => format!("{name}  {}", super::keys(&r.ctx, &s)),
         None => name.into(),
     };
     r.on_disabled_hover_text(&hint).on_hover_text(hint)

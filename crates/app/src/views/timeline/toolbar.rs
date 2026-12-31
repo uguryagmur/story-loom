@@ -45,7 +45,7 @@ impl TimelineView {
                 let new = new.on_hover_text(format!(
                     "{}  {}",
                     tr("New scene after the selected one"),
-                    ui.ctx().format_shortcut(&NEW_SCENE)
+                    widgets::keys(ui.ctx(), &NEW_SCENE)
                 ));
                 if new.clicked() {
                     self.new_scene(cx);

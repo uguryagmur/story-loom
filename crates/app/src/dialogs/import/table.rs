@@ -3,7 +3,7 @@
 use super::{Added, footer, main_button};
 use crate::{
     cx::Cx,
-    i18n::{count, tr},
+    i18n::{count, language, tr, within},
     icons,
     theme::Theme,
     views::publish::{
@@ -61,7 +61,9 @@ impl Tables {
     pub fn new(mut book: Workbook) -> Self {
         for sheet in &mut book.sheets {
             for i in &sheet.nameless {
-                sheet.header[*i] = tr!("Column {letter}##of a table", letter = sheet.header[*i]);
+                // It may become the name of a field in the book.
+                let name = || tr!("Column {letter}##of a table", letter = sheet.header[*i]);
+                sheet.header[*i] = within(language(), name);
             }
             if let Some(i) = sheet.comments {
                 sheet.header[i] = tr("Comments").into();

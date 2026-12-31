@@ -9,10 +9,11 @@ mod toolbar;
 pub mod volume;
 
 use crate::{
+    bidi,
     cx::Cx,
     editor::{Editor, Layout, page_width, place, remarks},
     i18n::tr,
-    icons,
+    icons, mirror,
     tree::{self, Row},
     widgets,
 };
@@ -475,8 +476,13 @@ impl WriteView {
         ui.scope_builder(UiBuilder::new().id_salt("title").max_rect(place), |ui| {
             ui.spacing_mut().item_spacing.y = 5.0;
             let above = above_title(cx.book, rows, page);
-            ui.add(Label::new(widgets::text(above, 12.5, 500.0, t.muted)).truncate());
             let id = page.at.map_or(cx.book.first(), |i| rows[i].id);
+            // Above the first letter of the title, which may be an Arabic one.
+            let over_right = !mirror::on() && bidi::is_rtl(cx.book.title_of(id), false);
+            let side = if over_right { Align::Max } else { Align::Min };
+            ui.with_layout(eframe::egui::Layout::top_down(side), |ui| {
+                ui.add(Label::new(widgets::text(above, 12.5, 500.0, t.muted)).truncate());
+            });
             let (mut value, hint) = match page.at {
                 Some(i) => {
                     let r = &rows[i];

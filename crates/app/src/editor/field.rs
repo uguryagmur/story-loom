@@ -6,9 +6,9 @@ use super::{
     layout::{Look, lay},
     line::Laid,
 };
-use crate::{bidi, i18n, theme::serif};
+use crate::{bidi, i18n, mirror, theme::serif};
 use eframe::egui::{
-    Align, Align2, Color32, Context, CursorIcon, Event, FontId, Galley, Key, Mesh, Rect, Response,
+    Align, Align2, Color32, Context, CursorIcon, Event, FontId, Galley, Id, Key, Mesh, Rect, Response,
     TextBuffer, TextEdit, Ui, Vec2,
     epaint::text::{LayoutJob, PlacedRow},
     pos2,
@@ -20,7 +20,8 @@ use loom_core::{Para, ParaKind, Text};
 use std::{ops::Range, sync::Arc};
 
 /// A text field in which Arabic can be written. `more` sets everything about it except its font.
-/// Without Arabic letters it is the field that egui has.
+/// Without Arabic, in the text or the menus, it is the field that egui has. In a mirrored window
+/// every text stands at the right.
 pub fn text_field(
     ui: &mut Ui,
     value: &mut String,
@@ -30,7 +31,8 @@ pub fn text_field(
 ) -> Response {
     let edit = if multiline { TextEdit::multiline } else { TextEdit::singleline };
     let rtl = bidi::is_rtl(value, i18n::language().rtl());
-    if !rtl && !bidi::has_rtl(value) {
+    let turned = mirror::on();
+    if !turned && !rtl && !bidi::has_rtl(value) {
         return more(edit(value)).font(font).show(ui).response.response;
     }
 
@@ -43,15 +45,21 @@ pub fn text_field(
         galley
     };
     let mut edit = more(edit(value)).font(font.clone()).layouter(&mut layouter);
-    if rtl {
+    if rtl && !turned {
         edit = edit.align(Align2([Align::Max, if multiline { Align::Min } else { Align::Center }]));
+    }
+    // egui takes the right for onward; the mirror has turned the arrows round already.
+    if rtl != turned {
         ui.input_mut(|i| turn_arrows(&mut i.events));
     }
+    let way = ui.input(|i| up_or_down(&i.events)).filter(|_| multiline);
     // The selection is drawn below, in as many pieces as it has.
     let selection = std::mem::replace(&mut ui.visuals_mut().selection.bg_fill, Color32::TRANSPARENT);
+    let before =
+        edit_id(ui).and_then(|id| TextEditState::load(ui.ctx(), id)).and_then(|s| s.cursor.char_range());
     let out = edit.show(ui);
     ui.visuals_mut().selection.bg_fill = selection;
-    if rtl {
+    if rtl != turned {
         ui.input_mut(|i| turn_arrows(&mut i.events));
     }
 
@@ -80,6 +88,7 @@ pub fn text_field(
             }
         }
     }
+    lines.keep_column(ui, &r, &mut state, before, way);
     if let Some(range) = state.cursor.char_range().filter(|r| !r.is_empty() && ui.is_visible())
         && r.has_focus()
     {
@@ -97,12 +106,29 @@ pub fn text_field(
     r
 }
 
+/// The field with the keyboard, which is the only one that looks at the arrows.
+fn edit_id(ui: &Ui) -> Option<Id> {
+    ui.memory(|m| m.focused())
+}
+/// Whether an arrow without other keys goes up (-1) or down (1) in this frame.
+fn up_or_down(events: &[Event]) -> Option<(i32, bool)> {
+    events.iter().find_map(|e| match e {
+        Event::Key { key: Key::ArrowUp, pressed: true, modifiers: m, .. } if !m.any() || m.shift_only() => {
+            Some((-1, m.shift))
+        }
+        Event::Key { key: Key::ArrowDown, pressed: true, modifiers: m, .. } if !m.any() || m.shift_only() => {
+            Some((1, m.shift))
+        }
+        _ => None,
+    })
+}
+
 fn store(ctx: &Context, r: &Response, state: TextEditState) {
     state.store(ctx, r.id);
     ctx.request_repaint();
 }
 
-/// Left is onward in Arabic. Only the field with the keyboard looks at these keys.
+/// Only the field with the keyboard looks at these keys.
 fn turn_arrows(events: &mut [Event]) {
     for e in events {
         if let Event::Key { key, .. } = e {
@@ -130,7 +156,11 @@ impl Lines {
             let look = Look::field(font.size, font.family == serif(), line, width, ctx.pixels_per_point());
             let mut at = 0;
             let para = |s: &str| {
-                let laid = lay(ctx, &look, &Arc::new(Para::of(ParaKind::Body, s)), true, 1, None, None);
+                let mut para = Para::of(ParaKind::Body, s);
+                if look.turned && !bidi::is_rtl(s, true) {
+                    para.align = loom_core::Align::Right;
+                }
+                let laid = lay(ctx, &look, &Arc::new(para), true, 1, None, None);
                 let first = at;
                 at += s.chars().count() + 1;
                 (first, laid)
@@ -145,7 +175,8 @@ impl Lines {
                 set(ENDLESS).iter().flat_map(|p| p.1.spans(all.clone())).map(|s| s.2 - s.1).sum::<f32>();
             (used + 2.0).ceil().max(if width.is_finite() { width } else { 0.0 })
         });
-        Self { paras: set(width), width }
+        let paras = set(width);
+        Self { width: paras.first().map_or(width, |p| p.1.width), paras }
     }
 
     fn rows(&self) -> impl Iterator<Item = (f32, usize, &Laid, usize)> {
@@ -165,7 +196,8 @@ impl Lines {
         let model = &letter.rows[0];
         let glyph = model.glyphs[0];
         // Arabic letters reach further down than the field expects.
-        let lift = (font.size * 0.1 * ctx.pixels_per_point()).round() / ctx.pixels_per_point();
+        let lift = if bidi::has_rtl(text) { font.size * 0.1 } else { 0.0 };
+        let lift = (lift * ctx.pixels_per_point()).round() / ctx.pixels_per_point();
         let rows = self.rows().map(|(y, _, laid, line)| {
             let mut row = (*model.row).clone();
             let (l, last) = (&laid.lines[line], line + 1 == laid.lines.len());
@@ -187,6 +219,7 @@ impl Lines {
             PlacedRow { pos: pos2(0.0, y), row: Arc::new(row), ends_with_newline: last }
         });
         let mut galley = (*any).clone();
+        mirror::done(Arc::make_mut(&mut galley.job));
         galley.rows = rows.collect();
         if let Some(last) = galley.rows.last_mut() {
             last.ends_with_newline = false;
@@ -205,6 +238,48 @@ impl Lines {
         let row = self.rows().take_while(|r| r.0 <= at.y).last().or_else(|| self.rows().next());
         let Some((_, first, laid, line)) = row else { return 0 };
         first + laid.para.text[..laid.hit(line, at.x).0].chars().count()
+    }
+    /// The row of a character and its place there.
+    fn place(&self, at: usize) -> (usize, f32) {
+        let Some((first, laid)) = self.paras.iter().rev().find(|p| p.0 <= at) else { return (0, 0.0) };
+        let above = self.paras.iter().take_while(|p| p.0 < *first).map(|p| p.1.lines.len()).sum::<usize>();
+        let text = &laid.para.text;
+        let byte = text.char_indices().nth(at - first).map_or(text.len(), |c| c.0);
+        let (line, x) = laid.caret(byte, false);
+        (above + line, x)
+    }
+    /// Up and down stay in their column, also over a line that is shorter. egui looks for it
+    /// among letters that go on to the right.
+    fn keep_column(
+        &self,
+        ui: &Ui,
+        r: &Response,
+        state: &mut TextEditState,
+        before: Option<CCursorRange>,
+        way: Option<(i32, bool)>,
+    ) {
+        let salt = r.id.with("column");
+        let Some(((way, shift), before)) = way.zip(before).filter(|_| r.has_focus() && !r.changed()) else {
+            if ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { pressed: true, .. })))
+                || r.is_pointer_button_down_on()
+            {
+                ui.data_mut(|d| d.remove::<f32>(salt));
+            }
+            return;
+        };
+        let (row, x) = self.place(before.primary.index.0);
+        let x = ui.data_mut(|d| *d.get_temp_mut_or(salt, x));
+        let end = self.paras.last().map_or(0, |(first, laid)| first + laid.para.text.chars().count());
+        let to = match row as i32 + way {
+            ..0 => 0,
+            to => self.rows().nth(to as usize).map_or(end, |(_, first, laid, line)| {
+                first + laid.para.text[..laid.hit(line, x).0].chars().count()
+            }),
+        };
+        let to = CCursor::new(to);
+        let from = if shift { before.secondary } else { to };
+        state.cursor.set_char_range(Some(CCursorRange { primary: to, ..CCursorRange::one(from) }));
+        store(ui.ctx(), r, state.clone());
     }
     /// A paragraph with the bytes of a range of characters in it.
     fn part(&self, range: &Range<usize>) -> impl Iterator<Item = (usize, &Laid, Range<usize>)> {

@@ -26,7 +26,7 @@ pub struct Grid {
     /// The lines between the columns from left to right, and those between the rows.
     pub xs: Vec<f32>,
     pub ys: Vec<f32>,
-    /// The first column is the one at the right.
+    /// The first column is at the right, as the screen counts.
     pub rtl: bool,
     pub header: bool,
     pub cells: Vec<Vec<Cell>>,
@@ -43,7 +43,7 @@ const NARROW: f32 = 8.0;
 impl Grid {
     /// `before` is the same table before a change, whose cells are taken over.
     pub fn new(ctx: &Context, look: &Look, table: &Table, before: Option<&Self>) -> Self {
-        let rtl = look.lang.rtl();
+        let rtl = look.lang.rtl() != look.turned;
         let size = look.text_size();
         let mut wide: Vec<f32> = table.shares().iter().map(|s| (s * look.width).max(size * 1.6)).collect();
         // The least width of some columns must not push the others out of the page.

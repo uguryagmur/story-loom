@@ -1,16 +1,9 @@
 //! Text that is written from right to left, with numbers and other words in it.
 //!
-//! egui shapes the letters of a word, but puts words one after the other from left to right. So
-//! whoever shows Arabic has to bring the words into the order in which they are seen.
+//! egui shapes the letters of a word, but puts words one after the other from left to right.
+//! `mirror` puts all that is painted into the right order, the editor does it for its own lines.
 
-use crate::i18n;
-use eframe::egui::{Context, TextFormat, epaint::text::LayoutJob};
-use std::borrow::Cow;
 use unicode_bidi::{Direction, Level, ParagraphBidiInfo, get_base_direction};
-use unicode_segmentation::UnicodeSegmentation;
-
-/// A sign without width in front of which egui stops shaping letters together.
-const APART: char = '\u{200E}';
 
 /// Characters that are written from right to left, or make others so.
 fn turns(c: char) -> bool {
@@ -66,88 +59,10 @@ pub fn order(chars: &[char], levels: &[Level], rtl: bool) -> Vec<usize> {
     ParagraphBidiInfo::reorder_visual(&levels)
 }
 
-/// The other one of a pair of brackets.
-fn mirrored(c: char) -> char {
-    const PAIRS: [char; 14] = ['(', ')', '[', ']', '{', '}', '<', '>', '«', '»', '‹', '›', '≤', '≥'];
-    PAIRS.iter().position(|p| *p == c).map_or(c, |i| PAIRS[i ^ 1])
-}
-
-/// One line for a label, in the order in which egui has to get it to look right. A text without
-/// Arabic comes back as it is. Never store it, compare it, or give it to a screen reader.
-pub fn line(text: &str) -> Cow<'_, str> {
-    if has_rtl(text) { Cow::Owned(turned(text, base(text))) } else { Cow::Borrowed(text) }
-}
-
-/// The direction of a label with Arabic in it: that of the menus, if they are in Arabic.
-fn base(text: &str) -> bool {
-    i18n::language().rtl() || is_rtl(text, false)
-}
-
-fn turned(text: &str, rtl: bool) -> String {
-    let levels = levels(text, rtl);
-    let parts: Vec<(usize, &str)> = text.grapheme_indices(true).collect();
-    let firsts: Vec<char> = parts.iter().filter_map(|p| p.1.chars().next()).collect();
-    let part_levels: Vec<Level> = parts.iter().map(|p| levels[p.0]).collect();
-    let order = order(&firsts, &part_levels, rtl);
-
-    let shaped = |i: usize| is_arabic(firsts[i]);
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut n = 0;
-    while n < order.len() {
-        // Arabic letters beside each other: egui turns them around itself.
-        let mut end = n + 1;
-        while end < order.len() && shaped(order[n]) && shaped(order[end]) && order[end] + 1 == order[end - 1]
-        {
-            end += 1;
-        }
-        if n > 0 && shaped(order[n]) && shaped(order[n - 1]) && order[n] != order[n - 1] + 1 {
-            out.push(APART);
-        }
-        for i in order[n..end].iter().rev() {
-            match parts[*i].1 {
-                part if part_levels[*i].is_rtl() => out.extend(part.chars().map(mirrored)),
-                part => out.push_str(part),
-            }
-        }
-        n = end;
-    }
-    out
-}
-
-/// Text for a label of several lines at most `width` wide, with a line break wherever one ends;
-/// otherwise like [`line`]. egui must not break the lines itself: it would take the last words first.
-/// If [`is_rtl`], the lines belong to the right side.
-pub fn wrapped<'a>(ctx: &Context, text: &'a str, format: &TextFormat, width: f32) -> Cow<'a, str> {
-    if !has_rtl(text) {
-        return Cow::Borrowed(text);
-    }
-    let measure = |s: &str| {
-        let mut job = LayoutJob::single_section(line(s).into_owned(), format.clone());
-        job.wrap.max_width = f32::INFINITY;
-        ctx.fonts_mut(|f| f.layout_job(job)).size().x
-    };
-    let space = measure(" ");
-    let mut out = String::with_capacity(text.len() + 8);
-    for (n, para) in text.split('\n').enumerate() {
-        if n > 0 {
-            out.push('\n');
-        }
-        let rtl = base(para);
-        let (mut from, mut used) = (0, 0.0);
-        let mut at = 0;
-        for word in para.split_inclusive(' ') {
-            let wide = measure(word.trim_end_matches(' '));
-            if at > from && used + wide > width {
-                out += &turned(para[from..at].trim_end_matches(' '), rtl);
-                out.push('\n');
-                (from, used) = (at, 0.0);
-            }
-            at += word.len();
-            used += wide + space;
-        }
-        out += &turned(&para[from..], rtl);
-    }
-    Cow::Owned(out)
+const PAIRS: [char; 14] = ['(', ')', '[', ']', '{', '}', '<', '>', '«', '»', '‹', '›', '≤', '≥'];
+/// Whether a character looks the other way in a text from right to left, as a bracket does.
+pub fn has_pair(c: char) -> bool {
+    PAIRS.contains(&c)
 }
 
 #[cfg(test)]
@@ -164,6 +79,10 @@ mod tests {
             '=' => '\u{2069}',
             c => c,
         }
+    }
+    /// The other one of a pair of brackets.
+    fn mirrored(c: char) -> char {
+        PAIRS.iter().position(|p| *p == c).map_or(c, |i| PAIRS[i ^ 1])
     }
     fn seen(text: &str, rtl: bool) -> String {
         let chars: Vec<char> = text.chars().collect();
@@ -220,16 +139,5 @@ mod tests {
         ] {
             assert_eq!(is_rtl(text, otherwise), rtl, "{text}");
         }
-    }
-
-    #[test]
-    fn lines_for_egui() {
-        assert!(matches!(line("Ağustos — 2027 日本"), Cow::Borrowed(_)));
-        // The words are turned, their letters stay as they are, since egui turns them.
-        assert_eq!(line("نعم لا"), "لا نعم");
-        assert_eq!(line("مفتاح Ela رقم"), "رقم Ela مفتاح");
-        assert_eq!(line("Ela: نعم 25"), "Ela: 25 نعم");
-        assert_eq!(line("(نعم) abc"), "abc (نعم)");
-        assert_eq!(line("قال [abc]!"), "![abc] قال");
     }
 }

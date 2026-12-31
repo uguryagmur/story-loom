@@ -442,14 +442,13 @@ impl Binder {
 
     fn rename_field(&mut self, ui: &mut Ui, cx: &mut Cx, rect: Rect) {
         let Some(rename) = &mut self.rename else { return };
-        let edit = TextEdit::singleline(&mut rename.title)
-            .margin(Margin::symmetric(5, 4))
-            .desired_width(rect.width());
         // In a ui of its own, so that the rows below stay where they are.
         let middle = Layout::left_to_right(Align::Center);
         let mut over = ui.new_child(UiBuilder::new().max_rect(rect).layout(middle));
         over.spacing_mut().interact_size.y = rect.height();
-        let r = over.add(edit);
+        let r = widgets::input(&mut over, &mut rename.title, None, false, |edit| {
+            edit.margin(Margin::symmetric(5, 4)).desired_width(rect.width())
+        });
         r.widget_info(|| {
             WidgetInfo::labeled(Role::TextInput, true, tr("Title##of a book, chapter or scene"))
         });

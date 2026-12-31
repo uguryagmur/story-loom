@@ -185,16 +185,13 @@ impl Page {
         if write_tagline {
             ui.memory_mut(|m| m.request_focus(line));
         }
-        let edit = TextEdit::multiline(&mut tagline)
-            .id(line)
-            .hint_text(hint)
-            .font(FontId::proportional(15.0))
-            .text_color(t.muted)
-            .return_key(None)
-            .desired_rows(1);
         // The text itself, not its frame, lines up with the name.
         let down = Layout::top_down(Align::Min);
-        let r = outdent(ui, 8.0, down, |ui| inline(ui, &t, tr("In one line"), edit));
+        let r = outdent(ui, 8.0, down, |ui| {
+            inline(ui, &t, tr("In one line"), &mut tagline, 15.0, |edit| {
+                edit.id(line).hint_text(hint).text_color(t.muted).return_key(None).desired_rows(1)
+            })
+        });
         one_line(&mut tagline);
         if r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             r.surrender_focus();

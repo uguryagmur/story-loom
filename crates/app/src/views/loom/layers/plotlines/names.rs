@@ -150,11 +150,11 @@ impl Plotlines {
         let row = Rect::from_x_y_ranges(stage.head.x_range(), Rangef::point(y).expand(14.0));
         ui.painter().circle_filled(pos2(row.left() + 19.0, y), 5.0, stage.t.tint(color));
         let place = row.with_min_x(row.left() + 28.0).with_max_x(row.right() - 8.0);
-        let edit = TextEdit::singleline(&mut naming.text)
-            .hint_text(tr("Name##of a plotline"))
-            .font(FontId::proportional(12.5))
-            .margin(Margin::symmetric(6, 5));
-        let r = ui.put(place, edit);
+        let r = ui.put(place, |ui: &mut Ui| {
+            widgets::input(ui, &mut naming.text, Some(FontId::proportional(12.5)), false, |edit| {
+                edit.hint_text(tr("Name##of a plotline")).margin(Margin::symmetric(6, 5))
+            })
+        });
         r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, tr("Name of the plotline")));
         if std::mem::take(&mut naming.fresh) {
             r.request_focus();

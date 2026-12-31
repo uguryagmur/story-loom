@@ -69,7 +69,7 @@ impl Details {
         input(ui, cx, msg!("Publisher"), tr("Empty if you publish it yourself"), |b, v| {
             &mut b.volume_mut(v).info.publisher
         });
-        input(ui, cx, msg!("ISBN"), "978-…", |b, v| &mut b.volume_mut(v).info.isbn);
+        input(ui, cx, msg!("ISBN"), "\u{200E}978-…", |b, v| &mut b.volume_mut(v).info.isbn);
         match isbn(&cx.book.volume(volume).info.isbn) {
             Some(true) => note(ui, &t, icons::CIRCLE_CHECK, t.good, tr("The number is complete.")),
             Some(false) => note(

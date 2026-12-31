@@ -12,7 +12,7 @@ use super::{
     shape::{Shaped, shape},
 };
 use crate::{
-    bidi, fonts, i18n,
+    bidi, fonts, i18n, mirror,
     prefs::EditorPrefs,
     theme::{Theme, ThemeKind, serif, serif_italic},
 };
@@ -41,6 +41,8 @@ pub struct Look {
     pub indent: bool,
     justify: bool,
     pub lang: Language,
+    /// For a mirrored window.
+    pub turned: bool,
     ppp: f32,
 }
 
@@ -68,6 +70,7 @@ impl Look {
             indent: p.indent && !notes,
             justify: p.justify && !notes,
             lang,
+            turned: mirror::on(),
             ppp,
         };
         look.line = look.px(size * height);
@@ -92,6 +95,7 @@ impl Look {
             indent,
             justify,
             lang,
+            turned: mirror::on(),
             ppp,
         };
         (look.line, look.width) = (look.px(line), look.px(width));
@@ -355,6 +359,7 @@ pub fn lay(
             image,
             grid,
             rtl,
+            turned: look.turned,
             width: look.width,
             line_height,
             height: line_height,
@@ -445,12 +450,14 @@ pub fn lay(
         row.size = vec2(look.width, height);
         row.visuals.mesh_bounds = row.visuals.mesh.calc_bounds();
         let mut galley = (*galley).clone();
+        mirror::done(Arc::make_mut(&mut galley.job));
         galley.rect = Rect::from_min_size(pos2(0.0, 0.0), row.size);
         galley.mesh_bounds = row.visuals.mesh_bounds;
         galley.rows = vec![PlacedRow { pos: pos2(0.0, 0.0), row: Arc::new(row), ends_with_newline: false }];
         Arc::new(galley)
     });
-    Laid { para: para.clone(), galley, lines, image, grid, rtl, width: look.width, line_height, height }
+    let (turned, width) = (look.turned, look.width);
+    Laid { para: para.clone(), galley, lines, image, grid, rtl, turned, width, line_height, height }
 }
 
 /// Brings the letters from the endless line to their places.

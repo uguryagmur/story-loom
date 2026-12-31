@@ -109,6 +109,19 @@ fn texts_go_through_tr() {
     none("Texts the author sees go through tr(\"…\").", found);
 }
 
+/// A field made by egui alone puts Arabic words from left to right, and it names the arrows of
+/// shortcuts as if the window were not mirrored.
+#[test]
+fn arabic_can_be_written_and_read() {
+    // The dots of a password have no direction.
+    let own = ["app/src/editor/", "app/src/mirror", "app/src/dialogs/password.rs"];
+    let fields =
+        ["TextEdit::singleline", "TextEdit::multiline", "text_edit_singleline", "text_edit_multiline"];
+    none("Make text fields with widgets::input.", lines_with(&["app"], &fields, &own));
+    let keys = lines_with(&["app"], &["format_shortcut("], &["app/src/widgets/menus.rs"]);
+    none("Write shortcuts with widgets::keys.", keys);
+}
+
 #[test]
 fn files_stay_small() {
     /// Older files that are still too long. Shorten them, never add one.
