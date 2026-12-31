@@ -74,7 +74,7 @@ pub fn totals(cx: &mut Cx, rows: &[Row]) -> (HashMap<NodeId, Total>, Total) {
 }
 
 pub fn names(set: Set, cx: &Cx, node: &Node) -> String {
-    set.of(cx.book, node).iter().map(|s| s.0).collect::<Vec<_>>().join(", ")
+    widgets::list(set.of(cx.book, node).iter().map(|s| s.0.to_owned()).collect())
 }
 
 /// As many small coloured names as fit, then how many more there are. Returns whether

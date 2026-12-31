@@ -287,7 +287,7 @@ mod tests {
         view.filter.statuses = [Status::Draft].into();
         assert_eq!(bright(&mut view, &mut cx), [3, 4]);
         let first = cx.book.scenes()[0];
-        cx.edit("status", |b| b.node_mut(first).status = Status::Draft);
+        cx.edit("status##undo", |b| b.node_mut(first).status = Status::Draft);
         assert_eq!(bright(&mut view, &mut cx), [0, 3, 4], "looks again after a change");
         view.filter = Filter::default();
         cx.nav.playhead.at = Some(3);

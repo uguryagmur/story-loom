@@ -2,7 +2,7 @@
 
 use super::{
     card::lines,
-    cards::count,
+    cards::{scene_count, sums},
     cells::{PAD, Table, Total, chips, goal, goal_bar, names, totals},
     columns::{Column, Columns, TITLE},
     desk::{self, Desk},
@@ -12,7 +12,7 @@ use crate::tree::{self, Row};
 use crate::views::write::volume::{self, Length};
 use crate::{
     cx::{Command, Cx},
-    i18n::tr,
+    i18n::{count, tr},
     icons,
     theme::mix,
     widgets,
@@ -50,7 +50,7 @@ impl Outline {
         }
         let shown = tree::unfolded(rows, &self.closed);
         let area = ui.available_rect_before_wrap();
-        if desk.listen(ui, area, tr("Outline")) {
+        if desk.listen(ui, area, tr("Outline##view of the board")) {
             self.arrows(ui, cx, desk, &shown);
         }
         self.tab(ui, cx, desk, &shown);
@@ -245,16 +245,22 @@ impl Outline {
             return None;
         }
 
-        let id = Id::unique(("outline", r.id)).with(column.name());
+        let id = Id::unique(("outline", r.id)).with(column);
         let resp = ui.interact(cell, id, Sense::CLICK);
         let name = tree::name(cx.book, r.id, r.number);
         resp.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Cell, true, format!("{}: {name}", column.name()));
+            let mut info = WidgetInfo::labeled(
+                Role::Cell,
+                true,
+                tr!("{label}: {value}", label = column.name(), value = name),
+            );
             info.current_text_value = Some(match column {
                 Column::Text(Field::Title) => name.clone(),
                 Column::Text(Field::Synopsis) => node.synopsis.clone(),
                 Column::Text(Field::When) => node.when.clone(),
-                Column::Text(Field::Goal) => node.word_goal.map(|g| g.to_string()).unwrap_or_default(),
+                Column::Text(Field::Goal) => {
+                    node.word_goal.map(|g| widgets::number(g as usize)).unwrap_or_default()
+                }
                 Column::Status => widgets::status_name(node.status).into(),
                 Column::Set(set) => names(set, cx, node),
                 Column::Words => String::new(),
@@ -362,13 +368,13 @@ impl Outline {
             let at = Rect::from_center_size(pos2(x - spine - 11.0, y), vec2(22.0, 26.0));
             let c = ui.interact(at, Id::unique(("outline-fold", r.id)), Sense::CLICK);
             let (icon, what) = if r.folded {
-                (icons::CHEVRON_RIGHT, tr("Open"))
+                (icons::CHEVRON_RIGHT, tr!("Open {name}##show what is in this chapter", name = name))
             } else {
-                (icons::CHEVRON_DOWN, tr("Close"))
+                (icons::CHEVRON_DOWN, tr!("Close {name}##hide what is in this chapter", name = name))
             };
             let color = if c.hovered() { t.text } else { t.muted };
             ui.painter().text(at.center(), Align2::CENTER_CENTER, icon, FontId::proportional(14.0), color);
-            c.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{what} {name}")));
+            c.widget_info(|| WidgetInfo::labeled(Role::Button, true, &what));
             if c.clicked() && !self.closed.remove(&r.id) {
                 self.closed.insert(r.id);
             }
@@ -382,13 +388,15 @@ impl Outline {
             }
             let icon = icons::PEN_LINE;
             ui.painter().text(at.center(), Align2::CENTER_CENTER, icon, FontId::proportional(14.0), t.muted);
-            o.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {name}", tr("Write"))));
+            o.widget_info(|| {
+                WidgetInfo::labeled(Role::Button, true, tr!("Open {name} in the editor", name = name))
+            });
             if o.on_hover_text(tr("Open in the editor")).clicked() {
                 cx.commands.push(Command::Write(r.id));
             }
             right -= 28.0;
         } else if r.kind != NodeKind::Scene {
-            let scenes = table.totals.get(&r.id).map_or(0, |t| t.scenes).to_string();
+            let scenes = widgets::number(table.totals.get(&r.id).map_or(0, |t| t.scenes));
             let scenes = widgets::line(ui, widgets::text(scenes, 12.0, 450.0, t.faint), 60.0);
             right -= scenes.size().x;
             widgets::paint_line(ui, right, y, scenes);
@@ -448,9 +456,7 @@ impl Outline {
         cell.min.y = if edit.field == Field::Synopsis { y.min + 2.0 } else { y.center() - 15.5 };
         cell.max.y = f32::INFINITY;
         let mut over = ui.new_child(
-            UiBuilder::new()
-                .scope_id(Id::unique(("board-cell", edit.id, place.column.name())))
-                .max_rect(cell),
+            UiBuilder::new().scope_id(Id::unique(("board-cell", edit.id, place.column))).max_rect(cell),
         );
         let r = fields::input(&mut over, cx, desk, edit.id, edit.field, Look::Cell);
         if edit.focus {
@@ -536,10 +542,10 @@ impl Outline {
             widgets::paint_line(ui, x, cell.center().y, name);
 
             let edge = Rect::from_center_size(pos2(cell.right(), cell.center().y), vec2(9.0, HEAD));
-            let id = Id::unique(("outline-column", column.name()));
+            let id = Id::unique(("outline-column", column));
             let r = ui.interact(edge, id, Sense::CLICK | Sense::DRAG);
             r.widget_info(|| {
-                WidgetInfo::labeled(Role::Splitter, true, format!("{}: {}", tr("Width"), column.name()))
+                WidgetInfo::labeled(Role::Splitter, true, tr!("Width: {column}", column = column.name()))
             });
             if r.dragged() {
                 self.columns.resize(column, r.drag_delta().x);
@@ -578,7 +584,12 @@ fn footer(ui: &mut Ui, cx: &Cx, table: &Table, area: Rect, total: Total) {
     };
     let words = widgets::number(total.words);
     let r = ui.interact(area, Id::unique("outline-total"), Sense::hover());
-    let all = format!("{name}: {}, {words} {}", count(total.scenes), tr("words"));
+    let all = tr!(
+        "{name}: {scenes}, {words}##such as: Whole book: 8 scenes, 900 words",
+        name = name,
+        scenes = scene_count(total.scenes),
+        words = count!(total.words, "{n} word", "{n} words")
+    );
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &all));
     let words_seen =
         table.cells(area.y_range()).any(|(c, cell)| c == Column::Words && area.contains_rect(cell));
@@ -598,12 +609,9 @@ fn footer(ui: &mut Ui, cx: &Cx, table: &Table, area: Rect, total: Total) {
             TITLE => {
                 let name = widgets::text(name, 13.0, 650.0, t.text);
                 let name = widgets::line(ui, name, cell.width() - 2.0 * PAD);
-                let sums = if words_seen {
-                    count(total.scenes)
-                } else {
-                    format!("{}  ·  {words} {}", count(total.scenes), tr("words"))
-                };
-                let sums = widgets::line(ui, widgets::text(sums, 12.5, 450.0, t.muted), 240.0);
+                let sums =
+                    if words_seen { scene_count(total.scenes) } else { sums(total.scenes, total.words) };
+                let sums = widgets::line(ui, widgets::text(sums, 12.5, 450.0, t.muted), 280.0);
                 let x = cell.left() + PAD + name.size().x + 12.0;
                 let end = (x + sums.size().x + PAD).max(cell.right());
                 ui.painter().rect_filled(cell.with_max_x(end), 0.0, t.panel);

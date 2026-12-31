@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::{number, tr},
     icons,
     theme::{Theme, serif},
     views::publish::books::spine,
@@ -71,12 +71,9 @@ impl MapView {
     fn banner(&self, ui: &Ui, cx: &Cx, look: &Look) {
         let t = cx.theme;
         let text = match self.hand {
-            Some(super::Hand::Click(target)) => format!(
-                "{} “{}”. {}",
-                tr("Click the map to pin"),
-                target_name(cx.book, target),
-                tr("Escape cancels.")
-            ),
+            Some(super::Hand::Click(target)) => {
+                tr!("Click the map to pin “{name}”. Escape cancels.", name = target_name(cx.book, target))
+            }
             None if self.stage.places.is_empty() && self.stage.at.iter().all(Option::is_none) => {
                 tr("Double-click the map to add a place.").into()
             }
@@ -118,7 +115,7 @@ impl MapView {
         plate(ui, &t, rect);
 
         let top = rect.min + vec2(14.0, 18.0);
-        let of = format!("{} {} {} {}", tr("Scene"), i + 1, tr("of"), self.stage.order.len());
+        let of = tr!("Scene {n} of {all}", n = number(i + 1), all = number(self.stage.order.len()));
         let (x, of) = match self.stage.line.book_at(i) {
             Some(book) => {
                 let x = spine(ui, ui.painter(), &t, top.x, top.y + 2.0, book) + 7.0;
@@ -185,7 +182,7 @@ impl Card {
         let facts = [Some(scene.when.as_str()), place];
         let facts: Vec<&str> = facts.into_iter().flatten().filter(|s| !s.is_empty()).collect();
         let people = walk::people(cx.book, scene);
-        let names: Vec<&str> = people.iter().map(|p| sheet_name(cx.book, *p)).collect();
+        let names: Vec<String> = people.iter().map(|p| sheet_name(cx.book, *p).to_owned()).collect();
 
         let mut lines = vec![(0.0, block(scene_name(cx.book, id), FontId::new(17.0, serif()), t.text, 2))];
         if !facts.is_empty() {
@@ -198,12 +195,12 @@ impl Card {
             ));
         }
         if !names.is_empty() {
-            lines.push((8.0, quiet(&names.join(", "))));
+            lines.push((8.0, quiet(&widgets::list(names))));
         }
         let away = look.follow.filter(|f| !people.contains(f));
         let note = match (map.stage.at[i], away) {
             (None, _) => Some(tr("This scene has no spot on this map.").to_owned()),
-            (_, Some(f)) => Some(format!("{} {}", sheet_name(cx.book, f), tr("is not in this scene."))),
+            (_, Some(f)) => Some(tr!("{name} is not in this scene.", name = sheet_name(cx.book, f))),
             _ => None,
         };
         if let Some(note) = &note {

@@ -17,7 +17,11 @@ mod spots;
 mod stage;
 mod walk;
 
-use crate::{cx::Cx, i18n::tr, icons, playback, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{tr, tr_in, within},
+    icons, playback, widgets,
+};
 use ask::Asking;
 use camera::Camera;
 use eframe::egui::*;
@@ -37,7 +41,7 @@ const NARROW: f32 = 880.0;
 pub type Picked = (String, Result<Vec<u8>, String>);
 
 fn choose_file() -> Option<Picked> {
-    let dialog = rfd::FileDialog::new().add_filter(tr("Images"), &["png", "jpg", "jpeg"]);
+    let dialog = rfd::FileDialog::new().add_filter(tr("Pictures"), &["png", "jpg", "jpeg"]);
     let path = dialog.set_title(tr("Choose a picture for the map")).pick_file()?;
     Some((lang::stem(&path), std::fs::read(&path).map_err(|e| e.to_string())))
 }
@@ -267,18 +271,20 @@ fn read(cx: &mut Cx, name: String, bytes: Result<Vec<u8>, String>) -> Option<(St
     match bytes {
         Ok(bytes) => Some((name, bytes)),
         Err(e) => {
-            cx.say(format!("{} {e}", tr("The image could not be read:")));
+            cx.say(tr!("The picture could not be read: {error}", error = e));
             None
         }
     }
 }
 
 fn add_parchment(cx: &mut Cx) {
-    let mut name = tr("My map").to_owned();
+    // It is written into the book.
+    let language = cx.book.language;
+    let mut name = tr_in(language, "My map").to_owned();
     let mut n = 1;
     while cx.book.maps.iter().any(|m| m.name == name) {
         n += 1;
-        name = format!("{} {n}", tr("My map"));
+        name = within(language, || tr!("My map {n}", n = n));
     }
     change::add_map(cx, &name, parchment::png());
 }

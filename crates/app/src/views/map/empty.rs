@@ -62,10 +62,10 @@ impl MapView {
         let light = if t.dark() { mix(Color32::WHITE, t.bg, 0.16) } else { Color32::WHITE };
         Image::new(&*picture).corner_radius(6).tint(light).paint_at(ui, rect);
         let stops = [
-            (tr("Where it begins"), [0.2, 0.265], 0),
-            (tr("The harbour"), [0.364, 0.585], 2),
-            (tr("Lost at sea"), [0.61, 0.735], 7),
-            (tr("The last chapter"), [0.705, 0.575], 4),
+            (tr("Where it begins##on an example map"), [0.2, 0.265], 0),
+            (tr("The harbour##on an example map"), [0.364, 0.585], 2),
+            (tr("Lost at sea##on an example map"), [0.61, 0.735], 7),
+            (tr("The last chapter##on an example map"), [0.705, 0.575], 4),
         ];
         let at = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * rect.size();
         let edge = paper.page.gamma_multiply(0.7);
@@ -75,12 +75,14 @@ impl MapView {
             path::paint(p, &way, 2.5, paper.accent, edge, true);
         }
         let mut ink = Ink::default();
-        for (name, pos, color) in stops {
+        for (i, (name, pos, color)) in stops.into_iter().enumerate() {
             ink.medal(p, &paper, at(pos), paper.tint(loom_core::Rgb::nth(color)), 1.0, false);
             let name = widgets::line(ui, widgets::title(name, 14.0, paper.ink), 160.0);
             // The last name stands above its pin, away from the way that leads there.
-            let below = if name.text() == stops[3].0 { -PLACE - 4.0 - name.size().y } else { PLACE + 2.0 };
-            ink.write(&paper, at(pos) + vec2(-name.size().x / 2.0, below), name, 1.0);
+            let below = if i == 3 { -PLACE - 4.0 - name.size().y } else { PLACE + 2.0 };
+            let left = at(pos).x - name.size().x / 2.0;
+            let left = left.min(rect.right() - 8.0 - name.size().x).max(rect.left() + 8.0);
+            ink.write(&paper, pos2(left, at(pos).y + below), name, 1.0);
         }
         ink.paint(p);
     }

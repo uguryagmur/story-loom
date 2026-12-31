@@ -159,12 +159,21 @@ fn an_empty_book_offers_the_first_of_everything() {
     write(&mut h, "Terzi, 34");
     assert_eq!((sheet(&h).name.as_str(), sheet(&h).tagline.as_str()), ("Işıl", "Terzi, 34"));
     assert_eq!(rows(&h), ["Işıl"]);
+    assert!(h.query_by_label("1 character").is_some());
+    click(&mut h, "New character");
+    assert!(h.query_by_label("2 characters").is_some());
+    click(&mut h, "Undo");
     for (tab, new, kind) in
         [("Places", "New place", SheetKind::Place), ("Notes", "New note", SheetKind::Note)]
     {
         click_role(&mut h, Role::Tab, tab);
         click(&mut h, new);
         assert_eq!(sheet(&h).kind, kind);
+        let (one, two) =
+            if kind == SheetKind::Place { ("1 place", "2 places") } else { ("1 note", "2 notes") };
+        assert!(h.query_by_label(one).is_some());
+        click(&mut h, new);
+        assert!(h.query_by_label(two).is_some());
     }
     click_role(&mut h, Role::Tab, "Threads");
     h.get_all_by_label("New plotline").last().unwrap().click();
@@ -479,6 +488,27 @@ fn the_write_view_opens_a_sheet_here() {
     click(&mut h, "Open in World");
     assert_eq!((session(&h).nav.view, sheet(&h).name.as_str()), (View::World, "The lighthouse"));
     assert!(rows(&h).contains(&"Open sea".to_owned()), "on the tab with the places");
+}
+
+#[test]
+fn the_figures_of_one_scene_and_of_several_have_their_words() {
+    for (n, scenes, words) in [(1, "scene", "word"), (2, "scenes", "words")] {
+        let mut b = Book::new("Kış", "", Language::Turkish);
+        let line: loom_core::PlotlineId = b.new_id();
+        b.plotlines.insert(line, loom_core::Named { name: "Işık".into(), color: Rgb::nth(1) });
+        let chapter = b.children(b.first())[0];
+        b.add_node(chapter, usize::MAX, NodeKind::Scene, "Kar").unwrap();
+        for s in b.scenes().into_iter().take(n) {
+            b.node_mut(s).plotlines.insert(line);
+        }
+        let first = b.scenes()[0];
+        b.node_mut(first).text = vec!["kar"; n].join(" ").as_str().into();
+        let mut h = open(b);
+        click_role(&mut h, Role::Tab, "Threads");
+        row(&mut h, "Işık");
+        assert!(h.query_by_label(scenes).is_some(), "{n} {scenes}");
+        assert!(h.query_by_label(words).is_some(), "{n} {words}");
+    }
 }
 
 #[test]

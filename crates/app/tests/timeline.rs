@@ -391,7 +391,7 @@ fn a_new_scene_between_two_others_is_ready_for_its_title() {
 fn a_link_is_drawn_from_card_to_card_and_warns_in_the_wrong_order() {
     let mut h = open(Order::Story);
     let s = book(&h).scenes();
-    assert!(h.query_by_label("Links to check").is_none());
+    assert!(h.query_by_label_contains("to check").is_none());
     let (from, to) = (card(&h, "Eleven waves"), card(&h, "Suna counts the cost"));
     drag(&mut h, from.right_center(), to.center());
     let link = book(&h).links.last().unwrap().clone();
@@ -404,7 +404,7 @@ fn a_link_is_drawn_from_card_to_card_and_warns_in_the_wrong_order() {
     click(&mut h, "Turn around");
     let link = book(&h).links.last().unwrap();
     assert_eq!((link.from, link.to), (s[1], s[4]));
-    assert!(h.query_by_label("Links to check").is_none(), "all is well");
+    assert!(h.query_by_label_contains("to check").is_none(), "all is well");
     click(&mut h, "Delete link");
     assert_eq!(book(&h).links.len(), 3);
     assert_eq!(undo_label(&h), Some("delete link"));
@@ -417,8 +417,11 @@ fn moving_a_cause_behind_its_effect_warns() {
     let to = card(&h, "The door");
     drag(&mut h, from, pos2(to.right() - 6.0, from.y));
     let s = book(&h).scenes();
-    click(&mut h, "Links to check");
+    click(&mut h, "1 link to check");
     assert_eq!(session(&h).nav.node, Some(s[7]), "goes to the effect");
+    let (from, to) = (card(&h, "Eleven waves"), card(&h, "Suna counts the cost"));
+    drag(&mut h, from.right_center(), to.center());
+    assert!(h.query_by_label("2 links to check").is_some());
 }
 
 #[test]
@@ -518,6 +521,26 @@ fn plotlines_are_added_renamed_and_deleted() {
 }
 
 #[test]
+fn the_question_before_deleting_a_plotline_counts_its_scenes() {
+    for (n, said) in [(1, "1 scene belongs to “The debt”. The"), (3, "3 scenes belong to “The debt”. The")]
+    {
+        let mut b = sample::book();
+        let debt = *b.plotlines.iter().find(|p| p.1.name == "The debt").unwrap().0;
+        for (i, s) in b.scenes().into_iter().enumerate() {
+            b.node_mut(s).plotlines.retain(|p| *p != debt);
+            if i < n {
+                b.node_mut(s).plotlines.insert(debt);
+            }
+        }
+        let mut h = open_at(b, vec2(1440.0, 860.0), |_, _| {});
+        click(&mut h, "Plotlines");
+        click(&mut h, "The debt");
+        click(&mut h, "Delete plotline…");
+        assert!(h.query_by_label_contains(said).is_some(), "{said}");
+    }
+}
+
+#[test]
 fn the_panel_shows_and_changes_the_selected_scene() {
     let mut h = open(Order::Story);
     click(&mut h, "The ferry captain");
@@ -574,7 +597,7 @@ fn zooming_and_scrolling() {
     h.event(Event::Zoom(1.5));
     settle(&mut h);
     assert!(card(&h, "A key without a door").width() > near.width() * 1.3);
-    click(&mut h, "Fit all");
+    click(&mut h, "Show everything");
     assert!((card(&h, "Fog").width() - wide.width()).abs() < 1.0);
     assert!(card(&h, "The new chart").right() < 1440.0);
 }
@@ -597,7 +620,7 @@ fn playing_goes_along_and_brings_the_scene_into_view() {
     click(&mut h, "A key without a door");
     let p = session(&h).nav.playhead;
     assert_eq!((p.at, p.playing), (Some(2), false));
-    click(&mut h, "Whole story");
+    click(&mut h, "Show the whole story");
     assert_eq!(session(&h).nav.playhead.at, None);
 }
 

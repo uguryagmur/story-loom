@@ -85,8 +85,7 @@ fn buttons(ui: &mut Ui, cx: &Cx, icon: &str, action: &str, ready: bool) -> Answe
 /// Asks for the kind and the label of a new tie. A click beside it keeps the tie.
 pub fn draft(ui: &Ui, cx: &mut Cx, canvas: Rect, at: Pos2, d: &mut Draft) -> Answer {
     let t = cx.theme;
-    let and = if d.kind == RelationKind::Command { tr("leads") } else { tr("and") };
-    let who = format!("{} {and} {}", paint::name_of(cx.book, d.from), paint::name_of(cx.book, d.to));
+    let who = paint::pair(cx.book, d.kind, d.from, d.to);
     let first = !std::mem::replace(&mut d.asked, true);
     let (answer, outside) = popover(ui, cx, canvas, at, "new-relation", |ui| {
         ui.horizontal(|ui| {
@@ -101,7 +100,12 @@ pub fn draft(ui: &Ui, cx: &mut Cx, canvas: Rect, at: Pos2, d: &mut Draft) -> Ans
         });
         ui.spacing_mut().item_spacing.y = 6.0;
         kinds::picker(ui, &t, &mut d.kind);
-        let r = widgets::field(ui, tr("Label"), tr("In a word: sisters, sworn to…"), &mut d.label);
+        let r = widgets::field(
+            ui,
+            tr("Label##word on the line of a relation"),
+            tr("In a word: sisters, sworn to…"),
+            &mut d.label,
+        );
         if first {
             r.request_focus();
         }
@@ -125,7 +129,7 @@ pub fn newcomer(ui: &Ui, cx: &mut Cx, canvas: Rect, at: Pos2, n: &mut Newcomer) 
         }
         let ready = !n.name.trim().is_empty();
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let answer = buttons(ui, cx, icons::USER_PLUS, tr("Add"), ready);
+        let answer = buttons(ui, cx, icons::USER_PLUS, tr("Add##verb"), ready);
         if enter && ready { Answer::Done } else { answer }
     });
     match answer {

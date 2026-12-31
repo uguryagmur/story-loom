@@ -139,11 +139,11 @@ fn new_place(
     let mut chosen = same.filter(|_| enter);
     let mut create = enter && same.is_none();
     if !wanted.is_empty() && same.is_none() {
-        let label = format!("{} “{}”", tr("Create"), name.trim());
+        let label = tr!("Create “{name}”", name = name.trim());
         create |= widgets::menu_item(ui, &t, icons::PLUS, &label, None).clicked();
     }
     for (id, name, _) in found.iter().take(OFFERED) {
-        let label = if pinned(*id) { format!("{} “{name}”", tr("Move here:")) } else { name.clone() };
+        let label = if pinned(*id) { tr!("Move here: “{name}”", name = name) } else { name.clone() };
         if widgets::menu_item(ui, &t, icons::MAP_PIN, &label, None).clicked() {
             chosen = Some(*id);
         }
