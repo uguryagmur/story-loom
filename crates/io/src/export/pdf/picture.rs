@@ -1,0 +1,87 @@
+//! Images as they are stored in the PDF.
+
+use crate::IoError;
+use image::{
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader, codecs::jpeg::JpegEncoder, metadata::Orientation,
+};
+use krilla::image::Image;
+use loom_core::Asset;
+use std::io::Cursor;
+
+/// Photos keep their original data. Turned photos are turned upright, and see-through images get
+/// a white background, because printers reject transparency.
+pub fn load(asset: &Asset) -> Result<Image, IoError> {
+    read(asset).map_err(|why| IoError::Failed(format!("the image “{}” cannot be read: {why}", asset.name)))
+}
+
+fn read(asset: &Asset) -> Result<Image, String> {
+    let text = |e: image::ImageError| e.to_string();
+    let bytes = &asset.bytes[..];
+    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let jpeg = reader.format() == Some(ImageFormat::Jpeg);
+    let mut decoder = reader.into_decoder().map_err(text)?;
+    let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(text)?;
+    if turn == Orientation::NoTransforms && !picture.color().has_alpha() {
+        let data = bytes.to_vec().into();
+        return if jpeg { Image::from_jpeg(data, true) } else { Image::from_png(data, true) };
+    }
+    picture.apply_orientation(turn);
+    if picture.color().has_alpha() {
+        picture = on_white(&picture);
+    }
+    let mut out = Cursor::new(vec![]);
+    if jpeg {
+        picture.write_with_encoder(JpegEncoder::new_with_quality(&mut out, 92)).map_err(text)?;
+        Image::from_jpeg(out.into_inner().into(), true)
+    } else {
+        picture.write_to(&mut out, ImageFormat::Png).map_err(text)?;
+        Image::from_png(out.into_inner().into(), true)
+    }
+}
+
+fn on_white(picture: &DynamicImage) -> DynamicImage {
+    let mut rgba = picture.to_rgba8();
+    for p in rgba.pixels_mut() {
+        let alpha = u32::from(p.0[3]);
+        for c in &mut p.0[..3] {
+            *c = ((u32::from(*c) * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
+        }
+        p.0[3] = 255;
+    }
+    DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(rgba).into_rgb8())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(picture: &DynamicImage, format: ImageFormat) -> Asset {
+        let mut out = Cursor::new(vec![]);
+        picture.write_to(&mut out, format).unwrap();
+        Asset { name: "x".into(), mime: String::new(), bytes: out.into_inner().into() }
+    }
+
+    #[test]
+    fn transparency_becomes_white() {
+        let clear = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(3, 2, image::Rgba([0, 0, 0, 0])));
+        assert_eq!(on_white(&clear).to_rgb8().get_pixel(1, 1).0, [255; 3]);
+        assert_eq!(load(&asset(&clear, ImageFormat::Png)).unwrap().size(), (3, 2));
+    }
+
+    #[test]
+    fn a_turned_photo_is_turned_upright() {
+        let mut a = asset(&DynamicImage::new_rgb8(30, 20), ImageFormat::Jpeg);
+        assert_eq!(load(&a).unwrap().size(), (30, 20));
+        // An Exif block with orientation 6 right after the start of the file.
+        let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        a.bytes = [&a.bytes[..2], exif, &a.bytes[2..]].concat().into();
+        assert_eq!(load(&a).unwrap().size(), (20, 30));
+    }
+
+    #[test]
+    fn a_broken_image_is_named() {
+        let a = Asset { name: "map.png".into(), mime: String::new(), bytes: vec![1, 2, 3].into() };
+        assert!(load(&a).unwrap_err().to_string().contains("map.png"));
+    }
+}
