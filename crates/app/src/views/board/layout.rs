@@ -54,11 +54,11 @@ pub fn layout(rows: &[Row], grid: &Grid) -> (Vec<Block>, f32) {
     let mut in_part = false;
     for (i, r) in rows.iter().enumerate() {
         let parent = r.parent.unwrap_or(r.id);
-        if r.kind == NodeKind::Scene {
-            if let Some(b) = out.last_mut().filter(|b| b.parent == parent && takes_cards(b, rows)) {
-                b.cards.push(i);
-                continue;
-            }
+        if r.kind == NodeKind::Scene
+            && let Some(b) = out.last_mut().filter(|b| b.parent == parent && takes_cards(b, rows))
+        {
+            b.cards.push(i);
+            continue;
         }
         match r.kind {
             NodeKind::Volume => in_part = false,

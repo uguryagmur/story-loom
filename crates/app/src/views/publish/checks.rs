@@ -149,8 +149,11 @@ impl Survey {
     }
 }
 
+/// Finds the text of a page in a book of the series.
+type Page = fn(NodeId) -> TextRef;
+
 /// The pages with a text of their own, in the order of the book.
-pub const PAGES: [(fn(NodeId) -> TextRef, &str); 5] = [
+pub const PAGES: [(Page, &str); 5] = [
     (TextRef::Copyright, "Copyright"),
     (TextRef::Dedication, "Dedication"),
     (TextRef::Epigraph, "Epigraph"),
