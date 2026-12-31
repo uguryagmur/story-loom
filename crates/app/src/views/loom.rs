@@ -268,6 +268,11 @@ impl LoomView {
         frame.hovered = over.and_then(|o| o.1);
 
         self.paint(ui, cx, &frame, pointer);
+        for i in 0..self.rows.len() {
+            if let Some(target) = self.rows[i].layer.picked() {
+                self.select(cx, Some(target).filter(|t| Some(*t) != self.selected));
+            }
+        }
         self.pointer(ui, cx, &canvas, &frame, over);
         self.keys(ui, cx, &canvas, &axis, &story);
         self.context_menu(cx, &canvas, &frame, over);
