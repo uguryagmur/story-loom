@@ -10,12 +10,13 @@ publish.workspace = true
 [dependencies]
 loom-core.workspace = true
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 image.workspace = true
 zip.workspace = true
 quick-xml = "0.43"
 calamine = { version = "0.41", default-features = false }
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
-hypher = "0.1"
+hypher = { version = "0.1", default-features = false, features = ["alloc", "english", "turkish"] }
 harfrust = "0.15"
 
 [lints]
