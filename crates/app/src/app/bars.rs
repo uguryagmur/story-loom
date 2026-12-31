@@ -99,7 +99,7 @@ pub fn rail(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn hinted(r: Response, name: &str, shortcut: KeyboardShortcut) -> Response {
-    let hint = format!("{name}  {}", r.ctx.format_shortcut(&shortcut));
+    let hint = format!("{name}  {}", widgets::keys(&r.ctx, &shortcut));
     r.on_hover_text(hint)
 }
 

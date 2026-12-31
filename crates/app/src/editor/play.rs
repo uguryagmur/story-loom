@@ -247,8 +247,8 @@ impl Editor {
         let top = origin.y + s.y;
         let below = top + s.laid.line_height + 4.0;
         let y = if below + height > screen.bottom() { top - height - 4.0 } else { below };
-        let (left, right) = look.insets(s.laid.para.kind, s.laid.rtl);
-        let x = if s.laid.rtl { look.width - right - 210.0 } else { left - 12.0 };
+        let (left, right) = look.insets(s.laid.para.kind, s.laid.stands_right());
+        let x = if s.laid.stands_right() { look.width - right - 210.0 } else { left - 12.0 };
         let x = origin.x + x;
         let mut taken = None;
         let area = Area::new(id.with("names")).order(Order::Foreground).fixed_pos(pos2(x, y)).fade_in(false);

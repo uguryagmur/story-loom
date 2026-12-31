@@ -79,7 +79,8 @@ impl Line {
     }
 }
 
-/// A paragraph ready to paint. All positions are relative to its top left corner.
+/// A paragraph ready to paint. All positions are relative to its top left corner, or the right one
+/// if it is `turned`.
 pub struct Laid {
     /// The paragraph as shown: with the text of an input method that is not final yet.
     pub para: Arc<Para>,
@@ -90,12 +91,26 @@ pub struct Laid {
     pub grid: Option<Arc<Grid>>,
     /// The paragraph begins at the right side.
     pub rtl: bool,
+    /// The window is mirrored. The letters stand as they are seen, but the screen counts from the
+    /// right, so every place asked for or given here does, too.
+    pub turned: bool,
     pub width: f32,
     pub line_height: f32,
     pub height: f32,
 }
 
 impl Laid {
+    /// The paragraph begins on the side that is the right one for the screen.
+    pub fn stands_right(&self) -> bool {
+        self.rtl != self.turned
+    }
+    /// From what is seen to what the screen knows, and back.
+    fn side(&self, x: f32) -> f32 {
+        if self.turned { self.width - x } else { x }
+    }
+    fn sides(&self, (a, b): (f32, f32)) -> (f32, f32) {
+        if self.turned { (self.width - b, self.width - a) } else { (a, b) }
+    }
     /// Line and x of the cursor. `before` chooses the end of a wrapped line instead of the
     /// start of the next one, and see [`Spot`].
     pub fn caret(&self, byte: usize, before: bool) -> (usize, f32) {
@@ -105,12 +120,13 @@ impl Laid {
         }
         let line = &self.lines[i];
         if line.cells.is_empty() {
-            return (i, line.x(byte));
+            return (i, self.side(line.x(byte)));
         }
-        (i, line.beside(byte, before).clamp(0.0, self.width))
+        (i, self.side(line.beside(byte, before).clamp(0.0, self.width)))
     }
     /// The nearest place for the cursor in a line.
     pub fn hit(&self, line: usize, x: f32) -> Spot {
+        let x = self.side(x);
         let line = line.min(self.lines.len() - 1);
         let l = &self.lines[line];
         if let Some(last) = l.cells.last() {
@@ -174,15 +190,24 @@ impl Laid {
     pub fn spans(&self, range: Range<usize>) -> impl Iterator<Item = (&Line, f32, f32)> {
         self.lines
             .iter()
-            .flat_map(move |l| l.parts(range.clone(), self.width).into_iter().map(move |(a, b)| (l, a, b)))
+            .flat_map(move |l| {
+                l.parts(range.clone(), self.width).into_iter().map(move |p| (l, self.sides(p)))
+            })
+            .map(|(l, (a, b))| (l, a, b))
     }
     /// Like [`Laid::spans`] without the spaces swallowed at the end of a wrapped line.
     pub fn words(&self, range: Range<usize>) -> impl Iterator<Item = (&Line, f32, f32)> {
         let last = self.lines.len() - 1;
-        self.lines.iter().enumerate().flat_map(move |(i, l)| {
-            let line = &self.para.text[l.start()..l.end()];
-            let end = if i == last { l.end() } else { l.start() + line.trim_end().len() };
-            l.parts(range.start..range.end.min(end), self.width).into_iter().map(move |(a, b)| (l, a, b))
-        })
+        self.lines
+            .iter()
+            .enumerate()
+            .flat_map(move |(i, l)| {
+                let line = &self.para.text[l.start()..l.end()];
+                let end = if i == last { l.end() } else { l.start() + line.trim_end().len() };
+                l.parts(range.start..range.end.min(end), self.width)
+                    .into_iter()
+                    .map(move |p| (l, self.sides(p)))
+            })
+            .map(|(l, (a, b))| (l, a, b))
     }
 }

@@ -7,7 +7,9 @@ use super::{
     specimen::garamond,
 };
 use crate::{
+    bidi,
     i18n::{count, tr, within},
+    mirror,
     theme::{Theme, serif, serif_italic},
 };
 use eframe::egui::{
@@ -51,6 +53,8 @@ pub struct Sheets {
     /// The page on which the story begins.
     pub story: usize,
     pub print: bool,
+    /// The book goes on to the left, so its first page is the left one.
+    pub rtl: bool,
 }
 
 struct Setter<'a> {
@@ -107,11 +111,12 @@ impl Sheets {
             outer: s.look.outer * scale,
             story: story.unwrap_or(0).min(s.pages.len().saturating_sub(1)),
             print: s.look.print.is_some(),
+            rtl: edition.language.rtl(),
             pages: s.pages,
         })
     }
 
-    /// The pages of an opened book: the first one is on the right.
+    /// The pages of an opened book in the order of reading: the story begins on the second one.
     pub fn spread(&self, number: usize) -> [Option<usize>; 2] {
         let right = if self.print { 2 * number } else { 2 * number + 1 };
         [right.checked_sub(1), Some(right)].map(|p| p.filter(|p| *p < self.pages.len()))
@@ -153,7 +158,7 @@ impl Setter<'_> {
     fn set(&self, mut job: LayoutJob, width: f32, justify: bool) -> Arc<Galley> {
         job.wrap = TextWrapping { max_width: width * self.scale, ..TextWrapping::default() };
         job.justify = justify;
-        self.ui.fonts_mut(|f| f.layout_job(job))
+        mirror::on_page(self.ui.fonts_mut(|f| f.layout_job(job)), self.language.rtl())
     }
     /// A short text of one kind.
     fn plain(&self, text: &str, kind: Kind) -> Arc<Galley> {
@@ -190,7 +195,8 @@ impl Setter<'_> {
         let top = self.y(line) - base(&text);
         let count = text.rows.len();
         for row in 0..count {
-            let x = Self::aligned(align, width, text.rows[row].row.size.x);
+            let row_at = &text.rows[row];
+            let x = Self::aligned(align, width, row_at.row.size.x) - row_at.pos.x;
             let piece = Piece { text: text.clone(), at: pos2(x, top), rows: row..row + 1 };
             self.page().pieces.push(piece);
         }
@@ -204,7 +210,14 @@ impl Setter<'_> {
         }
     }
     fn align(&self) -> Side {
-        if self.look.centred { Side::Center } else { Side::Left }
+        if self.look.centred { Side::Center } else { self.start() }
+    }
+    /// Where lines begin.
+    fn start(&self) -> Side {
+        if self.language.rtl() { Side::Right } else { Side::Left }
+    }
+    fn end(&self) -> Side {
+        if self.language.rtl() { Side::Left } else { Side::Right }
     }
     /// A heading at the next free line. It takes as many lines as it needs.
     fn heading(&mut self, text: &str, kind: Kind, align: Side) {
@@ -252,10 +265,10 @@ impl Setter<'_> {
             count!(words, "About {n} word", "About {n} words##on the first page of a manuscript")
         });
         let set = self.plain(&words, body);
-        self.place(set, 0, Side::Right);
+        self.place(set, 0, self.end());
         let contact = Some(info.contact.trim()).filter(|c| !c.is_empty()).unwrap_or(author);
         let set = self.plain(contact, body);
-        self.place(set, 0, Side::Left);
+        self.place(set, 0, self.start());
         self.line = self.look.lines / 2 - 1;
         self.heading(&info.title, body.scaled(1.2), Side::Center);
         self.heading(&info.subtitle, body, Side::Center);
@@ -341,7 +354,7 @@ impl Setter<'_> {
             }
             let cap = i == 0 && story && self.look.print == Some(PdfTheme::Romantic);
             if !(cap && self.drop_cap(para, kind)) {
-                let start = matches!(para.align, Side::Auto | Side::Left);
+                let start = para.align == Side::Auto || para.align == self.start();
                 if fresh || !story || !start || para.kind != ParaKind::Body {
                     self.flow(para, kind, 0.0, usize::MAX, 0);
                 } else {
@@ -375,7 +388,7 @@ impl Setter<'_> {
     /// Running text from the byte `from` on, over as many pages as it needs, at most `most`
     /// rows. Returns the text and how many of its rows were used.
     fn flow(&mut self, para: &Para, kind: Kind, left: f32, most: usize, from: usize) -> (Arc<Galley>, usize) {
-        let align = para.align;
+        let align = if para.align == Side::Auto { self.start() } else { para.align };
         let quote = para.kind == ParaKind::Quote;
         let left = left
             + if quote || matches!(para.kind, ParaKind::Bullet | ParaKind::Numbered) { 18.0 } else { 0.0 };
@@ -403,10 +416,17 @@ impl Setter<'_> {
         }
         add(&mut job, at..end, Style::default());
         let width = self.look.measure() - left - if quote { 18.0 } else { 0.0 };
-        let set = self.set(job, width, self.look.justified && align == Side::Auto);
+        let set = self.set(job, width, self.look.justified && para.align == Side::Auto);
         let count = set.rows.len().min(most);
         let row_high = self.look.leading * self.scale;
-        let inset = left * self.scale + Self::aligned(align, width * self.scale, set.size().x);
+        let before = if !self.language.rtl() {
+            left
+        } else if quote {
+            18.0
+        } else {
+            0.0
+        };
+        let inset = before * self.scale + Self::aligned(align, width * self.scale, set.size().x);
         let mut row = 0;
         while row < count && self.pages.len() <= PAGES {
             if self.line >= self.look.lines {
@@ -426,7 +446,7 @@ impl Setter<'_> {
     /// with an indent, which justified text cannot have by itself.
     fn beside(&mut self, para: &Para, kind: Kind, left: f32, rows: usize, start: usize) {
         let (first, rows) = self.flow(para, kind, left, rows, start);
-        let used: usize = first.rows.iter().take(rows).map(|r| r.char_count_including_newline().0).sum();
+        let used = mirror::chars_in(&first, rows);
         let from = para.text[start..].char_indices().nth(used).map_or(para.text.len(), |c| start + c.0);
         if from < para.text.len() {
             self.flow(para, kind, 0.0, usize::MAX, from);
@@ -436,6 +456,10 @@ impl Setter<'_> {
     /// The first letter over two lines, with the text beside it. `false` if there is no letter.
     fn drop_cap(&mut self, para: &Para, kind: Kind) -> bool {
         let Some(first) = para.text.chars().next().filter(|c| c.is_alphabetic()) else { return false };
+        // An Arabic letter is joined to the next one.
+        if self.language.rtl() || bidi::is_arabic(first) {
+            return false;
+        }
         if para.kind != ParaKind::Body || para.text.chars().count() < 120 {
             return false;
         }
@@ -456,8 +480,8 @@ impl Setter<'_> {
             let number = (index + 1 - story).to_string();
             let side = match (self.look.centred, right) {
                 (true, _) => Side::Center,
-                (false, true) => Side::Right,
-                (false, false) => Side::Left,
+                (false, true) => self.end(),
+                (false, false) => self.start(),
             };
             let Look { body, first, leading, lines, print, .. } = self.look;
             match print {
@@ -482,7 +506,7 @@ impl Setter<'_> {
                     let name = info.author.split_whitespace().last().unwrap_or("");
                     let head = [name, &lang::upper(self.language, info.title.trim()), &number];
                     let head: Vec<_> = head.into_iter().filter(|s| !s.is_empty()).collect();
-                    self.edge(index, &head.join(" / "), body, 44.0, Side::Right);
+                    self.edge(index, &head.join(" / "), body, 44.0, self.end());
                 }
                 _ => {}
             }
@@ -539,6 +563,37 @@ mod tests {
             let missing: Vec<_> =
                 (1..2000).filter(|i| !text.split_whitespace().any(|w| w == format!("w{i}"))).collect();
             assert!(missing.is_empty(), "{theme:?}: {missing:?}");
+        }
+    }
+
+    #[test]
+    fn an_arabic_book_stands_at_the_right() {
+        let mut b = sample::book();
+        b.language = loom_core::Language::Arabic;
+        for id in b.scenes() {
+            b.node_mut(id).text =
+                "كان البحر هادئا في الميناء ولم يكن هناك أحد سوى Ela. ".repeat(12).as_str().into();
+        }
+        for format in [Format::Manuscript, Format::Reading, Format::Epub, Format::Pdf] {
+            let sheets = pages(&b, format, PdfOptions::default());
+            let measure = sheets.size.x - sheets.inner - sheets.outer;
+            let mut full = 0;
+            for piece in sheets.pages.iter().flat_map(|p| &p.pieces) {
+                for row in &piece.text.rows[piece.rows.clone()] {
+                    let ink = row.row.visuals.mesh.calc_bounds();
+                    if !ink.is_positive() {
+                        continue;
+                    }
+                    let (left, right) = (ink.left(), ink.right());
+                    let at = piece.at.x + row.pos.x;
+                    assert!(
+                        at + left > -2.0 && at + right < measure + 4.0,
+                        "{format:?} {at} {ink} {measure}"
+                    );
+                    full += usize::from((at + right - measure).abs() < 4.0);
+                }
+            }
+            assert!(full > 20, "{format:?} {full}");
         }
     }
 

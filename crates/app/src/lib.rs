@@ -13,6 +13,7 @@ pub mod guard;
 pub mod i18n;
 pub mod icons;
 pub mod images;
+pub mod mirror;
 pub mod playback;
 pub mod prefs;
 pub mod sample;

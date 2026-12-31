@@ -484,7 +484,7 @@ impl Editor {
                         cx,
                         table,
                         cell.unwrap_or((table.rows.len() - 1, table.columns() - 1)),
-                        grid.rtl,
+                        cx.book.language.rtl(),
                     );
                 }
             });

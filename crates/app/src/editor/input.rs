@@ -10,6 +10,7 @@ use super::{
 use crate::{
     bidi::has_rtl,
     cx::{Command, Cx},
+    mirror,
 };
 use eframe::egui::{Event, EventFilter, Id, Key, Modifiers, Pos2, Response, Ui};
 use loom_core::{Book, Format, Para, ParaKind, Pos, Style, Text, TextRef};
@@ -110,7 +111,8 @@ impl Editor {
             Event::Key { key, pressed: true, modifiers, .. } => {
                 // AltGr and Option type characters although they look like shortcuts.
                 let typed = matches!(next, Some(Event::Text(s)) if !s.is_empty());
-                return !(typed && modifiers.any()) && self.key(ui, cx, *key, *modifiers, height);
+                return !(typed && modifiers.any())
+                    && self.key(ui, cx, mirror::on_the_key(*key), *modifiers, height);
             }
             _ => return false,
         }

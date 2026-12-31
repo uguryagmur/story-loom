@@ -26,7 +26,7 @@ fn item(ui: &mut Ui, cx: &Cx, icon: &str, label: &str, key: Option<KeyboardShort
         Button::new((widgets::text(icon, 14.0, 400.0, t.muted), widgets::text(label, 13.5, 400.0, color)))
             .min_size(eframe::egui::vec2(210.0, 28.0));
     if let Some(key) = key {
-        b = b.shortcut_text(widgets::text(ui.ctx().format_shortcut(&key), 12.0, 400.0, t.faint));
+        b = b.shortcut_text(widgets::text(widgets::keys(ui.ctx(), &key), 12.0, 400.0, t.faint));
     }
     let r = ui.add(b);
     let enabled = ui.is_enabled();

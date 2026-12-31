@@ -1,8 +1,8 @@
 //! Labels and text fields of the interface in Arabic.
 
 use super::*;
-use crate::{bidi, fonts, theme::serif};
-use eframe::egui::{Key, Label, Modifiers, Response, RichText, Role, TextEdit, TextFormat, WidgetInfo};
+use crate::{fonts, theme::serif};
+use eframe::egui::{Key, Modifiers, Response, RichText, Role, TextEdit, WidgetInfo};
 
 struct Form {
     short: String,
@@ -37,10 +37,9 @@ fn form(theme: ThemeKind) -> Harness<'static, Form> {
         let r = text_field(ui, &mut f.long, large, true, |e| e.id_salt("long").desired_width(260.0));
         named(r, "Long");
         ui.separator();
-        ui.label(RichText::new(bidi::line(SHORT)).font(font.clone()));
-        let format = TextFormat { font_id: font.clone(), ..TextFormat::default() };
-        let text = bidi::wrapped(ui.ctx(), LONG, &format, 200.0);
-        ui.add(Label::new(RichText::new(text).font(font.clone())).halign(eframe::egui::Align::Max));
+        ui.label(RichText::new(SHORT).font(font.clone()));
+        ui.set_max_width(200.0);
+        ui.label(RichText::new(LONG).font(font.clone()));
         ui.separator();
         // What egui does alone.
         ui.label(RichText::new(SHORT).font(font.clone()));
@@ -120,6 +119,33 @@ fn a_click_and_a_double_click_hit_the_letters() {
     h.run();
     typed(&mut h, "x");
     assert_eq!(laid(&h), "x");
+}
+
+#[test]
+fn up_and_down_keep_the_column() {
+    let mut h = form(ThemeKind::Light);
+    let cursor =
+        |h: &Harness<Form>| h.output().platform_output.ime.expect("the keyboard").cursor_rect.center();
+    let long = h.get_by_role_and_label(Role::TextInput, "Long").rect();
+    click(&mut h, long.right_top() + vec2(-90.0, 12.0));
+    let mut before = cursor(&h);
+    let x = before.x;
+    let mut lines = 1;
+    loop {
+        press(&mut h, Key::ArrowDown);
+        let now = cursor(&h);
+        if now.y <= before.y + 1.0 {
+            break;
+        }
+        // As near as the letters of the line allow, also after a line that is shorter.
+        assert!((now.x - x).abs() < 9.0 || now.x > x, "line {lines}: {x} {now:?}");
+        (before, lines) = (now, lines + 1);
+    }
+    assert!(lines > 2, "{lines}");
+    for _ in 1..lines {
+        press(&mut h, Key::ArrowUp);
+    }
+    assert!((cursor(&h).x - x).abs() < 9.0, "{x} {:?}", cursor(&h));
 }
 
 #[test]

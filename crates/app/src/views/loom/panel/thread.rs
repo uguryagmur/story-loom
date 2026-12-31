@@ -145,14 +145,13 @@ fn head(ui: &mut Ui, cx: &mut Cx, id: ThreadId, color: Color32) {
 
 fn tagline(ui: &mut Ui, cx: &mut Cx, now: &str, sheet: loom_core::SheetId) {
     let (t, mut value) = (cx.theme, now.to_owned());
-    let edit = TextEdit::singleline(&mut value)
-        .hint_text(widgets::text(tr("One line about it"), 12.5, 400.0, t.faint))
-        .font(FontId::proportional(12.5))
-        .text_color(t.muted)
-        .desired_width(f32::INFINITY)
-        .frame(Frame::NONE)
-        .margin(Margin::ZERO);
-    let r = ui.add(edit);
+    let r = widgets::input(ui, &mut value, Some(FontId::proportional(12.5)), false, |edit| {
+        edit.hint_text(widgets::text(tr("One line about it"), 12.5, 400.0, t.faint))
+            .text_color(t.muted)
+            .desired_width(f32::INFINITY)
+            .frame(Frame::NONE)
+            .margin(Margin::ZERO)
+    });
     r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, tr("Tagline")));
     super::changed(cx, &r, msg!("tagline##undo"), value, |b| b.sheet_mut(sheet).map(|s| &mut s.tagline));
 }

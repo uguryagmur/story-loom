@@ -14,6 +14,8 @@ use std::{
 
 thread_local! {
     static LANGUAGE: Cell<Language> = const { Cell::new(Language::EnglishUs) };
+    /// Words are made for the book, not for the window.
+    static WITHIN: Cell<bool> = const { Cell::new(false) };
     static STRETCH: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -27,9 +29,10 @@ pub fn language() -> Language {
 /// Runs `say` in another language than that of the menus: for words that go into the book or its
 /// files, `within(book.language, || tr!(…))`.
 pub fn within<R>(language: Language, say: impl FnOnce() -> R) -> R {
-    let menus = LANGUAGE.replace(language);
+    let before = (LANGUAGE.replace(language), WITHIN.replace(true));
     let said = say();
-    LANGUAGE.set(menus);
+    LANGUAGE.set(before.0);
+    WITHIN.set(before.1);
     said
 }
 /// The text in the language of a book.
@@ -94,7 +97,11 @@ pub fn fill(text: &str, with: &[(&str, &dyn Display)]) -> String {
         });
         match value {
             Some((value, after)) => {
-                out += &value;
+                if apart(&value) {
+                    out.extend(["\u{2068}", &value, "\u{2069}"]);
+                } else {
+                    out += &value;
+                }
                 rest = after;
             }
             None => {
@@ -104,6 +111,14 @@ pub fn fill(text: &str, with: &[(&str, &dyn Display)]) -> String {
         }
     }
     out + rest
+}
+
+/// Whether a value needs signs around it that are not seen: without them an English title takes the
+/// quotation marks and numbers beside it along in an Arabic sentence.
+fn apart(value: &str) -> bool {
+    language().rtl()
+        && !WITHIN.get()
+        && value.chars().any(|c| c.is_alphabetic() && !crate::bidi::is_arabic(c))
 }
 
 #[doc(hidden)]

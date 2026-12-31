@@ -1,6 +1,7 @@
 //! The lines between the stops of a journey.
 
 use super::camera::Share;
+use crate::mirror;
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke};
 use std::collections::HashMap;
 
@@ -39,7 +40,7 @@ impl Lanes {
 /// A soft bow to the left of the way, so that there and back are two lines.
 pub fn bow(from: Pos2, to: Pos2, lane: usize) -> Vec<Pos2> {
     let way = to - from;
-    let side = way.rot90() * (0.13 + 0.09 * lane.min(6) as f32);
+    let side = way.rot90() * if mirror::on() { -1.0 } else { 1.0 } * (0.13 + 0.09 * lane.min(6) as f32);
     let top = from + way / 2.0 + side * (260.0 / way.length().max(260.0)).sqrt();
     let at = |t: f32| {
         let (a, b) = (from + (top - from) * t, top + (to - top) * t);

@@ -1,12 +1,20 @@
 //! Menus and the lines in them.
 
 use super::{buttons::named, line, paint_line, text};
+use crate::mirror;
 use crate::{icons, theme::Theme};
 use eframe::egui::*;
 
 pub(super) enum Sign<'a> {
     Icon(&'a str),
     Dot(Color32),
+}
+/// How a shortcut is written on this system: from left to right also in Arabic, and with the arrow
+/// that has to be pressed in a mirrored window.
+pub fn keys(ctx: &Context, shortcut: &KeyboardShortcut) -> String {
+    let key = mirror::on_the_key(shortcut.logical_key);
+    let keys = ctx.format_shortcut(&KeyboardShortcut::new(shortcut.modifiers, key));
+    if mirror::on() { format!("\u{2066}{keys}\u{2069}") } else { keys }
 }
 pub(super) fn list_row(
     ui: &mut Ui,
@@ -20,7 +28,7 @@ pub(super) fn list_row(
     let color = if ui.is_enabled() { color } else { t.faint };
     let label_line = WidgetText::from(text(label, 13.0, if on { 600.0 } else { 450.0 }, color));
     let label_line = label_line.into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextStyle::Body);
-    let keys = shortcut.map(|s| line(ui, text(ui.ctx().format_shortcut(&s), 11.5, 450.0, t.faint), 200.0));
+    let keys = shortcut.map(|s| line(ui, text(keys(ui.ctx(), &s), 11.5, 450.0, t.faint), 200.0));
     let wanted = 34.0 + label_line.size().x + keys.as_ref().map_or(0.0, |k| k.size().x + 24.0) + 12.0;
     let width = if ui.is_sizing_pass() { wanted } else { ui.available_width() };
     let (rect, r) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());

@@ -60,13 +60,17 @@ pub fn free_path(folder: &Path, name: &str) -> PathBuf {
 pub fn stamp(when: &str) -> String {
     when.replace('T', " ").replace(':', "")
 }
+/// Words that do not only stand in the window, so without signs around an English title.
+fn kept(say: impl FnOnce() -> String) -> String {
+    i18n::within(i18n::language(), say)
+}
 /// The name of the file with her changes, beside a version from outside.
 pub fn mine(book: &str, when: &str) -> String {
-    tr!("{book} (my version {when})##name of a file, without / and :", book = book, when = when)
+    kept(|| tr!("{book} (my version {when})##name of a file, without / and :", book = book, when = when))
 }
 /// The name of the file made from an earlier version.
 pub fn earlier(book: &str, when: &str) -> String {
-    tr!("{book} (version {when})##name of a file, without / and :", book = book, when = when)
+    kept(|| tr!("{book} (version {when})##name of a file, without / and :", book = book, when = when))
 }
 /// Whether [`mine`] or [`earlier`] gave this name, in whatever language the menus were then.
 pub fn is_version(name: &str, book: &str) -> bool {
@@ -176,6 +180,16 @@ mod tests {
         }
         let long = safe_name(&"ığ".repeat(400));
         assert!(long.len() <= LONGEST && long.starts_with("ığığ"));
+    }
+
+    #[test]
+    fn names_of_files_have_no_signs_that_are_not_seen() {
+        i18n::set(Language::Arabic);
+        for name in [mine("Kül", "2027"), earlier("Kül", "2027")] {
+            assert!(name.starts_with("Kül") && !name.contains(['\u{2068}', '\u{2069}']), "{name:?}");
+            assert!(is_version(&name, "Kül"));
+        }
+        assert!(tr!("Select {name}##a character", name = "Kül").contains("\u{2068}Kül\u{2069}"));
     }
 
     #[test]

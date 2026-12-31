@@ -261,6 +261,7 @@ pub fn serif_italic() -> FontFamily {
 
 /// The fonts for an app and a book without Chinese, Japanese or Korean; see [`crate::fonts`].
 pub fn install_fonts(ctx: &egui::Context) {
+    crate::mirror::install(ctx);
     crate::fonts::install(ctx, &[]);
 }
 

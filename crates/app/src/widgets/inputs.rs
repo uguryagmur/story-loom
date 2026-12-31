@@ -2,6 +2,7 @@
 
 use super::{buttons::named, line, paint_line, text, title};
 use crate::{
+    editor::text_field,
     i18n::tr,
     icons,
     theme::{self, Theme, serif},
@@ -9,24 +10,34 @@ use crate::{
 use eframe::egui::*;
 use loom_core::Rgb;
 
+/// What every field is made with: one can write from right to left in it. `font` is that of the
+/// interface if there is none, `more` sets the rest.
+pub fn input(
+    ui: &mut Ui,
+    value: &mut String,
+    font: Option<FontId>,
+    multiline: bool,
+    more: impl for<'t> FnOnce(TextEdit<'t>) -> TextEdit<'t>,
+) -> Response {
+    let font = font.unwrap_or_else(|| TextStyle::Body.resolve(ui.style()));
+    text_field(ui, value, font, multiline, more)
+}
 /// One-line input over the whole width. `name` is for screen readers and tests.
 pub fn field(ui: &mut Ui, name: &str, hint: &str, value: &mut String) -> Response {
-    let edit = TextEdit::singleline(value)
-        .hint_text(hint)
-        .desired_width(f32::INFINITY)
-        .margin(Margin::symmetric(10, 7));
-    let r = ui.add(edit);
+    let r = input(ui, value, None, false, |edit| {
+        edit.hint_text(hint.to_owned()).desired_width(f32::INFINITY).margin(Margin::symmetric(10, 7))
+    });
     r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, name));
     r
 }
 /// An input for longer text that grows with its content. `rows` is the least height.
 pub fn area(ui: &mut Ui, name: &str, hint: &str, value: &mut String, rows: usize) -> Response {
-    let edit = TextEdit::multiline(value)
-        .hint_text(hint)
-        .desired_width(f32::INFINITY)
-        .desired_rows(rows)
-        .margin(Margin::symmetric(10, 7));
-    let r = ui.add(edit);
+    let r = input(ui, value, None, true, |edit| {
+        edit.hint_text(hint.to_owned())
+            .desired_width(f32::INFINITY)
+            .desired_rows(rows)
+            .margin(Margin::symmetric(10, 7))
+    });
     r.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, name));
     r
 }
@@ -40,16 +51,15 @@ pub fn title_input(
     value: &mut String,
     size: f32,
 ) -> Response {
-    let edit = TextEdit::multiline(value)
-        .hint_text(title(hint, size, t.faint))
-        .font(FontId::new(size, serif()))
-        .text_color(t.text)
-        .desired_width(f32::INFINITY)
-        .desired_rows(1)
-        .return_key(None)
-        .frame(Frame::NONE)
-        .margin(Margin::ZERO);
-    let r = ui.add(edit);
+    let r = input(ui, value, Some(FontId::new(size, serif())), true, |edit| {
+        edit.hint_text(title(hint, size, t.faint))
+            .text_color(t.text)
+            .desired_width(f32::INFINITY)
+            .desired_rows(1)
+            .return_key(None)
+            .frame(Frame::NONE)
+            .margin(Margin::ZERO)
+    });
     if r.changed() && value.contains(['\n', '\r']) {
         *value = value.split(['\n', '\r']).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     }
@@ -62,11 +72,14 @@ pub fn title_input(
 /// A field with a magnifying glass and a button to clear it.
 pub fn search(ui: &mut Ui, t: &Theme, name: &str, hint: &str, value: &mut String) -> Response {
     let clear = !value.is_empty();
-    let edit = TextEdit::singleline(value)
-        .hint_text(text(hint, 13.0, 400.0, t.faint))
-        .desired_width(f32::INFINITY)
-        .margin(Margin { left: 30, right: if clear { 28 } else { 10 }, top: 6, bottom: 6 });
-    let mut r = ui.add(edit);
+    let mut r = input(ui, value, None, false, |edit| {
+        edit.hint_text(text(hint, 13.0, 400.0, t.faint)).desired_width(f32::INFINITY).margin(Margin {
+            left: 30,
+            right: if clear { 28 } else { 10 },
+            top: 6,
+            bottom: 6,
+        })
+    });
     let at = pos2(r.rect.left() + 16.0, r.rect.center().y);
     ui.painter().text(at, Align2::CENTER_CENTER, icons::SEARCH, FontId::proportional(13.5), t.faint);
     if clear {

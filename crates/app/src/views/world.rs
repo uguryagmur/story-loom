@@ -384,11 +384,19 @@ fn nothing(ui: &mut Ui, t: &Theme, tab: Tab) -> Option<Act> {
 // --- shared by the parts of the page -------------------------------------------------------
 
 /// Text that looks printed until the pointer or the cursor is in it.
-fn inline(ui: &mut Ui, t: &Theme, name: &str, edit: TextEdit) -> Response {
+fn inline(
+    ui: &mut Ui,
+    t: &Theme,
+    name: &str,
+    value: &mut String,
+    size: f32,
+    more: impl for<'t> FnOnce(TextEdit<'t>) -> TextEdit<'t>,
+) -> Response {
     let back = ui.painter().add(Shape::Noop);
-    let edit = edit.frame(Frame::new().inner_margin(Margin::symmetric(8, 6))).desired_width(f32::INFINITY);
     let role = Role::MultilineTextInput;
-    let r = ui.add(edit);
+    let r = widgets::input(ui, value, Some(FontId::proportional(size)), true, |edit| {
+        more(edit).frame(Frame::new().inner_margin(Margin::symmetric(8, 6))).desired_width(f32::INFINITY)
+    });
     r.widget_info(|| WidgetInfo::labeled(role, true, name));
     let rect = r.rect;
     if r.has_focus() {

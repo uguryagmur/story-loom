@@ -184,7 +184,7 @@ impl Palette {
         let faint = if on { t.muted } else { t.faint };
         let mut right = rect.right() - 12.0;
         if let Some(s) = &entry.shortcut {
-            let keys = line(ui, text(ui.ctx().format_shortcut(s), 12.0, 500.0, faint), 120.0);
+            let keys = line(ui, text(widgets::keys(ui.ctx(), s), 12.0, 500.0, faint), 120.0);
             right -= keys.size().x;
             paint_line(ui, right, y, keys);
             right -= 14.0;

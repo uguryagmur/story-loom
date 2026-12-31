@@ -248,14 +248,13 @@ impl Fields {
 
         let mut name = f.name.clone();
         let r = column(ui, all.left() - INSET, name_width, &mut |ui| {
-            let edit = TextEdit::multiline(&mut name)
-                .id(at(i, Part::Name))
-                .hint_text(tr("Name"))
-                .text_color(t.muted)
-                .font(FontId::proportional(13.0))
-                .return_key(None)
-                .desired_rows(1);
-            inline(ui, &t, tr("Field name"), edit)
+            inline(ui, &t, tr("Field name"), &mut name, 13.0, |edit| {
+                edit.id(at(i, Part::Name))
+                    .hint_text(tr("Name"))
+                    .text_color(t.muted)
+                    .return_key(None)
+                    .desired_rows(1)
+            })
         });
         one_line(&mut name);
         if r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -274,12 +273,9 @@ impl Fields {
         let mut value = f.value.clone();
         let left = all.left() + name_width + 6.0;
         let v = column(ui, left, all.right() - REMOVE - left, &mut |ui| {
-            let edit = TextEdit::multiline(&mut value)
-                .id(at(i, Part::Value))
-                .hint_text("…")
-                .font(FontId::proportional(14.0))
-                .desired_rows(1);
-            inline(ui, &t, shown_name, edit)
+            inline(ui, &t, shown_name, &mut value, 14.0, |edit| {
+                edit.id(at(i, Part::Value)).hint_text("…").desired_rows(1)
+            })
         });
         if v.gained_focus() {
             v.scroll_to_me(None);

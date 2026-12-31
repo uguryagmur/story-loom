@@ -7,14 +7,11 @@ use super::{
 use crate::{
     cx::Cx,
     i18n::tr,
-    icons,
+    icons, mirror,
     theme::{Theme, mix, serif, serif_italic},
     widgets,
 };
-use eframe::egui::{
-    epaint::text::{FontData, FontInsert, FontPriority, InsertFontFamily},
-    *,
-};
+use eframe::egui::{epaint::text::FontData, *};
 use loom_core::NodeId;
 use loom_io::{
     Edition,
@@ -36,13 +33,17 @@ pub fn garamond(ui: &Ui, italic: bool) -> FontFamily {
     if ui.fonts(|f| f.definitions().families.contains_key(&family(name))) {
         return family(name);
     }
+    let mut fonts = ui.fonts(|f| f.definitions().clone());
+    // It has no Arabic or Indian letters; those come from the other fonts for books.
+    let others = fonts.families.get(&serif()).cloned().unwrap_or_default();
     for (name, bytes) in [
         ("garamond", &include_bytes!("../../../../../assets/fonts/EBGaramond.ttf")[..]),
         ("garamond-italic", include_bytes!("../../../../../assets/fonts/EBGaramond-Italic.ttf")),
     ] {
-        let families = vec![InsertFontFamily { family: family(name), priority: FontPriority::Highest }];
-        ui.ctx().add_font(FontInsert::new(name, FontData::from_static(bytes), families));
+        fonts.font_data.insert(name.into(), FontData::from_static(bytes).into());
+        fonts.families.insert(family(name), [vec![name.to_owned()], others.clone()].concat());
     }
+    ui.ctx().set_fonts(fonts);
     if italic { serif_italic() } else { serif() }
 }
 
@@ -80,23 +81,31 @@ impl Sheets {
     pub fn paint(&self, ui: &Ui, t: &Theme, rect: Rect, number: usize) {
         let gap = if self.print { 0.0 } else { GAP };
         let all = Rect::from_center_size(rect.center(), vec2(2.0 * self.size.x + gap, self.size.y));
-        for (side, page) in self.spread(number).into_iter().enumerate() {
+        for (n, page) in self.spread(number).into_iter().enumerate() {
             let Some(page) = page else { continue };
+            // The sides of the paper, also in a mirrored window.
+            let side = if self.rtl { 1 - n } else { n };
             let min = all.min + vec2(side as f32 * (self.size.x + gap), 0.0);
-            let sheet = Rect::from_min_size(min, self.size);
+            let paper = Rect::from_min_size(min, self.size);
+            let sheet = mirror::same(paper, all);
             ui.painter().add(t.shadow(12).as_shape(sheet, 2));
             ui.painter().rect(sheet, 2.0, t.page, Stroke::new(1.0, t.line), StrokeKind::Inside);
             if self.print {
-                fold(ui, t, sheet, side == 0);
+                fold(ui, t, sheet, (side == 0) != mirror::on());
             }
-            let left = if side == 0 && self.print { self.outer } else { self.inner };
-            self.pages[page].paint(ui, t, sheet, sheet.min + vec2(left, 0.0));
+            let left = match (side == 0, self.print, self.rtl) {
+                (true, true, _) => self.outer,
+                (_, false, true) => self.outer,
+                _ => self.inner,
+            };
+            self.pages[page].paint(ui, t, sheet, paper.min + vec2(left, 0.0), all);
         }
     }
 }
 
 impl Page {
-    fn paint(&self, ui: &Ui, t: &Theme, sheet: Rect, origin: Pos2) {
+    /// `origin` is where the text begins on the paper, `sheet` where the screen has to paint it.
+    fn paint(&self, ui: &Ui, t: &Theme, sheet: Rect, origin: Pos2, all: Rect) {
         for piece in &self.pieces {
             let at = origin + piece.at.to_vec2();
             let rows = &piece.text.rows[piece.rows.clone()];
@@ -106,11 +115,13 @@ impl Page {
             let clip = sheet.with_min_y(at.y + first.pos.y).with_max_y(at.y + last.pos.y + last.row.size.y);
             let clip = if whole { sheet } else { clip };
             let p = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-            p.galley(at, piece.text.clone(), t.ink);
+            let place = mirror::same(piece.text.rect.translate(at.to_vec2()), all);
+            p.galley(place.min - piece.text.rect.min.to_vec2(), piece.text.clone(), t.ink);
         }
         for (left, right, y) in &self.rules {
             let line = Stroke::new(0.8, mix(t.page, t.ink, 0.6));
-            ui.painter().hline(origin.x + left..=origin.x + right, origin.y + y, line);
+            let rule = Rect::from_x_y_ranges(origin.x + left..=origin.x + right, 0.0..=0.0);
+            ui.painter().hline(mirror::same(rule, all).x_range(), origin.y + y, line);
         }
     }
 }

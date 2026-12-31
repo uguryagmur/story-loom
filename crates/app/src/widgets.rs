@@ -20,8 +20,8 @@ pub use crate::i18n::number;
 pub use buttons::{danger, icon_button, primary, quiet, quiet_named, secondary, segmented, tabs, tool};
 pub use chips::{Choice, Pick, chip, chips};
 pub use frames::{DIALOG, WIDE_DIALOG, card, confirm, dialog, empty, side, split};
-pub use inputs::{area, colors, field, number_field, search, switch, title_input};
-pub use menus::{dropdown, menu, menu_choice, menu_color, menu_danger, menu_item, menu_line};
+pub use inputs::{area, colors, field, input, number_field, search, switch, title_input};
+pub use menus::{dropdown, keys, menu, menu_choice, menu_color, menu_danger, menu_item, menu_line};
 
 /// Text with a weight: 400 normal, 500 medium, 600 semibold.
 pub fn text(s: impl Into<String>, size: f32, weight: f32, color: Color32) -> RichText {
