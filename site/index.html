@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StoryLoom: write your series, see every thread</title>
+<meta name="description" content="A quiet desktop studio for novelists. Write your books, plan them, and see a whole series at once. Works without internet, free and open source.">
+<!-- The browser itself refuses anything from another server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0F2F24">
+<meta name="color-scheme" content="light">
+<link rel="canonical" href="https://uguryagmur.github.io/story-loom/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="StoryLoom: hold every thread of your story">
+<meta property="og:description" content="A quiet desktop studio for novelists. Write your books, plan them, and see a whole series at once.">
+<meta property="og:url" content="https://uguryagmur.github.io/story-loom/">
+<meta property="og:image" content="https://uguryagmur.github.io/story-loom/images/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Coloured threads weave into the lines of an open golden book. Hold every thread of your story.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/touch-icon.png">
+<link rel="preload" href="fonts/literata.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="hero.js" defer></script>
+<script src="loom.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the text</a>
+
+<div class="hero">
+  <canvas aria-hidden="true"></canvas>
+  <header>
+    <a class="logo" href="#top" id="top"><img src="images/logo.svg" width="198" height="40" alt="StoryLoom"></a>
+    <nav aria-label="Main">
+      <a href="#loom">The loom</a>
+      <a href="#write">Inside</a>
+      <a href="#yours">Privacy</a>
+      <a href="#download">Download</a>
+    </nav>
+  </header>
+  <div class="hero-text">
+    <h1>Hold every thread of your story</h1>
+    <p>StoryLoom is a quiet desktop studio for novelists. Write your books, plan them, and see a whole series at once.</p>
+    <p class="actions">
+      <a class="button" href="#download">Download</a>
+      <a class="button quiet" href="#loom">See the loom</a>
+    </p>
+  </div>
+  <div class="hero-book"><img src="images/mark.svg" width="832" height="700" alt=""></div>
+</div>
+
+<main id="main">
+
+<section class="loom" id="loom" aria-labelledby="loom-title">
+  <div class="intro">
+    <h2 id="loom-title">The whole series on one line</h2>
+    <p>From the first scene of book one to the last scene of book three. Every character is a thread, and where threads meet, people share a scene. You see who has been away for too long, and which promise is still waiting for its answer.</p>
+  </div>
+  <div class="loom-demo" hidden>
+    <p class="try">Try it with this made-up trilogy. Switch the layers on and off:</p>
+    <div class="loom-layers" role="group" aria-label="Layers"></div>
+    <div class="loom-frame">
+      <div class="loom-scroll" tabindex="0" role="region" aria-label="The loom, scrolls sideways"><svg role="img" aria-label="Three books with 55 scenes from left to right. Twelve characters run through them as coloured threads and meet in the scenes they share."></svg></div>
+      <div class="loom-card" hidden></div>
+    </div>
+    <div class="loom-names" role="group" aria-label="Characters"></div>
+    <p class="loom-status" aria-live="polite">Choose a name to follow one thread, or point at a scene to see who is in it.</p>
+  </div>
+  <figure class="screen">
+    <a href="images/loom-dark.webp"><img src="images/loom-dark.webp" srcset="images/loom-dark-small.webp 960w, images/loom-dark.webp 1920w" sizes="(min-width: 1440px) 1296px, 94vw" width="1920" height="1200" loading="lazy" alt="The loom in StoryLoom: the three books of a series side by side on one line, with the layers to switch on and off next to them."></a>
+    <figcaption>The loom in the app. There you zoom from the whole series down to a single scene, and open it with a double-click.</figcaption>
+  </figure>
+</section>
+
+<div class="paper tour">
+  <fieldset class="light">
+    <legend>Show the pictures</legend>
+    <label><input type="radio" name="light" checked> by day</label>
+    <label><input type="radio" name="light" id="night"> by night</label>
+  </fieldset>
+
+  <section class="wide" id="write" aria-labelledby="write-title">
+    <div class="words">
+      <h2 id="write-title">Write, with nothing in the way</h2>
+      <p>A page, good type, and your chapters at the side. When even that is too much, focus mode leaves only the page.</p>
+      <ul>
+        <li>Leave yourself notes, comments and highlights right beside the sentence they are about.</li>
+        <li>Keep a character, a note or another scene open next to the page.</li>
+        <li>Take a snapshot before a brave change, and compare it word by word afterwards.</li>
+      </ul>
+    </div>
+    <figure class="screen">
+      <a href="images/write-light.webp" class="day"><img src="images/write-light.webp" srcset="images/write-light-small.webp 960w, images/write-light.webp 1920w" sizes="(min-width: 1440px) 1296px, 94vw" width="1920" height="1200" loading="lazy" alt="Writing in StoryLoom: chapters on the left, the opening scene on a white page in the middle, details of the scene on the right."></a>
+      <a href="images/write-dark.webp" class="dark"><img src="images/write-dark.webp" srcset="images/write-dark-small.webp 960w, images/write-dark.webp 1920w" sizes="(min-width: 1440px) 1296px, 94vw" width="1920" height="1200" loading="lazy" alt="The same page in the dark theme, light text on deep green."></a>
+    </figure>
+  </section>
+
+  <section class="beside" id="plan" aria-labelledby="plan-title">
+    <div class="words">
+      <h2 id="plan-title">Plan by moving things around</h2>
+      <p>Every scene is a card. Drag it to another chapter and the manuscript follows, because the card and the scene are the same thing.</p>
+      <p>The timeline lays your scenes out by character, plotline or place, in the order they are read or the order they happen. Tie a cause to its effect, and StoryLoom tells you if the effect comes first.</p>
+      <p>Set a goal for the day and a date for the book, if that helps you. If it does not, leave them empty.</p>
+    </div>
+    <div class="pair">
+      <figure class="screen">
+        <a href="images/timeline-light.webp" class="day"><img src="images/timeline-light.webp" srcset="images/timeline-light-small.webp 960w, images/timeline-light.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The timeline: one lane for each character, with the scenes of the book as cards from left to right."></a>
+        <a href="images/timeline-dark.webp" class="dark"><img src="images/timeline-dark.webp" srcset="images/timeline-dark-small.webp 960w, images/timeline-dark.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The timeline in the dark theme."></a>
+        <figcaption>Timeline</figcaption>
+      </figure>
+      <figure class="screen">
+        <a href="images/board-light.webp" class="day"><img src="images/board-light.webp" srcset="images/board-light-small.webp 960w, images/board-light.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The board: a column for each chapter, with its scenes as cards."></a>
+        <a href="images/board-dark.webp" class="dark"><img src="images/board-dark.webp" srcset="images/board-dark-small.webp 960w, images/board-dark.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The board in the dark theme."></a>
+        <figcaption>Board</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="beside turned" id="see" aria-labelledby="see-title">
+    <div class="words">
+      <h2 id="see-title">See who, where and since when</h2>
+      <p>Put your people on a chart and draw who loves, leads or betrays whom. Then play the story, and watch the ties change from scene to scene.</p>
+      <p>Characters and places have a page each, with a picture, your own fields, and every scene they appear in.</p>
+      <p>Bring a map of your world, or start with a blank parchment. Pin scenes to it and follow a character’s journey across.</p>
+    </div>
+    <div class="pair">
+      <figure class="screen">
+        <a href="images/relations-light.webp" class="day"><img src="images/relations-light.webp" srcset="images/relations-light-small.webp 960w, images/relations-light.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The relationship chart: twelve characters joined by lines for family, love, friendship and rivalry."></a>
+        <a href="images/relations-dark.webp" class="dark"><img src="images/relations-dark.webp" srcset="images/relations-dark-small.webp 960w, images/relations-dark.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The relationship chart in the dark theme."></a>
+        <figcaption>Relations</figcaption>
+      </figure>
+      <figure class="screen">
+        <a href="images/world-light.webp" class="day"><img src="images/world-light.webp" srcset="images/world-light-small.webp 960w, images/world-light.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The page of the character Ela Tuna, with her age, what she wants, what she fears and her secret."></a>
+        <a href="images/world-dark.webp" class="dark"><img src="images/world-dark.webp" srcset="images/world-dark-small.webp 960w, images/world-dark.webp 1920w" sizes="(min-width: 1440px) 792px, (min-width: 900px) 58vw, 94vw" width="1920" height="1200" loading="lazy" alt="The page of a character in the dark theme."></a>
+        <figcaption>World</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wide" id="publish" aria-labelledby="publish-title">
+    <div class="words">
+      <h2 id="publish-title">Publish a book, not a file to fix</h2>
+      <p>Choose what you need. The layout is done for you, and StoryLoom looks for what is missing before you send it out.</p>
+      <dl>
+        <div><dt>For agents and editors</dt><dd>Word manuscript in the usual form</dd></div>
+        <div><dt>For readers</dt><dd>E-book (EPUB)</dd></div>
+        <div><dt>For the printer</dt><dd>PDF with mirrored margins and hyphenation</dd></div>
+        <div><dt>For everything else</dt><dd>Word document, Markdown, plain text</dd></div>
+      </dl>
+    </div>
+    <figure class="screen">
+      <a href="images/publish-light.webp" class="day"><img src="images/publish-light.webp" srcset="images/publish-light-small.webp 960w, images/publish-light.webp 1920w" sizes="(min-width: 1440px) 1296px, 94vw" width="1920" height="1200" loading="lazy" alt="Publishing in StoryLoom: the formats to choose from, and a list of what to check before."></a>
+      <a href="images/publish-dark.webp" class="dark"><img src="images/publish-dark.webp" srcset="images/publish-dark-small.webp 960w, images/publish-dark.webp 1920w" sizes="(min-width: 1440px) 1296px, 94vw" width="1920" height="1200" loading="lazy" alt="Publishing in the dark theme."></a>
+    </figure>
+  </section>
+</div>
+
+<section class="yours" id="yours" aria-labelledby="yours-title">
+  <h2 id="yours-title">Your book stays yours</h2>
+  <p class="big">StoryLoom never connects to the internet. There is no account, no cloud and nobody counting your words but you.</p>
+  <div class="plain">
+    <div>
+      <h3>One file, on your disk</h3>
+      <p>A project is a single file. Put it where you like, copy it, carry it on a stick.</p>
+    </div>
+    <div>
+      <h3>It saves by itself</h3>
+      <p>After every pause, and when you leave the window. Earlier versions are kept: every ten minutes of the last day, then every day, week and month.</p>
+    </div>
+    <div>
+      <h3>A password, if you want one</h3>
+      <p>Then the file is encrypted, and only the password opens it. We cannot recover it for you, so write it down somewhere safe.</p>
+    </div>
+    <div>
+      <h3>You can check this</h3>
+      <p>On Mac and Linux, StoryLoom asks the system to refuse it every connection. On Windows there is no such switch; there it simply contains nothing that could connect. The source is open.</p>
+    </div>
+  </div>
+  <p class="honest">And what it does not do: it does not sync between computers, it does not run on a phone, two people cannot write in it at the same time, and it does not write for you.</p>
+</section>
+
+<div class="paper">
+  <section class="letters" aria-labelledby="letters-title">
+    <p class="glyphs" lang="tr" aria-hidden="true"><span>ı I</span> <span>i İ</span></p>
+    <div class="words">
+      <h2 id="letters-title">It knows ı from i</h2>
+      <p>StoryLoom is made for books in Turkish and in English. Spelling, hyphens, quotation marks, sorting and capitals follow the language of the book: <span lang="tr">ışık</span> becomes <span lang="tr">IŞIK</span>, and <span lang="tr">iyi</span> becomes <span lang="tr">İYİ</span>. Both dictionaries are built in.</p>
+      <p>The menus are in English for now. Turkish menus are on the list.</p>
+    </div>
+  </section>
+
+  <section class="bring" aria-labelledby="bring-title">
+    <h2 id="bring-title">Coming from Word and Excel?</h2>
+    <p>Bring everything along. Your old files are only read, never changed.</p>
+    <ol>
+      <li><h3>Drop your manuscript in</h3><p>StoryLoom finds the parts, chapters and scenes in your Word document.</p></li>
+      <li><h3>Look at what it found</h3><p>Rename, join or leave out chapters before anything is added to your book.</p></li>
+      <li><h3>Add your tables</h3><p>A sheet with a row for each character becomes character pages. A plot grid becomes plotlines.</p></li>
+    </ol>
+    <p>Not what you expected? One undo takes it all back. Markdown and plain text work, too.</p>
+  </section>
+</div>
+
+<section class="download" id="download" aria-labelledby="download-title">
+  <h2 id="download-title">Begin your book</h2>
+  <p>StoryLoom is free, for Mac, Windows and Linux.</p>
+  <!-- When the first release is out, delete the next line. Nothing else has to change. -->
+  <p class="soon">The first release is in preparation. Until it is there, the page behind these buttons is empty.</p>
+  <ul>
+    <li><a class="button" href="https://github.com/uguryagmur/story-loom/releases">Mac</a></li>
+    <li><a class="button" href="https://github.com/uguryagmur/story-loom/releases">Windows</a></li>
+    <li><a class="button" href="https://github.com/uguryagmur/story-loom/releases">Linux</a></li>
+  </ul>
+  <p>It is open source under the MIT licence: everyone may read, use, share and change it.</p>
+</section>
+
+</main>
+
+<footer>
+  <img src="images/mark.svg" width="59" height="50" alt="" loading="lazy">
+  <nav aria-label="More">
+    <a href="https://github.com/uguryagmur/story-loom/blob/HEAD/docs/guide.md">Guide for authors</a>
+    <a href="https://github.com/uguryagmur/story-loom">Source code</a>
+    <a href="https://github.com/uguryagmur/story-loom/issues">Report a problem</a>
+    <a href="https://github.com/uguryagmur/story-loom/blob/HEAD/LICENSE">MIT licence</a>
+  </nav>
+  <p>This page sets no cookies and counts no visitors. Its typefaces are Literata and Inter, under the <a href="fonts/OFL-Literata.txt">Open</a> <a href="fonts/OFL-Inter.txt">Font Licence</a>.</p>
+</footer>
+</body>
+</html>

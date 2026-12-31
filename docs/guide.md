@@ -1,0 +1,87 @@
+# A short guide for authors
+
+StoryLoom keeps your whole series in one file: the text, the people, the places and the plan. This guide takes you from your Word file and your Excel sheet to a finished book. You do not have to read it in one go, and you cannot break anything: **Undo** (Cmd+Z, on Windows and Linux Ctrl+Z) takes back every change to the book.
+
+Where this guide says Cmd, press Ctrl on Windows and Linux.
+
+## 1. Begin
+
+On the first screen, choose **Start from a Word file…** if you have a manuscript, or **New book** if you begin with an empty page. A working title is enough; everything can be changed later. If you only want to look around, choose **Try the sample book**.
+
+StoryLoom asks where to keep the file. From then on it saves by itself, after every pause and when you leave the window.
+
+## 2. Bring your manuscript
+
+**Start from a Word file…** brings you here by itself. In a book that is open already, press Cmd+K, type *import* and choose **Import…**. Then drop your Word document onto the window, or choose it with **Choose a file…**. StoryLoom reads it and shows **This is what was found**: parts, chapters and scenes with their first words. Before anything is added you can
+
+- rename a chapter,
+- join it with the chapter before,
+- leave it out.
+
+Choose **Import** when it looks right. Your Word file is only read, never changed. Good to know: footnotes become text in brackets, tables become plain text, and tracked changes are accepted.
+
+## 3. Bring your Excel sheet
+
+Open **Import…** again and drop the workbook (.xlsx) onto the window. StoryLoom understands two kinds of table:
+
+- **A list**, with one row for each character, place or scene. The columns become the fields of its page: age, eyes, secret, whatever you wrote down.
+- **A plot grid**, with chapters on one side and plotlines on the other. It becomes plotlines and scenes.
+
+You see what each table will become and can correct it first. If the result is not what you wanted, choose **Take it back**, or **Undo** later: one step takes back the whole import.
+
+## 4. Write
+
+**Write** (Cmd+1) shows the chapters on the left, the page in the middle and the details of the scene on the right.
+
+- Switch between **Scene**, **Chapter** and **Whole book** above the page.
+- **Focus mode** (Cmd+Shift+F) hides everything but the page. Escape brings the rest back.
+- Select words and choose **Comment** to leave yourself a note there.
+- **Show something beside it** opens a character, a place, a note or another scene next to the page.
+- On the right you say who is in the scene, who tells it, where it happens and which plotlines it belongs to. Everything that follows lives from this.
+
+**Before a big change**, right-click the scene or chapter in the list on the left and choose **Take snapshot…**. Later you can compare it with the text of today and go back, for one scene or for everything. All of them are under **Kept versions** (press Cmd+K and type *versions*).
+
+## 5. See the whole series
+
+**Loom** (Cmd+2) shows all books of the project on one line, from the first scene to the last. Under **Layers** you switch on what you want to see:
+
+| Layer | What it shows |
+|---|---|
+| Notes | Your notes to the story, over the scenes they are about |
+| Plotlines | Which scenes carry a plotline, and where it rests |
+| Characters | Who is in which scene, who meets, and who has been away for long |
+| Places | Where the story happens |
+| Cause and effect | Which scene leads to which |
+| Rhythm | How long the scenes are, and who tells them |
+
+Zoom with a pinch or with Cmd and the wheel. Double-click a scene to write in it.
+
+## 6. Plan
+
+- **Board** (Cmd+3): every scene is a card. Drag it, and the manuscript follows. **Outline** shows the same as a list.
+- **Timeline** (Cmd+4): lanes for characters, plotlines or places. **Reading order** is how the reader meets the scenes, **Story order** is how they happened. Link a cause to its effect; if the effect happens first, StoryLoom tells you.
+- **World** (Cmd+5): a page for every character and place, your research notes and your plotlines.
+- **Relations** (Cmd+6): who loves, leads or betrays whom. Press play and watch it change from scene to scene.
+- **Map** (Cmd+7): add a picture of your map, or start with a blank parchment. Double-click to add a place, and follow a character across it.
+- **Progress** (Cmd+8): a goal for the day and a deadline, if you like them.
+
+Cmd+K finds every scene, person, place and command by name.
+
+## 7. Finish the book
+
+**Publish** (Cmd+9) makes the files. Fill in **Book details** and **Pages around the story**, look at **Before you publish**, and choose:
+
+- **Word manuscript** for agents and editors,
+- **Word document** for first readers,
+- **E-book (EPUB)** for shops and reading devices,
+- **Print book (PDF)** for the printer, with mirrored margins and hyphenation,
+- **Markdown** or **plain text** for everything else.
+
+In a series, each book is published on its own.
+
+## Keeping it safe
+
+- **Earlier versions**: StoryLoom keeps copies of every ten minutes of the last day, every day of two weeks, every week of half a year and every month. You find them under **Settings**, **Safety**.
+- These copies lie on the same computer. Copy your book to a second disk from time to time.
+- **Password**: under **Settings**, **This book**. The file is then encrypted. Nobody can open it without the password, and nobody can recover the password, so write it down somewhere safe.
+- StoryLoom never connects to the internet. If you keep the file in a folder that another program syncs, open it on one computer at a time.
