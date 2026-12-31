@@ -251,7 +251,11 @@ impl Plotlines {
             let full = count!(away, "rests for {n} scene", "rests for {n} scenes");
             let wide = card::line(p, widgets::text(&full, 11.0, 450.0, stage.t.muted), f32::INFINITY);
             let short = || tr!("rests for {n}##so many scenes, in little room", n = widgets::number(away));
-            say(if wide.size().x <= room.span() { full } else { short() }, room, true);
+            let text = if wide.size().x <= room.span() { full } else { short() };
+            let wide = card::line(p, widgets::text(&text, 11.0, 450.0, stage.t.muted), f32::INFINITY);
+            if wide.size().x <= room.span() {
+                say(text, room, true);
+            }
         }
         if let Some((last, after)) = self.dropped(stage, thread) {
             let room = Rangef::new(stage.axis.x(last + 1).max(view.min) + 14.0, view.max);

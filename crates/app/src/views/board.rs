@@ -131,8 +131,10 @@ impl BoardView {
                     let wide = |label: &str| filter_bar::dropdown_width(ui, label, 290.0);
                     let room = ui.available_width() - wide(tr("Add##verb")) - 8.0;
                     let all = tr!("Colour by: {what}", what = self.cards.color.name());
-                    let label = if wide(&all) > room { self.cards.color.name() } else { &all };
-                    let width = wide(label).min(room);
+                    // Only the icon rather than a word that is cut.
+                    let labels = [all.as_str(), self.cards.color.name(), ""];
+                    let label = labels.into_iter().find(|l| wide(l) <= room).unwrap_or("");
+                    let width = wide(label);
                     let r = widgets::dropdown(ui, &t, icons::PALETTE, tr("Colour by"), label, width);
                     widgets::menu(&r, 180.0, |ui| {
                         for c in ColorBy::ALL {

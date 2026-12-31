@@ -57,7 +57,7 @@ fn stand_on(h: &mut Ui, at: usize) {
 }
 
 /// A plot with a structure, and a link in the wrong order.
-fn with_beats() -> Book {
+pub fn with_beats() -> Book {
     let mut b = sample::book();
     b.structure = templates::structures(|text| text.split("##").next().unwrap_or_default()).pop();
     b.structure.as_mut().unwrap().beats[0].name = "My first beat".into();

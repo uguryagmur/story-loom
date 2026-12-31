@@ -111,8 +111,11 @@ impl TimelineView {
         let inside = UiBuilder::new().max_rect(foot.shrink2(vec2(6.0, 6.0)));
         let r = ui.scope_builder(inside, |ui| {
             ui.spacing_mut().button_padding.x = 8.0;
-            ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
-            widgets::quiet(ui, &t, icons::PLUS, label)
+            let words = widgets::text(label, 13.0, 500.0, t.muted);
+            // Beside the words are the icon and the margins.
+            let fits = widgets::line(ui, words, f32::INFINITY).size().x + 40.0 <= ui.available_width();
+            let short = if fits { label } else { tr("Add##verb") };
+            widgets::quiet_named(ui, &t, icons::PLUS, short, label, None)
         });
         if r.inner.clicked() {
             let by = self.by;

@@ -9,7 +9,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::Language;
+use loom_core::{Language, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -105,6 +105,25 @@ impl Columns {
         let usual = ALL.iter().find(|c| c.0 == column).map(|c| c.1);
         if let (Some(e), Some(w)) = (self.0.iter_mut().find(|e| e.column == column), usual) {
             e.width = w;
+        }
+    }
+
+    /// Makes those in their usual width wide enough for their heading and for every status.
+    pub fn fit(&mut self, ui: &Ui, language: Language) {
+        let wide = |s: &str, size, weight| {
+            widgets::line(ui, widgets::text(s, size, weight, Color32::PLACEHOLDER), f32::INFINITY).size().x
+        };
+        for e in &mut self.0 {
+            let usual = ALL.iter().find(|c| c.0 == e.column).map_or(0.0, |c| c.1);
+            if e.width != usual {
+                continue;
+            }
+            let mut least = wide(e.column.name(language), 12.0, 600.0) + 24.0;
+            if e.column == Column::Status {
+                let names = Status::ALL.map(|s| wide(widgets::status_name(s), 12.5, 500.0));
+                least = names.into_iter().fold(least, |a, b| a.max(b + 40.0));
+            }
+            e.width = usual.max(least.ceil());
         }
     }
 

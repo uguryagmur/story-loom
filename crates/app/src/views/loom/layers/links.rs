@@ -156,11 +156,11 @@ impl Layer for Links {
             return;
         }
         let count = self.ties.len();
-        line(
-            12.0,
-            count!(count, "{n} link##from cause to effect", "{n} links##from cause to effect"),
-            t.muted,
-        );
+        let label = count!(count, "{n} link##from cause to effect", "{n} links##from cause to effect");
+        // Only the number rather than a word that is cut.
+        let whole = widgets::line(ui, widgets::text(&label, 12.0, 500.0, t.muted), f32::INFINITY);
+        let label = if whole.size().x <= room { label } else { widgets::number(count) };
+        line(12.0, label, t.muted);
         let wrong = self.wrong().count();
         if wrong == 0 {
             return;

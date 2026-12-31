@@ -92,7 +92,15 @@ pub fn segmented<T: PartialEq + Copy>(
     options: &[(T, &str, &str)],
 ) -> bool {
     let mut changed = false;
-    Frame::new().fill(t.hover).corner_radius(9).inner_margin(3).show(ui, |ui| {
+    // In a low row, like the line above a layer of the loom, it is a little smaller.
+    let low = ui.available_height() < 32.0;
+    let (margin, height) = if low { (2, 22.0) } else { (3, 26.0) };
+    Frame::new().fill(t.hover).corner_radius(9).inner_margin(margin).show(ui, |ui| {
+        if low {
+            // Set before the row is made, which takes its height from it.
+            ui.spacing_mut().interact_size.y = height;
+            ui.spacing_mut().button_padding.y = 1.0;
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (option, icon, label) in options {
@@ -102,7 +110,7 @@ pub fn segmented<T: PartialEq + Copy>(
                     .fill(if on { t.raised } else { Color32::TRANSPARENT })
                     .stroke(Stroke::NONE)
                     .corner_radius(7)
-                    .min_size(vec2(0.0, 26.0));
+                    .min_size(vec2(0.0, height));
                 let r = ui.add(b);
                 r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, *label));
                 if r.clicked() && !on {

@@ -3,7 +3,7 @@
 use super::{long, section, title, way_row};
 use crate::{
     cx::Cx,
-    filter_bar::pick,
+    filter_bar::{DROPDOWN_ICON, dropdown_width, pick},
     i18n::{msg, tr},
     icons,
     theme::Theme,
@@ -40,11 +40,12 @@ impl LoomView {
             Some(&mut b.node_mut(id).synopsis)
         });
         ui.add_space(2.0);
-        ui.horizontal(|ui| {
+        // A long status puts the words below it, rather than making the panel wider.
+        ui.horizontal_wrapped(|ui| {
             status(ui, cx, id);
             let words = cx.counts.words(cx.book, id);
             let words = length(cx.book.language, words);
-            ui.label(widgets::text(words, 12.5, 500.0, t.muted));
+            ui.add(Label::new(widgets::text(words, 12.5, 500.0, t.muted)).extend());
         });
         for (part, heading) in [
             (Part::Teller, tr("Told by##a character")),
@@ -75,12 +76,12 @@ impl LoomView {
                     let Some(name) = names.name(cx.book, up) else { continue };
                     let line = widgets::line(ui, widgets::text(&name, 12.0, 600.0, color), 230.0);
                     // The arrow belongs to the name after it, so that no line ends with one.
-                    let indent = if nth > 0 { 14.0 } else { 0.0 };
+                    let indent = if nth > 0 { 16.0 } else { 0.0 };
                     let size = line.size() + vec2(indent, 0.0);
                     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
                     if nth > 0 {
                         let (at, font) =
-                            (pos2(rect.left() + 4.0, rect.center().y), FontId::proportional(11.0));
+                            (pos2(rect.left() + 6.0, rect.center().y), FontId::proportional(11.0));
                         ui.painter().text(at, Align2::CENTER_CENTER, icons::CHEVRON_RIGHT, font, t.faint);
                     }
                     let words = rect.with_min_x(rect.left() + indent);
@@ -203,14 +204,9 @@ impl LoomView {
 
 fn status(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let (t, now) = (cx.theme, cx.book.node(id).status);
-    let r = widgets::dropdown(
-        ui,
-        &t,
-        "",
-        tr("Status of the scene"),
-        &format!("     {}", widgets::status_name(now)),
-        132.0,
-    );
+    let label = format!("     {}", widgets::status_name(now));
+    let width = (dropdown_width(ui, &label, 240.0) - DROPDOWN_ICON).max(132.0);
+    let r = widgets::dropdown(ui, &t, "", tr("Status of the scene"), &label, width);
     ui.painter().rect_stroke(r.rect, 8.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     widgets::status_dot(ui.painter(), &t, pos2(r.rect.left() + 15.0, r.rect.center().y), now);
     widgets::menu(&r, 160.0, |ui| {

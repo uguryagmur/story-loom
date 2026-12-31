@@ -4,7 +4,7 @@ use crate::tree::{self, Titled, titles};
 use crate::{
     cx::{Command, Cx, View},
     editor::{self, NOTE_KEY, SIGN, place::ask, remarks},
-    i18n::tr,
+    i18n::{fill, tr},
     icons, playback,
     theme::ThemeKind,
     views::{
@@ -267,7 +267,8 @@ fn entries(cx: &Cx) -> Vec<Entry> {
         let Titled { name, up } = &titles[&id];
         // The book has its own sign.
         let above = !up.is_empty() && book.is_none_or(|b| b.name != *up);
-        let detail = if above { format!("{kind} · {up}") } else { kind.into() };
+        let detail =
+            if above { fill("{kind} · {up}", &[("kind", &kind), ("up", &up)]) } else { kind.into() };
         push(icon, name, detail, Target::Node(id), book);
     }
     for (id, s) in &cx.book.sheets {

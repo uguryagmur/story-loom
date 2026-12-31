@@ -36,9 +36,12 @@ fn row(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, all: usize, count: impl Fn
     let t = cx.theme;
     forget_deleted(cx.book, filter);
     let shown = count(&matching(ui.ctx(), cx, filter));
-    ui.horizontal_top(|ui| {
+    let below = ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let width = if ui.available_width() < 900.0 { 164.0 } else { 220.0 };
+        let hint = widgets::text(tr("Search scenes"), 13.0, 400.0, t.faint);
+        let least = if ui.available_width() < 900.0 { 164.0 } else { 220.0 };
+        // Beside the hint are the icon and the margins.
+        let width = (widgets::line(ui, hint, f32::INFINITY).size().x.ceil() + 44.0).clamp(least, 260.0);
         ui.allocate_ui(vec2(width, 30.0), |ui| {
             widgets::search(ui, &t, tr("Search scenes"), tr("Search scenes"), &mut filter.text);
         });
@@ -68,14 +71,26 @@ fn row(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, all: usize, count: impl Fn
             widgets::paint_line(ui, rect.left() + 4.0, rect.center().y, line);
 
             let rest = ui.available_rect_before_wrap();
+            if rest.width() < width_of_chips(ui, cx.book, filter).min(360.0) {
+                return true;
+            }
             let wrap = Layout::left_to_right(Align::Center).with_main_wrap(true);
             ui.scope_builder(UiBuilder::new().max_rect(rest).layout(wrap), |ui| {
                 ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
                 ui.set_row_height(30.0);
                 chips(ui, cx.book, &t, filter);
             });
-        });
+            false
+        })
+        .inner
     });
+    // Little room beside the buttons: the chips have lines of their own.
+    if below.inner {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+            chips(ui, cx.book, &t, filter);
+        });
+    }
 }
 
 /// The scenes of the manuscript that match. Looks through the texts only when the filter or
@@ -116,25 +131,47 @@ fn chips(ui: &mut Ui, book: &Book, t: &Theme, f: &mut Filter) {
 }
 /// Returns whether it was removed.
 fn chip(ui: &mut Ui, t: &Theme, name: &str, color: Rgb) -> bool {
+    widgets::chip(ui, t, &short(name), color, true).on_hover_text(tr("Click to remove")).clicked()
+}
+fn short(name: &str) -> String {
     let name = if name.is_empty() { tr("Without a name") } else { name };
     let short: String = name.chars().take(26).collect();
-    let short = if short.len() < name.len() { format!("{}…", short.trim_end()) } else { short };
-    widgets::chip(ui, t, &short, color, true).on_hover_text(tr("Click to remove")).clicked()
+    if short.len() < name.len() { format!("{}…", short.trim_end()) } else { short }
+}
+fn width_of_chips(ui: &Ui, book: &Book, f: &Filter) -> f32 {
+    let statuses = f.statuses.iter().map(|s| widgets::status_name(*s));
+    let plotlines = f.plotlines.iter().filter_map(|k| book.plotlines.get(k)).map(|n| n.name.as_str());
+    let labels = f.labels.iter().filter_map(|k| book.labels.get(k)).map(|n| n.name.as_str());
+    let sheets = f.characters.iter().chain(&f.places).filter_map(|k| book.sheets.get(k));
+    let names = statuses.chain(plotlines).chain(labels).chain(sheets.map(|s| s.name.as_str()));
+    let width = |name: &str| {
+        let text = widgets::text(short(name), 12.0, 500.0, Color32::PLACEHOLDER);
+        // Beside the name are the cross, the margins and the gap to the next.
+        widgets::line(ui, text, f32::INFINITY).size().x + 44.0
+    };
+    names.chain(f.keywords.iter().map(String::as_str)).map(width).sum()
 }
 
 // --- what can be chosen --------------------------------------------------------------------
 
 fn kinds(ui: &mut Ui, cx: &Cx, f: &mut Filter) {
     let (b, t) = (&*cx.book, &cx.theme);
-    let statuses = || {
-        let choice = |s| Choice { key: s, name: widgets::status_name(s).into(), color: GREY };
-        Status::ALL.map(choice).to_vec()
-    };
     let sheets = |kind: SheetKind| {
         let of_kind = b.sheets.iter().filter(|(_, s)| s.kind == kind);
         of_kind.map(|(k, s)| Choice { key: *k, name: s.name.clone(), color: s.color }).collect()
     };
-    kind(ui, cx, icons::CIRCLE_DOT, tr("Status##of a scene"), &mut f.statuses, statuses);
+    submenu(ui, t, icons::CIRCLE_DOT, tr("Status##of a scene"), |ui| {
+        ui.set_min_width(160.0);
+        for s in Status::ALL {
+            let on = f.statuses.contains(&s);
+            let color = widgets::status_color(t, s);
+            if widgets::menu_color(ui, t, color, widgets::status_name(s), on).clicked()
+                && !f.statuses.remove(&s)
+            {
+                f.statuses.insert(s);
+            }
+        }
+    });
     kind(ui, cx, icons::ROUTE, tr("Plotlines"), &mut f.plotlines, || named(b.plotlines.iter()));
     kind(ui, cx, icons::TAG, tr("Labels##coloured marks for scenes"), &mut f.labels, || {
         named(b.labels.iter())
@@ -190,6 +227,9 @@ pub(crate) fn submenu(ui: &mut Ui, t: &Theme, icon: &str, name: &str, add: impl 
     });
 }
 
+/// What the icon of a [`widgets::dropdown`] takes.
+pub(crate) const DROPDOWN_ICON: f32 = 22.0;
+
 /// How wide a [`widgets::dropdown`] with an icon has to be to show its label, but no more than `most`.
 pub(crate) fn dropdown_width(ui: &Ui, label: &str, most: f32) -> f32 {
     let text = widgets::text(label, 13.0, 500.0, Color32::PLACEHOLDER);
@@ -235,7 +275,10 @@ fn saved(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter) {
             ui.add_space(4.0);
             let hint =
                 tr("Choose what to show with the search field and Filter, then save it here under a name.");
-            ui.label(widgets::text(hint, 12.5, 400.0, t.muted));
+            // A menu would stretch the lines to its width.
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                ui.label(widgets::text(hint, 12.5, 400.0, t.muted));
+            });
             ui.add_space(4.0);
             return;
         }

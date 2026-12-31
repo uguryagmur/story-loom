@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     cx::{Command, Cx},
-    i18n::{msg, tr},
+    i18n::{fill, msg, tr},
     icons,
     views::publish::books::shelf,
     widgets::{self, Choice, Pick},
@@ -71,12 +71,17 @@ impl TimelineView {
             3,
             |b| &mut b.node_mut(id).synopsis,
         );
-        ui.columns(2, |ui| {
+        let heading = widgets::text(tr("Date in the story"), 12.0, 600.0, t.muted);
+        let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        // Below each other where the words are long.
+        let columns = if widgets::line(ui, heading, f32::INFINITY).size().x <= half { 2 } else { 1 };
+        ui.columns(columns, |ui| {
             ui.iter_mut().for_each(|ui| ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate));
             widgets::section(&mut ui[0], &t, tr("Status##of a scene"));
             status(&mut ui[0], cx, id);
-            widgets::section(&mut ui[1], &t, tr("Date in the story"));
-            date(&mut ui[1], cx, id);
+            let last = &mut ui[columns - 1];
+            widgets::section(last, &t, tr("Date in the story"));
+            date(last, cx, id);
         });
         teller(ui, cx, id);
         for (by, name, undo) in [
@@ -123,7 +128,7 @@ impl TimelineView {
                 let mut name = scene_name(cx.book.node(other)).to_owned();
                 let volume = home.map(|_| cx.book.volume_of(other)).filter(|v| Some(*v) != home);
                 if let Some(book) = shelf(cx.book).into_iter().find(|b| Some(b.id) == volume) {
-                    name = format!("{name} · {}", book.name);
+                    name = fill("{name} · {book}", &[("name", &name), ("book", &book.name)]);
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;

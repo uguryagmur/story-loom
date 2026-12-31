@@ -9,6 +9,10 @@ use loom_core::{Book, Filter, Language, NodeId, NodeKind, SavedFilter, SheetId, 
 use std::time::Instant;
 use storyloom::{app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind};
 
+#[path = "board/languages.rs"]
+mod languages;
+#[path = "loom/look.rs"]
+mod look;
 #[path = "board/words.rs"]
 mod words;
 

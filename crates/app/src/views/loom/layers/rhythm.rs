@@ -384,8 +384,9 @@ impl Layer for Rhythm {
                 true => tr("average characters##length of the scenes"),
                 false => tr("average words"),
             };
-            let what = widgets::text(what, 12.0, 450.0, t.muted);
-            widgets::paint_line(ui, left, y, widgets::line(ui, what, from - left - 6.0));
+            let what = WidgetText::from(widgets::text(what, 12.0, 450.0, t.muted));
+            let what = what.into_galley(ui, Some(TextWrapMode::Wrap), from - left - 6.0, TextStyle::Body);
+            widgets::paint_line(ui, left, y, what);
         }
         for (nth, voice) in self.voices.iter().enumerate().take(self.shown()) {
             let y = Self::voice(stage, nth);
