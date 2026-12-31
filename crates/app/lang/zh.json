@@ -41,9 +41,6 @@
   "About": "关于",
   "About the author": "作者简介",
   "About the author##page of a book": "作者简介",
-  "About {n} words##on the first page of a manuscript": [
-    "约 {n} 字"
-  ],
   "Above when you tidy up": "整理时在上方",
   "Acknowledgements": "致谢",
   "Acknowledgements##page of a book": "致谢",
@@ -105,18 +102,19 @@
   "Appearance##about a place": "样貌",
   "Approach##the hero comes closer to what is feared": "逼近险境",
   "Apr##April": "4月",
-  "Apr##short for April": "4月",
   "April {year}": "{year}年4月",
   "April##month alone": "4月",
   "As book {n}##of a series": "作为第{n}册",
   "As it happens##order of the scenes": "按发生顺序",
   "As it stands on the cover": "与封面一致",
   "As read##order of the scenes": "按阅读顺序",
+  "At your pace of {n} characters a day you reach the goal around {day}.": [
+    "按每天 {n} 字的速度，大约在{day}达成目标。"
+  ],
   "At your pace of {n} words a day you reach the goal around {day}.": [
     "按每天 {n} 字的速度，大约在{day}达成目标。"
   ],
   "Aug##August": "8月",
-  "Aug##short for August": "8月",
   "August {year}": "{year}年8月",
   "August##month alone": "8月",
   "Author": "作者",
@@ -191,7 +189,15 @@
   "Character##person in the story": "人物",
   "Characters and their relations stay in the book.": "人物和他们的关系仍保留在书中。",
   "Characters appear here once they are in a scene.": "人物出现在场景中之后，会显示在这里。",
+  "Characters for the book##length of a text": "书的字数",
+  "Characters of the last weeks##length of a text": "最近几周的字数",
+  "Characters per book##length of a text": "每本书的字数",
+  "Characters per chapter##length of a text": "每章字数",
+  "Characters per day##length of a text": "每天字数",
+  "Characters per session##length of a text, of writing": "每次写作的字数",
   "Characters who are not on the chart": "不在关系图上的人物",
+  "Characters written today##length of a text": "今天写下的字数",
+  "Characters##length of a text": "字数",
   "Characters##people in the story": "人物",
   "Characters##people of the story": "人物",
   "Chart of relations": "关系图",
@@ -297,7 +303,6 @@
   "Deadline": "截止日期",
   "Deadline: {date}": "截止日期：{date}",
   "Dec##December": "12月",
-  "Dec##short for December": "12月",
   "December {year}": "{year}年12月",
   "December##month alone": "12月",
   "Decide later": "稍后决定",
@@ -387,6 +392,9 @@
   "Everyone##instead of following one character": "所有人",
   "Everything has its spot. Double-click the map to add a new place.": "一切各就其位。双击地图可添加新地点。",
   "Everything here can be changed later.": "这里的一切以后都可以更改。",
+  "Everything in the trash is deleted for good, together with its notes: {n} characters.": [
+    "废纸篓中的全部内容连同笔记将被永久删除：{n} 字。"
+  ],
   "Everything in the trash is deleted for good, together with its notes: {n} words.": [
     "废纸篓中的全部内容连同笔记将被永久删除：{n} 字。"
   ],
@@ -406,7 +414,6 @@
   "Fear or duty holds the hero back for a while.": "恐惧或责任让主角一时裹足不前。",
   "Fear##about a character": "恐惧",
   "Feb##February": "2月",
-  "Feb##short for February": "2月",
   "February {year}": "{year}年2月",
   "February##month alone": "2月",
   "Field name": "条目名称",
@@ -480,9 +487,13 @@
   "Go to##a screen": "前往",
   "Go to: {name}": "前往：{name}",
   "Goal and export": "目标与导出",
+  "Goal in characters##length of a text": "字数目标",
   "Goal reached##of a day, below a calendar": "达成目标",
   "Goal##about a character": "目标",
   "Goal##words to reach": "目标",
+  "Goal: {n} characters##length of a text": [
+    "目标：{n} 字"
+  ],
   "Goal: {n} words": [
     "目标：{n} 字"
   ],
@@ -522,6 +533,9 @@
   "Idea##status of a scene": "构思",
   "If something is not right, one undo takes the whole import back.": "如有不妥，撤销一次即可收回整个导入。",
   "If you close anyway, StoryLoom keeps your changes among the earlier versions of this book.": "如果仍要关闭，StoryLoom 会把更改保留在本书以前的版本中。",
+  "If you stay with this book at your pace of {n} characters a day, you reach the goal around {day}.": [
+    "如果按每天 {n} 字的速度专心写这本书，大约在{day}达成目标。"
+  ],
   "If you stay with this book at your pace of {n} words a day, you reach the goal around {day}.": [
     "如果按每天 {n} 字的速度专心写这本书，大约在{day}达成目标。"
   ],
@@ -566,6 +580,7 @@
   "It becomes book {n} of your series.": "它将成为系列的第{n}册。",
   "It becomes book {n} of “{series}”.": "它将成为《{series}》的第{n}册。",
   "It becomes book {n}. Your project is a series then.": "它将成为第{n}册，这个项目也随之成为一个系列。",
+  "It cannot be saved like this. Take out some pictures or use smaller copies of them.": "这样无法保存。请去掉一些图片，或换成较小的副本。",
   "It did not work this time either.": "这次还是没有成功。",
   "It does not fit there: books hold parts and chapters, chapters hold scenes.": "放在那里不合适：书里放卷和章，章里放场景。",
   "It ends before it starts, or its book is switched off.": "它的结束早于开始，或者它所在的书已隐藏。",
@@ -590,17 +605,14 @@
   "Its picture and pins go with it. Your scenes and places stay as they are.": "它的图片和图钉会一并删除。场景和地点保持不变。",
   "Its scenes were deleted, so it has no place in the story. Choose others to give it one.": "它的场景已被删除，因此在故事中没有了位置。请另选场景，为它安排位置。",
   "Jan##January": "1月",
-  "Jan##short for January": "1月",
   "January {year}": "{year}年1月",
   "January##month alone": "1月",
   "Join with the chapter before": "与前一章合并",
   "Journeys": "旅程",
   "Jul##July": "7月",
-  "Jul##short for July": "7月",
   "July {year}": "{year}年7月",
   "July##month alone": "7月",
   "Jun##June": "6月",
-  "Jun##short for June": "6月",
   "June {year}": "{year}年6月",
   "June##month alone": "6月",
   "Keep all changes": "接受所有修订",
@@ -681,7 +693,6 @@
   "Map##name of a screen": "地图",
   "Maps": "地图",
   "Mar##March": "3月",
-  "Mar##short for March": "3月",
   "March {year}": "{year}年3月",
   "March##month alone": "3月",
   "Markdown": "Markdown",
@@ -689,7 +700,6 @@
   "Match capital letters": "区分大小写",
   "May {year}": "{year}年5月",
   "May##month alone": "5月",
-  "May##short for May": "5月",
   "May##short name of the month": "5月",
   "Meaning: {column}": "含义：{column}",
   "Medium##size of the cards": "中",
@@ -845,7 +855,6 @@
   "Nothing to read yet": "还没有可读的内容",
   "Nothing will be added, or it is in your book already.": "没有要添加的内容，或书中已经有了。",
   "Nov##November": "11月",
-  "Nov##short for November": "11月",
   "November {year}": "{year}年11月",
   "November##month alone": "11月",
   "Now in {book}": "当前：{book}",
@@ -854,7 +863,6 @@
   "OK": "好",
   "Occupation##about a character": "职业",
   "Oct##October": "10月",
-  "Oct##short for October": "10月",
   "October {year}": "{year}年10月",
   "October##month alone": "10月",
   "Old fears": "旧日的恐惧",
@@ -1099,7 +1107,6 @@
   "Select words in the text and choose Comment to leave yourself a note there.": "选中正文中的文字，再选择“批注”，就能在那里给自己留言。",
   "Select {name}##a character": "选择{name}",
   "Sep##September": "9月",
-  "Sep##short for September": "9月",
   "September {year}": "{year}年9月",
   "September##month alone": "9月",
   "Series##of books": "系列",
@@ -1153,15 +1160,20 @@
   "Someone says in passing what the character will have to learn.": "有人不经意间说出了人物将要学会的道理。",
   "Someone with experience gives advice, a gift or a push.": "一位过来人给出忠告、赠予礼物，或在背后推上一把。",
   "Something or someone is lost, and the goal seems out of reach.": "失去了某样东西或某个人，目标似乎遥不可及。",
-  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})": "StoryLoom 之外的某个程序改动或截断了这个文件。文件保持原样。以前的版本很可能完好无损。（{details}）",
+  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine.": "StoryLoom 以外的程序改动或截断了这个文件。文件保持原样，没有再动。较早的版本很可能完好无损。",
   "Something unexpected appears that seems to have nothing to do with the rest.": "出现了一件意外的事，看似与其余的一切毫无关系。",
   "Something upsets that life and cannot be ignored.": "某件事打乱了那样的生活，令人无法视而不见。",
+  "Something went wrong inside StoryLoom. Save the book in another place, then start the program again.": "StoryLoom 内部出了问题。请把书保存到别处，然后重新启动程序。",
   "Something went wrong inside the program. Your book is safe.": "程序内部出了问题。书是安全的。",
   "Something went wrong. Please try it again.": "出了点问题。请再试一次。",
   "Sounds and smells##about a place": "声音与气味",
   "Source##about a note": "来源",
   "Space between##paragraphs": "段间留空",
   "Space##the key": "空格",
+  "Spelling is checked in this language.": "会检查这种语言的拼写。",
+  "Spelling is not checked in this language: there is no good free dictionary for it.": "不检查这种语言的拼写：没有好用的免费词典。",
+  "Spelling is not checked: that is switched off under Writing.": "不检查拼写：已在“写作”中关闭。",
+  "Spelling is not checked: the dictionary is missing or damaged. Install StoryLoom again.": "不检查拼写：词典缺失或已损坏。请重新安装 StoryLoom。",
   "Start from a Word file…": "从 Word 文件开始…",
   "Start with a blank parchment": "从空白羊皮纸开始",
   "Start writing…": "开始写作…",
@@ -1261,7 +1273,6 @@
   "The end of the story": "故事的结尾",
   "The evidence is gone or the case is taken away, and the culprit seems to win.": "证据消失，或案子被人夺走，凶手似乎赢了。",
   "The file cannot be used": "文件无法使用",
-  "The file could not be made: {reason}": "文件未能制作：{reason}",
   "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password.": "文件设有密码，或由非常旧的 Excel 版本保存。请重新另存为不带密码的 Excel 工作簿（.xlsx）。",
   "The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password.": "文件设有密码，或由非常旧的 Word 版本保存。请重新另存为不带密码的 Word 文档（.docx）。",
   "The file is damaged or missing.": "文件已损坏或缺失。",
@@ -1320,6 +1331,7 @@
   "The picture could not be read: {error}": "无法读取图片：{error}",
   "The picture could not be read: {reason}": "无法读取图片：{reason}",
   "The picture of this map cannot be shown. You can replace it in the menu above.": "无法显示这张地图的图片。可以在上方菜单中更换。",
+  "The picture “{name}” cannot be printed. Put a smaller copy or another file in its place.": "图片“{name}”无法印刷。请换成较小的副本或另一个文件。",
   "The plots as threads through all books": "各条情节，如丝线穿过所有的书",
   "The rhythm of the story shows once there are words.": "有了文字，故事的节奏就会显现。",
   "The road back": "归途",
@@ -1373,6 +1385,7 @@
   "This book is damaged": "这本书已损坏",
   "This book is open already.": "这本书已经打开了。",
   "This book is protected. Type its password to open it.": "这本书受到保护。请输入密码打开。",
+  "This book is too big": "这本书太大了",
   "This book needs a newer StoryLoom": "这本书需要更新版本的 StoryLoom",
   "This book opens only with its password.": "这本书只有输入密码才能打开。",
   "This computer enforces it: StoryLoom is not allowed to open a connection.": "这一点由电脑强制保证：StoryLoom 无权建立任何连接。",
@@ -1603,7 +1616,9 @@
   "add to the chart": "添加到关系图",
   "add volume##more words to find it by: New book in this series": "添加 一册 一部 卷",
   "add##more words to find it by: New scene": "添加",
+  "after": "场景之后",
   "after the scene": "场景之后",
+  "alignment": "对齐方式",
   "and {n} more files": [
     "以及另外 {n} 个文件"
   ],
@@ -1619,19 +1634,28 @@
     "最多连续 {n} 天"
   ],
   "author": "作者",
+  "average characters##length of the scenes": "平均字数",
   "average words": "平均字数",
   "beat##undo": "节拍",
+  "before": "场景之前",
   "before the scene": "场景之前",
+  "body text": "正文",
+  "bold": "粗体",
   "book title": "书名",
-  "by {author}##below the title of a book": "{author} 著",
   "cards outline##more words to find it by: Board": "卡片 大纲",
   "characters places notes##more words to find it by: World": "人物 角色 地点 笔记",
+  "characters##below a large number: length of a text": [
+    "字"
+  ],
   "characters##undo": "人物",
   "chart family##more words to find it by: Relations": "关系图 家谱 家人",
+  "clear formatting": "清除格式",
   "colour of the book": "书的颜色",
   "colour##undo": "颜色",
+  "column width": "列宽",
   "comment": "批注",
   "contents": "目录",
+  "copy text": "复制文字",
   "copyright text": "版权文字",
   "cover": "封面",
   "cut": "剪切",
@@ -1639,6 +1663,7 @@
   "date##undo": "日期",
   "deadline": "截止日期",
   "delete character": "删除人物",
+  "delete column": "删除列",
   "delete comment": "删除批注",
   "delete filter": "删除筛选",
   "delete footnote": "删除脚注",
@@ -1649,17 +1674,26 @@
   "delete place": "删除地点",
   "delete plotline": "删除情节线",
   "delete relation": "删除关系",
+  "delete row": "删除行",
+  "delete table": "删除表格",
   "delete version": "删除版本",
   "deleting": "删除文字",
-  "duplicate": "创建副本",
+  "duplicate##undo, a chapter or scene": "创建副本",
+  "duplicate##undo, a page about a character or place": "创建副本",
   "edit note": "编辑笔记",
   "editor text##more words to find it by: Write": "编辑器 正文 文字",
   "empty trash": "清空废纸篓",
+  "field name": "条目名称",
+  "field##undo": "条目",
   "font size language preferences##more words to find it by: Settings": "字体 大小 字号 语言 偏好设置 选项",
   "footnote": "脚注",
+  "formatting": "格式",
   "full screen##more words to find it by: Focus mode": "全屏",
   "goal": "目标",
   "goals words statistics##more words to find it by: Progress": "目标 字数 统计",
+  "heading": "标题",
+  "heading row": "标题行",
+  "highlight": "突出显示",
   "image": "图片",
   "import": "导入",
   "important note": "标为重要笔记",
@@ -1673,6 +1707,9 @@
     "{n} 个场景"
   ],
   "include in export": "包含在导出中",
+  "insert column": "插入列",
+  "insert row": "插入行",
+  "italic": "斜体",
   "keep all changes": "接受所有修订",
   "keep change": "接受修订",
   "keep version": "保留版本",
@@ -1683,9 +1720,9 @@
   "leads to “{scene}”": "引出“{scene}”",
   "link note": "关联说明",
   "link scenes": "关联场景",
+  "list": "列表",
   "lock protect##more words to find it by: Password": "锁定 保护 加密",
   "mark note": "标记笔记",
-  "move": "移动",
   "move beat": "移动节拍",
   "move field": "移动条目",
   "move note": "移动笔记",
@@ -1693,7 +1730,9 @@
   "move pin": "移动图钉",
   "move scene": "移动场景",
   "move scene to place": "把场景移到地点",
+  "move text": "移动文字",
   "move to trash": "移到废纸篓",
+  "move##undo, a book, chapter or scene": "移动",
   "name##undo": "名称",
   "new note": "新建笔记",
   "new plotline": "新建情节线",
@@ -1705,6 +1744,9 @@
   "note##undo": "笔记",
   "of the goal##below a large “45 %”": "目标完成度",
   "of writing##above it stands “3 days”": "坚持写作",
+  "of {n} characters##below a large number: length written today, of the goal": [
+    "目标 {n} 字"
+  ],
   "of {n} words##below a large number: words written today, of the goal": [
     "目标 {n} 字"
   ],
@@ -1728,6 +1770,7 @@
   "plotlines##undo": "情节线",
   "point of view": "视角",
   "point of view##undo": "视角",
+  "quote": "引文",
   "remove beat": "移除节拍",
   "remove cover": "移除封面",
   "remove field": "移除条目",
@@ -1765,6 +1808,8 @@
   "sheet field": "档案条目",
   "short description": "一句话介绍",
   "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms": "姐妹 姊妹 兄弟 姐弟 兄妹 姐姐 妹妹 哥哥 弟弟 手足 双胞胎 孪生 双生 表兄 表弟 表姐 表妹 堂兄 堂弟 堂姐 堂妹 表亲 堂亲 夫妻 夫妇 丈夫 妻子 老公 老婆 配偶 伴侣 已婚",
+  "small caps": "小型大写字母",
+  "smart punctuation": "智能标点",
   "snapshots compare restore##more words to find it by: Kept versions": "快照 比较 恢复 历史",
   "spelling": "拼写",
   "start whenever you like##above it stands “0 days”": "想写的时候就开始",
@@ -1772,8 +1817,10 @@
   "status##undo": "状态",
   "stretch note": "调整笔记范围",
   "stretch of the note": "笔记范围",
+  "strikethrough": "删除线",
   "structure##undo": "结构",
   "swap direction": "交换方向",
+  "synopsis": "梗概",
   "synopsis##undo": "梗概",
   "table": "表格",
   "tagline##undo": "一句话简介",
@@ -1796,6 +1843,7 @@
   "title##undo": "标题",
   "turn link": "反转关联",
   "typing": "输入文字",
+  "underline": "下划线",
   "until {date}##the deadline": "截至{date}",
   "with this book##above it stands how long": "花在这本书上",
   "with this series##above it stands how long": "花在这个系列上",
@@ -1808,6 +1856,7 @@
   "your goal for the day is done": "今天的目标完成了",
   "{at} of {all}##matches": "{at} / {all}",
   "{book} (my version {when})##name of a file, without / and :": "{book}（我的版本 {when}）",
+  "{book} (other version {when})##name of a file, without / and :": "{book}（另一个版本 {when}）",
   "{book} (version {when})##name of a file, without / and :": "{book}（版本 {when}）",
   "{columns} × {rows}##size of a table, columns and rows": "{columns} × {rows}",
   "{date}, {time}": "{date} {time}",
@@ -1885,8 +1934,29 @@
   "{n} characters": [
     "{n} 个人物"
   ],
+  "{n} characters a day get you there by {day}.##length of a text": [
+    "每天 {n} 字，到{day}就能达成目标。"
+  ],
+  "{n} characters a day in the last four weeks##length of a text": [
+    "最近四周每天 {n} 字"
+  ],
+  "{n} characters a day until then##length of a text": [
+    "到那时为止每天 {n} 字"
+  ],
   "{n} characters are off the chart, but stay in the book with all relations.": [
     "{n} 个人物已从关系图中移除，但人物和所有关系仍保留在书中。"
+  ],
+  "{n} characters deleted##length of a text": [
+    "删除 {n} 字"
+  ],
+  "{n} characters to go.##length of a text": [
+    "还差 {n} 字。"
+  ],
+  "{n} characters written##length of a text": [
+    "写下 {n} 字"
+  ],
+  "{n} characters##length of a text": [
+    "{n} 字"
   ],
   "{n} characters##people in the story": [
     "{n} 个人物"
@@ -2082,6 +2152,9 @@
   "{some} and {last}##such as: in 5 scenes, on 1 page and on 1 map": "{some}和{last}",
   "{time} of it today": "其中今天 {time}",
   "{words} of {goal}##how many words are written, and the goal": "{words} / {goal}",
+  "{written} of {n} characters##length of a text": [
+    "{written} / {n} 字"
+  ],
   "{written} of {n} words": [
     "{written} / {n} 字"
   ],

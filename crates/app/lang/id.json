@@ -41,9 +41,6 @@
   "About": "Tentang",
   "About the author": "Tentang penulis",
   "About the author##page of a book": "Tentang penulis",
-  "About {n} words##on the first page of a manuscript": [
-    "Sekitar {n} kata"
-  ],
   "Above when you tidy up": "Di atas saat dirapikan",
   "Acknowledgements": "Ucapan terima kasih",
   "Acknowledgements##page of a book": "Ucapan terima kasih",
@@ -105,18 +102,19 @@
   "Appearance##about a place": "Rupa",
   "Approach##the hero comes closer to what is feared": "Mendekati bahaya",
   "Apr##April": "Apr",
-  "Apr##short for April": "Apr",
   "April {year}": "April {year}",
   "April##month alone": "April",
   "As book {n}##of a series": "Sebagai buku {n}",
   "As it happens##order of the scenes": "Urutan kejadian",
   "As it stands on the cover": "Seperti tertulis di sampul",
   "As read##order of the scenes": "Urutan baca",
+  "At your pace of {n} characters a day you reach the goal around {day}.": [
+    "Dengan laju {n} karakter per hari, Anda mencapai target sekitar {day}."
+  ],
   "At your pace of {n} words a day you reach the goal around {day}.": [
     "Dengan laju {n} kata per hari, Anda mencapai target sekitar {day}."
   ],
   "Aug##August": "Agu",
-  "Aug##short for August": "Agu",
   "August {year}": "Agustus {year}",
   "August##month alone": "Agustus",
   "Author": "Penulis",
@@ -191,7 +189,15 @@
   "Character##person in the story": "Tokoh",
   "Characters and their relations stay in the book.": "Tokoh dan hubungannya tetap ada di buku.",
   "Characters appear here once they are in a scene.": "Tokoh muncul di sini begitu mereka ada dalam sebuah adegan.",
+  "Characters for the book##length of a text": "Karakter untuk buku",
+  "Characters of the last weeks##length of a text": "Karakter dalam beberapa minggu terakhir",
+  "Characters per book##length of a text": "Karakter per buku",
+  "Characters per chapter##length of a text": "Karakter per bab",
+  "Characters per day##length of a text": "Karakter per hari",
+  "Characters per session##length of a text, of writing": "Karakter per sesi",
   "Characters who are not on the chart": "Tokoh yang tidak ada di bagan",
+  "Characters written today##length of a text": "Karakter yang ditulis hari ini",
+  "Characters##length of a text": "Karakter",
   "Characters##people in the story": "Tokoh",
   "Characters##people of the story": "Tokoh",
   "Chart of relations": "Bagan hubungan",
@@ -297,7 +303,6 @@
   "Deadline": "Tenggat",
   "Deadline: {date}": "Tenggat: {date}",
   "Dec##December": "Des",
-  "Dec##short for December": "Des",
   "December {year}": "Desember {year}",
   "December##month alone": "Desember",
   "Decide later": "Putuskan nanti",
@@ -387,6 +392,9 @@
   "Everyone##instead of following one character": "Semua orang",
   "Everything has its spot. Double-click the map to add a new place.": "Semuanya sudah punya tempat. Klik dua kali pada peta untuk menambahkan tempat baru.",
   "Everything here can be changed later.": "Semua yang ada di sini bisa diubah nanti.",
+  "Everything in the trash is deleted for good, together with its notes: {n} characters.": [
+    "Semua isi tempat sampah dihapus selamanya beserta catatannya: {n} karakter."
+  ],
   "Everything in the trash is deleted for good, together with its notes: {n} words.": [
     "Semua isi tempat sampah dihapus selamanya beserta catatannya: {n} kata."
   ],
@@ -406,7 +414,6 @@
   "Fear or duty holds the hero back for a while.": "Ketakutan atau kewajiban menahan sang tokoh untuk sementara.",
   "Fear##about a character": "Ketakutan",
   "Feb##February": "Feb",
-  "Feb##short for February": "Feb",
   "February {year}": "Februari {year}",
   "February##month alone": "Februari",
   "Field name": "Nama isian",
@@ -480,9 +487,13 @@
   "Go to##a screen": "Buka",
   "Go to: {name}": "Buka: {name}",
   "Goal and export": "Target dan ekspor",
+  "Goal in characters##length of a text": "Target karakter",
   "Goal reached##of a day, below a calendar": "Target tercapai",
   "Goal##about a character": "Tujuan",
   "Goal##words to reach": "Target",
+  "Goal: {n} characters##length of a text": [
+    "Target: {n} karakter"
+  ],
   "Goal: {n} words": [
     "Target: {n} kata"
   ],
@@ -522,6 +533,9 @@
   "Idea##status of a scene": "Ide",
   "If something is not right, one undo takes the whole import back.": "Jika ada yang tidak pas, satu kali Urungkan membatalkan seluruh impor.",
   "If you close anyway, StoryLoom keeps your changes among the earlier versions of this book.": "Jika Anda tetap menutupnya, StoryLoom menyimpan perubahan Anda di antara versi terdahulu buku ini.",
+  "If you stay with this book at your pace of {n} characters a day, you reach the goal around {day}.": [
+    "Jika Anda tetap mengerjakan buku ini dengan laju {n} karakter per hari, Anda mencapai target sekitar {day}."
+  ],
   "If you stay with this book at your pace of {n} words a day, you reach the goal around {day}.": [
     "Jika Anda tetap mengerjakan buku ini dengan laju {n} kata per hari, Anda mencapai target sekitar {day}."
   ],
@@ -566,6 +580,7 @@
   "It becomes book {n} of your series.": "Ini menjadi buku {n} dari seri Anda.",
   "It becomes book {n} of “{series}”.": "Ini menjadi buku {n} dari “{series}”.",
   "It becomes book {n}. Your project is a series then.": "Ini menjadi buku {n}. Proyek Anda lalu menjadi seri.",
+  "It cannot be saved like this. Take out some pictures or use smaller copies of them.": "Buku tidak bisa disimpan seperti ini. Keluarkan beberapa gambar atau pakai salinannya yang lebih kecil.",
   "It did not work this time either.": "Kali ini pun tidak berhasil.",
   "It does not fit there: books hold parts and chapters, chapters hold scenes.": "Tidak cocok di sana: buku memuat bagian dan bab, bab memuat adegan.",
   "It ends before it starts, or its book is switched off.": "Berakhir sebelum dimulai, atau bukunya dimatikan.",
@@ -590,17 +605,14 @@
   "Its picture and pins go with it. Your scenes and places stay as they are.": "Gambar dan pinnya ikut terhapus. Adegan dan tempat Anda tetap seperti semula.",
   "Its scenes were deleted, so it has no place in the story. Choose others to give it one.": "Adegan-adegannya sudah dihapus, jadi tidak punya tempat dalam cerita. Pilih yang lain untuk memberinya tempat.",
   "Jan##January": "Jan",
-  "Jan##short for January": "Jan",
   "January {year}": "Januari {year}",
   "January##month alone": "Januari",
   "Join with the chapter before": "Gabungkan dengan bab sebelumnya",
   "Journeys": "Perjalanan",
   "Jul##July": "Jul",
-  "Jul##short for July": "Jul",
   "July {year}": "Juli {year}",
   "July##month alone": "Juli",
   "Jun##June": "Jun",
-  "Jun##short for June": "Jun",
   "June {year}": "Juni {year}",
   "June##month alone": "Juni",
   "Keep all changes": "Terima semua perubahan",
@@ -681,7 +693,6 @@
   "Map##name of a screen": "Peta",
   "Maps": "Peta",
   "Mar##March": "Mar",
-  "Mar##short for March": "Mar",
   "March {year}": "Maret {year}",
   "March##month alone": "Maret",
   "Markdown": "Markdown",
@@ -689,7 +700,6 @@
   "Match capital letters": "Cocokkan huruf besar",
   "May {year}": "Mei {year}",
   "May##month alone": "Mei",
-  "May##short for May": "Mei",
   "May##short name of the month": "Mei",
   "Meaning: {column}": "Arti: {column}",
   "Medium##size of the cards": "Sedang",
@@ -845,7 +855,6 @@
   "Nothing to read yet": "Belum ada yang bisa dibaca",
   "Nothing will be added, or it is in your book already.": "Tidak ada yang akan ditambahkan, atau semuanya sudah ada di buku Anda.",
   "Nov##November": "Nov",
-  "Nov##short for November": "Nov",
   "November {year}": "November {year}",
   "November##month alone": "November",
   "Now in {book}": "Kini di {book}",
@@ -854,7 +863,6 @@
   "OK": "OK",
   "Occupation##about a character": "Pekerjaan",
   "Oct##October": "Okt",
-  "Oct##short for October": "Okt",
   "October {year}": "Oktober {year}",
   "October##month alone": "Oktober",
   "Old fears": "Ketakutan lama",
@@ -1099,7 +1107,6 @@
   "Select words in the text and choose Comment to leave yourself a note there.": "Pilih kata di teks lalu pilih Komentar untuk meninggalkan catatan bagi diri sendiri.",
   "Select {name}##a character": "Pilih {name}",
   "Sep##September": "Sep",
-  "Sep##short for September": "Sep",
   "September {year}": "September {year}",
   "September##month alone": "September",
   "Series##of books": "Seri",
@@ -1153,15 +1160,20 @@
   "Someone says in passing what the character will have to learn.": "Seseorang sambil lalu mengucapkan apa yang harus dipelajari sang tokoh.",
   "Someone with experience gives advice, a gift or a push.": "Seseorang yang berpengalaman memberi nasihat, hadiah, atau dorongan.",
   "Something or someone is lost, and the goal seems out of reach.": "Sesuatu atau seseorang hilang, dan tujuan tampak di luar jangkauan.",
-  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})": "Sesuatu di luar StoryLoom telah mengubah atau memotong file ini. File dibiarkan apa adanya. Versi terdahulu kemungkinan besar masih baik. ({details})",
+  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine.": "Sesuatu di luar StoryLoom telah mengubah atau memotong file. File dibiarkan apa adanya. Kemungkinan besar versi sebelumnya masih baik.",
   "Something unexpected appears that seems to have nothing to do with the rest.": "Muncul sesuatu yang tak terduga dan seolah tidak ada kaitannya dengan yang lain.",
   "Something upsets that life and cannot be ignored.": "Sesuatu mengguncang hidup itu dan tidak bisa diabaikan.",
+  "Something went wrong inside StoryLoom. Save the book in another place, then start the program again.": "Ada yang salah di dalam StoryLoom. Simpan buku di tempat lain, lalu jalankan lagi programnya.",
   "Something went wrong inside the program. Your book is safe.": "Ada yang salah di dalam program. Buku Anda aman.",
   "Something went wrong. Please try it again.": "Ada yang salah. Silakan coba lagi.",
   "Sounds and smells##about a place": "Bunyi dan bau",
   "Source##about a note": "Sumber",
   "Space between##paragraphs": "Jarak antarparagraf",
   "Space##the key": "Spasi",
+  "Spelling is checked in this language.": "Ejaan diperiksa dalam bahasa ini.",
+  "Spelling is not checked in this language: there is no good free dictionary for it.": "Ejaan tidak diperiksa dalam bahasa ini: belum ada kamus bebas yang bagus.",
+  "Spelling is not checked: that is switched off under Writing.": "Ejaan tidak diperiksa: pemeriksaan dimatikan di bagian Menulis.",
+  "Spelling is not checked: the dictionary is missing or damaged. Install StoryLoom again.": "Ejaan tidak diperiksa: kamus hilang atau rusak. Pasang StoryLoom sekali lagi.",
   "Start from a Word file…": "Mulai dari file Word…",
   "Start with a blank parchment": "Mulai dengan perkamen kosong",
   "Start writing…": "Mulailah menulis…",
@@ -1261,7 +1273,6 @@
   "The end of the story": "Akhir cerita",
   "The evidence is gone or the case is taken away, and the culprit seems to win.": "Bukti lenyap atau kasusnya dicabut, dan pelaku tampaknya menang.",
   "The file cannot be used": "File tidak bisa dipakai",
-  "The file could not be made: {reason}": "File tidak bisa dibuat: {reason}",
   "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password.": "File ini punya kata sandi atau disimpan dengan versi Excel yang sangat lama. Simpan lagi sebagai buku kerja Excel (.xlsx) tanpa kata sandi.",
   "The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password.": "File ini punya kata sandi atau disimpan dengan versi Word yang sangat lama. Simpan lagi sebagai dokumen Word (.docx) tanpa kata sandi.",
   "The file is damaged or missing.": "File rusak atau hilang.",
@@ -1320,6 +1331,7 @@
   "The picture could not be read: {error}": "Gambar tidak bisa dibaca: {error}",
   "The picture could not be read: {reason}": "Gambar tidak bisa dibaca: {reason}",
   "The picture of this map cannot be shown. You can replace it in the menu above.": "Gambar peta ini tidak bisa ditampilkan. Anda bisa menggantinya di menu di atas.",
+  "The picture “{name}” cannot be printed. Put a smaller copy or another file in its place.": "Gambar “{name}” tidak bisa dicetak. Gantilah dengan salinan yang lebih kecil atau file lain.",
   "The plots as threads through all books": "Alur-alur sebagai benang di sepanjang semua buku",
   "The rhythm of the story shows once there are words.": "Ritme cerita tampak begitu ada kata-kata.",
   "The road back": "Jalan pulang",
@@ -1373,6 +1385,7 @@
   "This book is damaged": "Buku ini rusak",
   "This book is open already.": "Buku ini sudah terbuka.",
   "This book is protected. Type its password to open it.": "Buku ini terlindungi. Ketik kata sandinya untuk membuka.",
+  "This book is too big": "Buku ini terlalu besar",
   "This book needs a newer StoryLoom": "Buku ini memerlukan StoryLoom yang lebih baru",
   "This book opens only with its password.": "Buku ini hanya terbuka dengan kata sandinya.",
   "This computer enforces it: StoryLoom is not allowed to open a connection.": "Komputer ini menjaminnya: StoryLoom tidak diizinkan membuka koneksi.",
@@ -1603,7 +1616,9 @@
   "add to the chart": "tambahkan ke bagan",
   "add volume##more words to find it by: New book in this series": "tambahkan jilid volume",
   "add##more words to find it by: New scene": "tambahkan",
+  "after": "setelah adegan",
   "after the scene": "setelah adegan",
+  "alignment": "perataan",
   "and {n} more files": [
     "dan {n} file lagi"
   ],
@@ -1619,19 +1634,28 @@
     "paling lama {n} hari berturut-turut"
   ],
   "author": "penulis",
+  "average characters##length of the scenes": "rata-rata karakter",
   "average words": "rata-rata kata",
   "beat##undo": "momen kunci",
+  "before": "sebelum adegan",
   "before the scene": "sebelum adegan",
+  "body text": "teks isi",
+  "bold": "tebal",
   "book title": "judul buku",
-  "by {author}##below the title of a book": "oleh {author}",
   "cards outline##more words to find it by: Board": "kartu kerangka",
   "characters places notes##more words to find it by: World": "tokoh karakter tempat catatan",
+  "characters##below a large number: length of a text": [
+    "karakter"
+  ],
   "characters##undo": "tokoh",
   "chart family##more words to find it by: Relations": "bagan keluarga silsilah",
+  "clear formatting": "hapus format",
   "colour of the book": "warna buku",
   "colour##undo": "warna",
+  "column width": "lebar kolom",
   "comment": "komentar",
   "contents": "daftar isi",
+  "copy text": "salin teks",
   "copyright text": "teks hak cipta",
   "cover": "sampul",
   "cut": "potong",
@@ -1639,6 +1663,7 @@
   "date##undo": "tanggal",
   "deadline": "tenggat",
   "delete character": "hapus tokoh",
+  "delete column": "hapus kolom",
   "delete comment": "hapus komentar",
   "delete filter": "hapus filter",
   "delete footnote": "hapus catatan kaki",
@@ -1649,17 +1674,26 @@
   "delete place": "hapus tempat",
   "delete plotline": "hapus alur",
   "delete relation": "hapus hubungan",
+  "delete row": "hapus baris",
+  "delete table": "hapus tabel",
   "delete version": "hapus versi",
   "deleting": "penghapusan",
-  "duplicate": "duplikatkan",
+  "duplicate##undo, a chapter or scene": "duplikatkan",
+  "duplicate##undo, a page about a character or place": "duplikatkan",
   "edit note": "ubah catatan",
   "editor text##more words to find it by: Write": "editor teks",
   "empty trash": "kosongkan tempat sampah",
+  "field name": "nama isian",
+  "field##undo": "isian",
   "font size language preferences##more words to find it by: Settings": "font ukuran bahasa preferensi",
   "footnote": "catatan kaki",
+  "formatting": "format",
   "full screen##more words to find it by: Focus mode": "layar penuh",
   "goal": "target",
   "goals words statistics##more words to find it by: Progress": "target kata statistik",
+  "heading": "judul",
+  "heading row": "baris judul",
+  "highlight": "sorotan",
   "image": "gambar",
   "import": "impor",
   "important note": "catatan penting",
@@ -1673,6 +1707,9 @@
     "di {n} adegan"
   ],
   "include in export": "sertakan dalam ekspor",
+  "insert column": "sisipkan kolom",
+  "insert row": "sisipkan baris",
+  "italic": "miring",
   "keep all changes": "terima semua perubahan",
   "keep change": "terima perubahan",
   "keep version": "simpan versi",
@@ -1683,9 +1720,9 @@
   "leads to “{scene}”": "menyebabkan “{scene}”",
   "link note": "catatan tautan",
   "link scenes": "tautkan adegan",
+  "list": "daftar",
   "lock protect##more words to find it by: Password": "kunci lindungi",
   "mark note": "tandai catatan",
-  "move": "pindahkan",
   "move beat": "pindahkan momen kunci",
   "move field": "pindahkan isian",
   "move note": "pindahkan catatan",
@@ -1693,7 +1730,9 @@
   "move pin": "pindahkan pin",
   "move scene": "pindahkan adegan",
   "move scene to place": "pindahkan adegan ke tempat",
+  "move text": "pindahkan teks",
   "move to trash": "pindahkan ke tempat sampah",
+  "move##undo, a book, chapter or scene": "pindahkan",
   "name##undo": "nama",
   "new note": "catatan baru",
   "new plotline": "alur baru",
@@ -1705,6 +1744,9 @@
   "note##undo": "catatan",
   "of the goal##below a large “45 %”": "dari target",
   "of writing##above it stands “3 days”": "menulis",
+  "of {n} characters##below a large number: length written today, of the goal": [
+    "dari {n} karakter"
+  ],
   "of {n} words##below a large number: words written today, of the goal": [
     "dari {n} kata"
   ],
@@ -1728,6 +1770,7 @@
   "plotlines##undo": "alur",
   "point of view": "sudut pandang",
   "point of view##undo": "sudut pandang",
+  "quote": "kutipan",
   "remove beat": "hapus momen kunci",
   "remove cover": "hapus sampul",
   "remove field": "hapus isian",
@@ -1765,6 +1808,8 @@
   "sheet field": "isian lembar",
   "short description": "deskripsi singkat",
   "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms": "kakak adik kakak-adik beradik saudara saudari saudara-saudari bersaudara saudaranya saudarinya kakaknya adiknya kembar kembaran kembarannya sepupu sepupunya istri istrinya suami suaminya suami-istri pasangan pasangannya menikah",
+  "small caps": "kapital kecil",
+  "smart punctuation": "tanda baca otomatis",
   "snapshots compare restore##more words to find it by: Kept versions": "versi cuplikan bandingkan pulihkan",
   "spelling": "ejaan",
   "start whenever you like##above it stands “0 days”": "mulai kapan pun Anda mau",
@@ -1772,8 +1817,10 @@
   "status##undo": "status",
   "stretch note": "rentangkan catatan",
   "stretch of the note": "rentang catatan",
+  "strikethrough": "coret",
   "structure##undo": "struktur",
   "swap direction": "balik arah",
+  "synopsis": "sinopsis",
   "synopsis##undo": "sinopsis",
   "table": "tabel",
   "tagline##undo": "kalimat inti",
@@ -1796,6 +1843,7 @@
   "title##undo": "judul",
   "turn link": "balikkan tautan",
   "typing": "pengetikan",
+  "underline": "garis bawah",
   "until {date}##the deadline": "sampai {date}",
   "with this book##above it stands how long": "bersama buku ini",
   "with this series##above it stands how long": "bersama seri ini",
@@ -1808,6 +1856,7 @@
   "your goal for the day is done": "target Anda hari ini tercapai",
   "{at} of {all}##matches": "{at} dari {all}",
   "{book} (my version {when})##name of a file, without / and :": "{book} (versi saya {when})",
+  "{book} (other version {when})##name of a file, without / and :": "{book} (versi lain {when})",
   "{book} (version {when})##name of a file, without / and :": "{book} (versi {when})",
   "{columns} × {rows}##size of a table, columns and rows": "{columns} × {rows}",
   "{date}, {time}": "{date}, {time}",
@@ -1885,8 +1934,29 @@
   "{n} characters": [
     "{n} tokoh"
   ],
+  "{n} characters a day get you there by {day}.##length of a text": [
+    "Dengan {n} karakter per hari, Anda sampai pada {day}."
+  ],
+  "{n} characters a day in the last four weeks##length of a text": [
+    "{n} karakter per hari dalam empat minggu terakhir"
+  ],
+  "{n} characters a day until then##length of a text": [
+    "{n} karakter per hari sampai saat itu"
+  ],
   "{n} characters are off the chart, but stay in the book with all relations.": [
     "{n} tokoh sudah tidak ada di bagan, tetapi tetap ada di buku dengan semua hubungannya."
+  ],
+  "{n} characters deleted##length of a text": [
+    "{n} karakter dihapus"
+  ],
+  "{n} characters to go.##length of a text": [
+    "Tinggal {n} karakter lagi."
+  ],
+  "{n} characters written##length of a text": [
+    "{n} karakter ditulis"
+  ],
+  "{n} characters##length of a text": [
+    "{n} karakter"
   ],
   "{n} characters##people in the story": [
     "{n} tokoh"
@@ -2082,6 +2152,9 @@
   "{some} and {last}##such as: in 5 scenes, on 1 page and on 1 map": "{some} dan {last}",
   "{time} of it today": "{time} di antaranya hari ini",
   "{words} of {goal}##how many words are written, and the goal": "{words} dari {goal}",
+  "{written} of {n} characters##length of a text": [
+    "{written} dari {n} karakter"
+  ],
   "{written} of {n} words": [
     "{written} dari {n} kata"
   ],

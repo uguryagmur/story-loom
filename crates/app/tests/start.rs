@@ -106,7 +106,7 @@ fn a_new_language_of_the_menus_works_at_once() {
     let before = session(h).revision;
     app(h).prefs.interface = Some(Language::German);
     h.run_steps(2);
-    assert!(shows(h, "of 32.000 words") && !shows(h, "of 32,000 words"));
+    assert!(shows(h, "von 32.000 Wörtern") && !shows(h, "of 32,000 words"));
     assert_eq!(i18n::language(), Language::German);
     assert_eq!(session(h).revision, before, "the book did not change");
     app(h).prefs.interface = Some(Language::EnglishUk);

@@ -164,7 +164,6 @@ fn the_list_of_messages_is_up_to_date() {
 }
 
 #[test]
-#[ignore = "until the translations are in"]
 fn every_text_is_in_every_language() {
     let messages = messages();
     let mut wrong = vec![];

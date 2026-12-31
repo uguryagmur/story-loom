@@ -41,9 +41,6 @@
   "About": "Giới thiệu",
   "About the author": "Về tác giả",
   "About the author##page of a book": "Về tác giả",
-  "About {n} words##on the first page of a manuscript": [
-    "Khoảng {n} từ"
-  ],
   "Above when you tidy up": "Ở trên khi sắp xếp gọn",
   "Acknowledgements": "Lời cảm ơn",
   "Acknowledgements##page of a book": "Lời cảm ơn",
@@ -105,18 +102,19 @@
   "Appearance##about a place": "Quang cảnh",
   "Approach##the hero comes closer to what is feared": "Tiến gần hiểm nguy",
   "Apr##April": "Th4",
-  "Apr##short for April": "thg 4",
   "April {year}": "Tháng 4 năm {year}",
   "April##month alone": "Tháng 4",
   "As book {n}##of a series": "Làm tập {n}",
   "As it happens##order of the scenes": "Theo sự việc",
   "As it stands on the cover": "Đúng như trên bìa",
   "As read##order of the scenes": "Theo thứ tự đọc",
+  "At your pace of {n} characters a day you reach the goal around {day}.": [
+    "Với nhịp độ {n} ký tự mỗi ngày, bạn sẽ đạt mục tiêu vào khoảng {day}."
+  ],
   "At your pace of {n} words a day you reach the goal around {day}.": [
     "Với nhịp độ {n} từ mỗi ngày, bạn sẽ đạt mục tiêu vào khoảng {day}."
   ],
   "Aug##August": "Th8",
-  "Aug##short for August": "thg 8",
   "August {year}": "Tháng 8 năm {year}",
   "August##month alone": "Tháng 8",
   "Author": "Tác giả",
@@ -191,7 +189,15 @@
   "Character##person in the story": "Nhân vật",
   "Characters and their relations stay in the book.": "Các nhân vật và quan hệ của họ vẫn ở trong sách.",
   "Characters appear here once they are in a scene.": "Nhân vật sẽ hiện ở đây khi đã có mặt trong một cảnh.",
+  "Characters for the book##length of a text": "Số ký tự cho cuốn sách",
+  "Characters of the last weeks##length of a text": "Số ký tự những tuần gần đây",
+  "Characters per book##length of a text": "Số ký tự mỗi cuốn sách",
+  "Characters per chapter##length of a text": "Số ký tự mỗi chương",
+  "Characters per day##length of a text": "Số ký tự mỗi ngày",
+  "Characters per session##length of a text, of writing": "Số ký tự mỗi buổi viết",
   "Characters who are not on the chart": "Nhân vật chưa có trên sơ đồ",
+  "Characters written today##length of a text": "Số ký tự viết hôm nay",
+  "Characters##length of a text": "Số ký tự",
   "Characters##people in the story": "Nhân vật",
   "Characters##people of the story": "Nhân vật",
   "Chart of relations": "Sơ đồ quan hệ",
@@ -297,7 +303,6 @@
   "Deadline": "Hạn chót",
   "Deadline: {date}": "Hạn chót: {date}",
   "Dec##December": "Th12",
-  "Dec##short for December": "thg 12",
   "December {year}": "Tháng 12 năm {year}",
   "December##month alone": "Tháng 12",
   "Decide later": "Để sau",
@@ -387,6 +392,9 @@
   "Everyone##instead of following one character": "Mọi người",
   "Everything has its spot. Double-click the map to add a new place.": "Mọi thứ đều đã có chỗ. Bấm đúp vào bản đồ để thêm địa điểm mới.",
   "Everything here can be changed later.": "Mọi thứ ở đây đều có thể thay đổi sau.",
+  "Everything in the trash is deleted for good, together with its notes: {n} characters.": [
+    "Mọi thứ trong thùng rác sẽ bị xóa vĩnh viễn, cùng với các ghi chú: {n} ký tự."
+  ],
   "Everything in the trash is deleted for good, together with its notes: {n} words.": [
     "Mọi thứ trong thùng rác sẽ bị xóa vĩnh viễn, cùng với các ghi chú: {n} từ."
   ],
@@ -406,7 +414,6 @@
   "Fear or duty holds the hero back for a while.": "Nỗi sợ hay bổn phận níu chân nhân vật chính một thời gian.",
   "Fear##about a character": "Nỗi sợ",
   "Feb##February": "Th2",
-  "Feb##short for February": "thg 2",
   "February {year}": "Tháng 2 năm {year}",
   "February##month alone": "Tháng 2",
   "Field name": "Tên mục",
@@ -480,9 +487,13 @@
   "Go to##a screen": "Đi đến",
   "Go to: {name}": "Đến: {name}",
   "Goal and export": "Mục tiêu và xuất",
+  "Goal in characters##length of a text": "Mục tiêu số ký tự",
   "Goal reached##of a day, below a calendar": "Đạt mục tiêu",
   "Goal##about a character": "Mục tiêu",
   "Goal##words to reach": "Mục tiêu",
+  "Goal: {n} characters##length of a text": [
+    "Mục tiêu: {n} ký tự"
+  ],
   "Goal: {n} words": [
     "Mục tiêu: {n} từ"
   ],
@@ -522,6 +533,9 @@
   "Idea##status of a scene": "Ý tưởng",
   "If something is not right, one undo takes the whole import back.": "Nếu có gì chưa đúng, chỉ một lần hoàn tác là gỡ được toàn bộ phần đã nhập.",
   "If you close anyway, StoryLoom keeps your changes among the earlier versions of this book.": "Nếu bạn vẫn đóng, StoryLoom sẽ giữ các thay đổi của bạn trong số các phiên bản trước của cuốn sách này.",
+  "If you stay with this book at your pace of {n} characters a day, you reach the goal around {day}.": [
+    "Nếu tiếp tục cuốn sách này với nhịp độ {n} ký tự mỗi ngày, bạn sẽ đạt mục tiêu vào khoảng {day}."
+  ],
   "If you stay with this book at your pace of {n} words a day, you reach the goal around {day}.": [
     "Nếu tiếp tục cuốn sách này với nhịp độ {n} từ mỗi ngày, bạn sẽ đạt mục tiêu vào khoảng {day}."
   ],
@@ -566,6 +580,7 @@
   "It becomes book {n} of your series.": "Bản thảo trở thành tập {n} trong bộ sách của bạn.",
   "It becomes book {n} of “{series}”.": "Bản thảo trở thành tập {n} của “{series}”.",
   "It becomes book {n}. Your project is a series then.": "Bản thảo trở thành tập {n}. Khi đó dự án của bạn là một bộ sách.",
+  "It cannot be saved like this. Take out some pictures or use smaller copies of them.": "Không thể lưu cuốn sách như thế này. Hãy bỏ bớt vài hình ảnh hoặc dùng bản sao nhỏ hơn của chúng.",
   "It did not work this time either.": "Lần này cũng không được.",
   "It does not fit there: books hold parts and chapters, chapters hold scenes.": "Không đặt được vào đó: sách chứa phần và chương, chương chứa cảnh.",
   "It ends before it starts, or its book is switched off.": "Ghi chú kết thúc trước khi bắt đầu, hoặc cuốn sách của nó đang ẩn.",
@@ -590,17 +605,14 @@
   "Its picture and pins go with it. Your scenes and places stay as they are.": "Hình ảnh và các ghim của bản đồ cũng bị xóa theo. Các cảnh và địa điểm vẫn giữ nguyên.",
   "Its scenes were deleted, so it has no place in the story. Choose others to give it one.": "Các cảnh của nó đã bị xóa nên nó không còn chỗ trong câu chuyện. Hãy chọn cảnh khác để nó có chỗ.",
   "Jan##January": "Th1",
-  "Jan##short for January": "thg 1",
   "January {year}": "Tháng 1 năm {year}",
   "January##month alone": "Tháng 1",
   "Join with the chapter before": "Gộp với chương trước",
   "Journeys": "Hành trình",
   "Jul##July": "Th7",
-  "Jul##short for July": "thg 7",
   "July {year}": "Tháng 7 năm {year}",
   "July##month alone": "Tháng 7",
   "Jun##June": "Th6",
-  "Jun##short for June": "thg 6",
   "June {year}": "Tháng 6 năm {year}",
   "June##month alone": "Tháng 6",
   "Keep all changes": "Chấp nhận mọi thay đổi",
@@ -681,7 +693,6 @@
   "Map##name of a screen": "Bản đồ",
   "Maps": "Bản đồ",
   "Mar##March": "Th3",
-  "Mar##short for March": "thg 3",
   "March {year}": "Tháng 3 năm {year}",
   "March##month alone": "Tháng 3",
   "Markdown": "Markdown",
@@ -689,7 +700,6 @@
   "Match capital letters": "Phân biệt chữ hoa",
   "May {year}": "Tháng 5 năm {year}",
   "May##month alone": "Tháng 5",
-  "May##short for May": "thg 5",
   "May##short name of the month": "Th5",
   "Meaning: {column}": "Ý nghĩa: {column}",
   "Medium##size of the cards": "Vừa",
@@ -845,7 +855,6 @@
   "Nothing to read yet": "Chưa có gì để đọc",
   "Nothing will be added, or it is in your book already.": "Sẽ không thêm gì, hoặc mọi thứ đã có trong sách của bạn.",
   "Nov##November": "Th11",
-  "Nov##short for November": "thg 11",
   "November {year}": "Tháng 11 năm {year}",
   "November##month alone": "Tháng 11",
   "Now in {book}": "Đang ở {book}",
@@ -854,7 +863,6 @@
   "OK": "OK",
   "Occupation##about a character": "Nghề nghiệp",
   "Oct##October": "Th10",
-  "Oct##short for October": "thg 10",
   "October {year}": "Tháng 10 năm {year}",
   "October##month alone": "Tháng 10",
   "Old fears": "Những nỗi sợ cũ",
@@ -1099,7 +1107,6 @@
   "Select words in the text and choose Comment to leave yourself a note there.": "Chọn vài từ trong văn bản rồi chọn Nhận xét để để lại cho mình một lời nhắn ở đó.",
   "Select {name}##a character": "Chọn {name}",
   "Sep##September": "Th9",
-  "Sep##short for September": "thg 9",
   "September {year}": "Tháng 9 năm {year}",
   "September##month alone": "Tháng 9",
   "Series##of books": "Bộ sách",
@@ -1153,15 +1160,20 @@
   "Someone says in passing what the character will have to learn.": "Ai đó vô tình nói ra điều mà nhân vật sẽ phải học.",
   "Someone with experience gives advice, a gift or a push.": "Một người từng trải trao cho nhân vật lời khuyên, món quà hay một cú hích.",
   "Something or someone is lost, and the goal seems out of reach.": "Mất đi một điều hay một người, và mục tiêu dường như ngoài tầm với.",
-  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})": "Một thứ gì đó bên ngoài StoryLoom đã thay đổi hoặc cắt cụt tệp. Tệp được để nguyên như vậy. Rất có thể một phiên bản trước vẫn còn tốt. ({details})",
+  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine.": "Một thứ gì đó bên ngoài StoryLoom đã thay đổi hoặc cắt cụt tệp. Tệp được giữ nguyên như hiện có. Rất có thể một phiên bản trước vẫn còn tốt.",
   "Something unexpected appears that seems to have nothing to do with the rest.": "Một điều bất ngờ xuất hiện, dường như chẳng liên quan gì đến phần còn lại.",
   "Something upsets that life and cannot be ignored.": "Một điều gì đó làm đảo lộn cuộc sống ấy và không thể làm ngơ.",
+  "Something went wrong inside StoryLoom. Save the book in another place, then start the program again.": "Có trục trặc bên trong StoryLoom. Hãy lưu cuốn sách ở nơi khác, rồi khởi động lại chương trình.",
   "Something went wrong inside the program. Your book is safe.": "Có trục trặc bên trong chương trình. Cuốn sách của bạn vẫn an toàn.",
   "Something went wrong. Please try it again.": "Có trục trặc. Hãy thử lại.",
   "Sounds and smells##about a place": "Âm thanh và mùi hương",
   "Source##about a note": "Nguồn",
   "Space between##paragraphs": "Cách đoạn",
   "Space##the key": "Phím cách",
+  "Spelling is checked in this language.": "Chính tả được kiểm tra trong ngôn ngữ này.",
+  "Spelling is not checked in this language: there is no good free dictionary for it.": "Chính tả không được kiểm tra trong ngôn ngữ này: chưa có từ điển miễn phí nào đủ tốt.",
+  "Spelling is not checked: that is switched off under Writing.": "Chính tả không được kiểm tra: tính năng này đang tắt trong mục Viết.",
+  "Spelling is not checked: the dictionary is missing or damaged. Install StoryLoom again.": "Chính tả không được kiểm tra: từ điển bị thiếu hoặc bị hỏng. Hãy cài đặt lại StoryLoom.",
   "Start from a Word file…": "Bắt đầu từ tệp Word…",
   "Start with a blank parchment": "Bắt đầu với tấm giấy da trống",
   "Start writing…": "Bắt đầu viết…",
@@ -1261,7 +1273,6 @@
   "The end of the story": "Kết thúc câu chuyện",
   "The evidence is gone or the case is taken away, and the culprit seems to win.": "Chứng cứ biến mất hoặc vụ án bị lấy đi, và thủ phạm dường như thắng cuộc.",
   "The file cannot be used": "Không dùng được tệp này",
-  "The file could not be made: {reason}": "Không tạo được tệp: {reason}",
   "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password.": "Tệp có mật khẩu hoặc được lưu bằng một phiên bản Excel rất cũ. Hãy lưu lại thành sổ làm việc Excel (.xlsx) không có mật khẩu.",
   "The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password.": "Tệp có mật khẩu hoặc được lưu bằng một phiên bản Word rất cũ. Hãy lưu lại thành tài liệu Word (.docx) không có mật khẩu.",
   "The file is damaged or missing.": "Tệp bị hỏng hoặc bị thiếu.",
@@ -1320,6 +1331,7 @@
   "The picture could not be read: {error}": "Không đọc được hình ảnh: {error}",
   "The picture could not be read: {reason}": "Không đọc được hình ảnh: {reason}",
   "The picture of this map cannot be shown. You can replace it in the menu above.": "Không hiện được hình ảnh của bản đồ này. Bạn có thể thay hình trong menu ở trên.",
+  "The picture “{name}” cannot be printed. Put a smaller copy or another file in its place.": "Không in được hình ảnh “{name}”. Hãy thay bằng một bản sao nhỏ hơn hoặc một tệp khác.",
   "The plots as threads through all books": "Các mạch truyện như những sợi chỉ xuyên suốt mọi cuốn sách",
   "The rhythm of the story shows once there are words.": "Nhịp điệu của câu chuyện sẽ hiện ra khi đã có chữ.",
   "The road back": "Đường trở về",
@@ -1373,6 +1385,7 @@
   "This book is damaged": "Cuốn sách này bị hỏng",
   "This book is open already.": "Cuốn sách này đang mở rồi.",
   "This book is protected. Type its password to open it.": "Cuốn sách này được bảo vệ. Hãy nhập mật khẩu để mở.",
+  "This book is too big": "Cuốn sách này quá lớn",
   "This book needs a newer StoryLoom": "Cuốn sách này cần StoryLoom mới hơn",
   "This book opens only with its password.": "Cuốn sách này chỉ mở được bằng mật khẩu.",
   "This computer enforces it: StoryLoom is not allowed to open a connection.": "Máy tính này bảo đảm điều đó: StoryLoom không được phép mở kết nối nào.",
@@ -1603,7 +1616,9 @@
   "add to the chart": "thêm vào sơ đồ",
   "add volume##more words to find it by: New book in this series": "thêm tập sách",
   "add##more words to find it by: New scene": "thêm",
+  "after": "sau cảnh",
   "after the scene": "sau cảnh",
+  "alignment": "căn lề",
   "and {n} more files": [
     "và {n} tệp nữa"
   ],
@@ -1619,19 +1634,28 @@
     "dài nhất {n} ngày liên tiếp"
   ],
   "author": "tác giả",
+  "average characters##length of the scenes": "số ký tự trung bình",
   "average words": "số từ trung bình",
   "beat##undo": "nhịp",
+  "before": "trước cảnh",
   "before the scene": "trước cảnh",
+  "body text": "nội dung",
+  "bold": "chữ đậm",
   "book title": "tên sách",
-  "by {author}##below the title of a book": "{author}",
   "cards outline##more words to find it by: Board": "thẻ dàn ý bảng",
   "characters places notes##more words to find it by: World": "nhân vật địa điểm ghi chú",
+  "characters##below a large number: length of a text": [
+    "ký tự"
+  ],
   "characters##undo": "nhân vật",
   "chart family##more words to find it by: Relations": "sơ đồ gia đình",
+  "clear formatting": "xóa định dạng",
   "colour of the book": "màu của sách",
   "colour##undo": "màu",
+  "column width": "độ rộng cột",
   "comment": "nhận xét",
   "contents": "mục lục",
+  "copy text": "sao chép văn bản",
   "copyright text": "nội dung trang bản quyền",
   "cover": "bìa",
   "cut": "cắt",
@@ -1639,6 +1663,7 @@
   "date##undo": "thời điểm",
   "deadline": "hạn chót",
   "delete character": "xóa nhân vật",
+  "delete column": "xóa cột",
   "delete comment": "xóa nhận xét",
   "delete filter": "xóa bộ lọc",
   "delete footnote": "xóa cước chú",
@@ -1649,17 +1674,26 @@
   "delete place": "xóa địa điểm",
   "delete plotline": "xóa tuyến truyện",
   "delete relation": "xóa quan hệ",
+  "delete row": "xóa hàng",
+  "delete table": "xóa bảng",
   "delete version": "xóa phiên bản",
   "deleting": "xóa chữ",
-  "duplicate": "nhân đôi",
+  "duplicate##undo, a chapter or scene": "nhân đôi",
+  "duplicate##undo, a page about a character or place": "nhân đôi",
   "edit note": "sửa ghi chú",
   "editor text##more words to find it by: Write": "soạn thảo văn bản",
   "empty trash": "dọn sạch thùng rác",
+  "field name": "tên mục",
+  "field##undo": "mục",
   "font size language preferences##more words to find it by: Settings": "phông cỡ chữ ngôn ngữ tùy chọn",
   "footnote": "cước chú",
+  "formatting": "định dạng",
   "full screen##more words to find it by: Focus mode": "toàn màn hình",
   "goal": "mục tiêu",
   "goals words statistics##more words to find it by: Progress": "mục tiêu số từ thống kê",
+  "heading": "tiêu đề",
+  "heading row": "hàng tiêu đề",
+  "highlight": "tô sáng",
   "image": "hình ảnh",
   "import": "nhập",
   "important note": "ghi chú quan trọng",
@@ -1673,6 +1707,9 @@
     "trong {n} cảnh"
   ],
   "include in export": "đưa vào bản xuất",
+  "insert column": "chèn cột",
+  "insert row": "chèn hàng",
+  "italic": "chữ nghiêng",
   "keep all changes": "chấp nhận mọi thay đổi",
   "keep change": "chấp nhận thay đổi",
   "keep version": "giữ phiên bản",
@@ -1683,9 +1720,9 @@
   "leads to “{scene}”": "dẫn đến “{scene}”",
   "link note": "ghi chú của liên kết",
   "link scenes": "liên kết cảnh",
+  "list": "danh sách",
   "lock protect##more words to find it by: Password": "khóa bảo vệ",
   "mark note": "đánh dấu ghi chú",
-  "move": "di chuyển",
   "move beat": "di chuyển nhịp",
   "move field": "di chuyển mục",
   "move note": "di chuyển ghi chú",
@@ -1693,7 +1730,9 @@
   "move pin": "di chuyển ghim",
   "move scene": "di chuyển cảnh",
   "move scene to place": "chuyển cảnh đến địa điểm",
+  "move text": "di chuyển văn bản",
   "move to trash": "chuyển vào thùng rác",
+  "move##undo, a book, chapter or scene": "di chuyển",
   "name##undo": "tên",
   "new note": "ghi chú mới",
   "new plotline": "tuyến truyện mới",
@@ -1705,6 +1744,9 @@
   "note##undo": "ghi chú",
   "of the goal##below a large “45 %”": "của mục tiêu",
   "of writing##above it stands “3 days”": "viết đều đặn",
+  "of {n} characters##below a large number: length written today, of the goal": [
+    "trên {n} ký tự"
+  ],
   "of {n} words##below a large number: words written today, of the goal": [
     "trên {n} từ"
   ],
@@ -1728,6 +1770,7 @@
   "plotlines##undo": "tuyến truyện",
   "point of view": "điểm nhìn",
   "point of view##undo": "điểm nhìn",
+  "quote": "trích dẫn",
   "remove beat": "gỡ nhịp",
   "remove cover": "gỡ bìa",
   "remove field": "gỡ mục",
@@ -1765,6 +1808,8 @@
   "sheet field": "mục trong hồ sơ",
   "short description": "mô tả ngắn",
   "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms": "anh chị em vợ chồng đôi cặp cưới",
+  "small caps": "chữ hoa nhỏ",
+  "smart punctuation": "dấu câu tự động",
   "snapshots compare restore##more words to find it by: Kept versions": "bản chụp so sánh khôi phục",
   "spelling": "chính tả",
   "start whenever you like##above it stands “0 days”": "bắt đầu lúc nào cũng được",
@@ -1772,8 +1817,10 @@
   "status##undo": "trạng thái",
   "stretch note": "kéo dài ghi chú",
   "stretch of the note": "đoạn của ghi chú",
+  "strikethrough": "gạch ngang",
   "structure##undo": "cấu trúc",
   "swap direction": "đảo chiều",
+  "synopsis": "tóm tắt",
   "synopsis##undo": "tóm tắt",
   "table": "bảng",
   "tagline##undo": "câu giới thiệu",
@@ -1796,6 +1843,7 @@
   "title##undo": "tên",
   "turn link": "đảo chiều liên kết",
   "typing": "gõ chữ",
+  "underline": "gạch dưới",
   "until {date}##the deadline": "đến {date}",
   "with this book##above it stands how long": "với cuốn sách này",
   "with this series##above it stands how long": "với bộ sách này",
@@ -1808,6 +1856,7 @@
   "your goal for the day is done": "bạn đã đạt mục tiêu của ngày",
   "{at} of {all}##matches": "{at} / {all}",
   "{book} (my version {when})##name of a file, without / and :": "{book} (bản của tôi {when})",
+  "{book} (other version {when})##name of a file, without / and :": "{book} (phiên bản kia {when})",
   "{book} (version {when})##name of a file, without / and :": "{book} (phiên bản {when})",
   "{columns} × {rows}##size of a table, columns and rows": "{columns} × {rows}",
   "{date}, {time}": "{date}, {time}",
@@ -1885,8 +1934,29 @@
   "{n} characters": [
     "{n} nhân vật"
   ],
+  "{n} characters a day get you there by {day}.##length of a text": [
+    "Với {n} ký tự mỗi ngày, bạn sẽ đến đích vào {day}."
+  ],
+  "{n} characters a day in the last four weeks##length of a text": [
+    "{n} ký tự mỗi ngày trong bốn tuần qua"
+  ],
+  "{n} characters a day until then##length of a text": [
+    "{n} ký tự mỗi ngày cho đến lúc đó"
+  ],
   "{n} characters are off the chart, but stay in the book with all relations.": [
     "{n} nhân vật không còn trên sơ đồ, nhưng vẫn ở trong sách với mọi quan hệ."
+  ],
+  "{n} characters deleted##length of a text": [
+    "đã xóa {n} ký tự"
+  ],
+  "{n} characters to go.##length of a text": [
+    "Còn {n} ký tự nữa."
+  ],
+  "{n} characters written##length of a text": [
+    "đã viết {n} ký tự"
+  ],
+  "{n} characters##length of a text": [
+    "{n} ký tự"
   ],
   "{n} characters##people in the story": [
     "{n} nhân vật"
@@ -2082,6 +2152,9 @@
   "{some} and {last}##such as: in 5 scenes, on 1 page and on 1 map": "{some} và {last}",
   "{time} of it today": "trong đó hôm nay {time}",
   "{words} of {goal}##how many words are written, and the goal": "{words} / {goal}",
+  "{written} of {n} characters##length of a text": [
+    "{written} trên {n} ký tự"
+  ],
   "{written} of {n} words": [
     "{written} trên {n} từ"
   ],

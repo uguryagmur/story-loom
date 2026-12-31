@@ -518,12 +518,36 @@ impl Setter<'_> {
     /// with an indent, which justified text cannot have by itself.
     fn beside(&mut self, para: &Para, kind: Kind, left: f32, rows: usize, start: usize) {
         let (first, rows) = self.flow(para, kind, left, rows, start);
-        let used = mirror::chars_in(&first, rows);
-        let from = para.text[start..].char_indices().nth(used).map_or(para.text.len(), |c| start + c.0);
+        let from = start + self.used(&para.text[start..], &first, rows);
         if from < para.text.len() {
             self.flow(para, kind, 0.0, usize::MAX, from);
         }
     }
+    /// How many bytes of the text stand in its first rows.
+    fn used(&self, text: &str, set: &Galley, rows: usize) -> usize {
+        let after = |count: usize| text.char_indices().nth(count).map_or(text.len(), |c| c.0);
+        if self.language.script() != Script::Devanagari {
+            return after(mirror::chars_in(set, rows));
+        }
+        // Letters that join have more or fewer signs than characters, but the spaces stay.
+        let rows = &set.rows[..rows];
+        let is_space = |c: char| c == ' ';
+        let signs = || rows.iter().flat_map(|r| &r.glyphs).map(|g| g.chr);
+        let breaks = rows.iter().filter(|r| r.ends_with_newline).count();
+        let spaces = signs().filter(|c| is_space(*c)).count() + breaks;
+        let at = match spaces.checked_sub(1) {
+            Some(last) => text.match_indices(is_space).nth(last).map_or(text.len(), |s| s.0 + 1),
+            None => 0,
+        };
+        match signs().next_back() {
+            // The line ends with a hyphen or a dash.
+            Some(c) if !is_space(c) && breaks == 0 => {
+                text[at..].find(c).map_or(text.len(), |found| at + found + c.len_utf8())
+            }
+            _ => at,
+        }
+    }
+
     /// The first letter over three lines, with the text beside it. `false` if there is no letter.
     fn drop_cap(&mut self, para: &Para, kind: Kind) -> bool {
         let Some(first) = para.text.chars().next().filter(|c| c.is_uppercase() || c.is_lowercase()) else {

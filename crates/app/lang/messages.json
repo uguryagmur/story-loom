@@ -125,10 +125,6 @@
     "About the author##page of a book"
   ],
   [
-    "About {n} word",
-    "About {n} words##on the first page of a manuscript"
-  ],
-  [
     "Above when you tidy up"
   ],
   [
@@ -316,9 +312,6 @@
     "Apr##April"
   ],
   [
-    "Apr##short for April"
-  ],
-  [
     "April {year}"
   ],
   [
@@ -337,14 +330,15 @@
     "As read##order of the scenes"
   ],
   [
+    "At your pace of {n} character a day you reach the goal around {day}.",
+    "At your pace of {n} characters a day you reach the goal around {day}."
+  ],
+  [
     "At your pace of {n} word a day you reach the goal around {day}.",
     "At your pace of {n} words a day you reach the goal around {day}."
   ],
   [
     "Aug##August"
-  ],
-  [
-    "Aug##short for August"
   ],
   [
     "August {year}"
@@ -564,7 +558,31 @@
     "Characters appear here once they are in a scene."
   ],
   [
+    "Characters for the book##length of a text"
+  ],
+  [
+    "Characters of the last weeks##length of a text"
+  ],
+  [
+    "Characters per book##length of a text"
+  ],
+  [
+    "Characters per chapter##length of a text"
+  ],
+  [
+    "Characters per day##length of a text"
+  ],
+  [
+    "Characters per session##length of a text, of writing"
+  ],
+  [
     "Characters who are not on the chart"
+  ],
+  [
+    "Characters written today##length of a text"
+  ],
+  [
+    "Characters##length of a text"
   ],
   [
     "Characters##people in the story"
@@ -877,9 +895,6 @@
     "Dec##December"
   ],
   [
-    "Dec##short for December"
-  ],
-  [
     "December {year}"
   ],
   [
@@ -1147,6 +1162,10 @@
     "Everything here can be changed later."
   ],
   [
+    "Everything in the trash is deleted for good, together with its notes: {n} character.",
+    "Everything in the trash is deleted for good, together with its notes: {n} characters."
+  ],
+  [
     "Everything in the trash is deleted for good, together with its notes: {n} word.",
     "Everything in the trash is deleted for good, together with its notes: {n} words."
   ],
@@ -1197,9 +1216,6 @@
   ],
   [
     "Feb##February"
-  ],
-  [
-    "Feb##short for February"
   ],
   [
     "February {year}"
@@ -1421,6 +1437,9 @@
     "Goal and export"
   ],
   [
+    "Goal in characters##length of a text"
+  ],
+  [
     "Goal reached##of a day, below a calendar"
   ],
   [
@@ -1428,6 +1447,10 @@
   ],
   [
     "Goal##words to reach"
+  ],
+  [
+    "Goal: {n} character##length of a text",
+    "Goal: {n} characters##length of a text"
   ],
   [
     "Goal: {n} word",
@@ -1540,6 +1563,10 @@
   ],
   [
     "If you close anyway, StoryLoom keeps your changes among the earlier versions of this book."
+  ],
+  [
+    "If you stay with this book at your pace of {n} character a day, you reach the goal around {day}.",
+    "If you stay with this book at your pace of {n} characters a day, you reach the goal around {day}."
   ],
   [
     "If you stay with this book at your pace of {n} word a day, you reach the goal around {day}.",
@@ -1664,6 +1691,9 @@
     "It becomes book {n}. Your project is a series then."
   ],
   [
+    "It cannot be saved like this. Take out some pictures or use smaller copies of them."
+  ],
+  [
     "It did not work this time either."
   ],
   [
@@ -1726,9 +1756,6 @@
     "Jan##January"
   ],
   [
-    "Jan##short for January"
-  ],
-  [
     "January {year}"
   ],
   [
@@ -1744,9 +1771,6 @@
     "Jul##July"
   ],
   [
-    "Jul##short for July"
-  ],
-  [
     "July {year}"
   ],
   [
@@ -1754,9 +1778,6 @@
   ],
   [
     "Jun##June"
-  ],
-  [
-    "Jun##short for June"
   ],
   [
     "June {year}"
@@ -1994,9 +2015,6 @@
     "Mar##March"
   ],
   [
-    "Mar##short for March"
-  ],
-  [
     "March {year}"
   ],
   [
@@ -2016,9 +2034,6 @@
   ],
   [
     "May##month alone"
-  ],
-  [
-    "May##short for May"
   ],
   [
     "May##short name of the month"
@@ -2477,9 +2492,6 @@
     "Nov##November"
   ],
   [
-    "Nov##short for November"
-  ],
-  [
     "November {year}"
   ],
   [
@@ -2502,9 +2514,6 @@
   ],
   [
     "Oct##October"
-  ],
-  [
-    "Oct##short for October"
   ],
   [
     "October {year}"
@@ -3224,9 +3233,6 @@
     "Sep##September"
   ],
   [
-    "Sep##short for September"
-  ],
-  [
     "September {year}"
   ],
   [
@@ -3381,13 +3387,16 @@
     "Something or someone is lost, and the goal seems out of reach."
   ],
   [
-    "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})"
+    "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine."
   ],
   [
     "Something unexpected appears that seems to have nothing to do with the rest."
   ],
   [
     "Something upsets that life and cannot be ignored."
+  ],
+  [
+    "Something went wrong inside StoryLoom. Save the book in another place, then start the program again."
   ],
   [
     "Something went wrong inside the program. Your book is safe."
@@ -3712,9 +3721,6 @@
     "The file cannot be used"
   ],
   [
-    "The file could not be made: {reason}"
-  ],
-  [
     "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password."
   ],
   [
@@ -3889,6 +3895,9 @@
     "The picture of this map cannot be shown. You can replace it in the menu above."
   ],
   [
+    "The picture “{name}” cannot be printed. Put a smaller copy or another file in its place."
+  ],
+  [
     "The plots as threads through all books"
   ],
   [
@@ -4046,6 +4055,9 @@
   ],
   [
     "This book is protected. Type its password to open it."
+  ],
+  [
+    "This book is too big"
   ],
   [
     "This book needs a newer StoryLoom"
@@ -4729,7 +4741,13 @@
     "add##more words to find it by: New scene"
   ],
   [
+    "after"
+  ],
+  [
     "after the scene"
+  ],
+  [
+    "alignment"
   ],
   [
     "and {n} more",
@@ -4757,22 +4775,35 @@
     "author"
   ],
   [
+    "average characters##length of the scenes"
+  ],
+  [
     "average words"
   ],
   [
     "beat##undo"
   ],
   [
+    "before"
+  ],
+  [
     "before the scene"
+  ],
+  [
+    "body text"
+  ],
+  [
+    "bold"
   ],
   [
     "book title"
   ],
   [
-    "by {author}##below the title of a book"
+    "cards outline##more words to find it by: Board"
   ],
   [
-    "cards outline##more words to find it by: Board"
+    "character##below a large number: length of a text",
+    "characters##below a large number: length of a text"
   ],
   [
     "characters places notes##more words to find it by: World"
@@ -4784,16 +4815,25 @@
     "chart family##more words to find it by: Relations"
   ],
   [
+    "clear formatting"
+  ],
+  [
     "colour of the book"
   ],
   [
     "colour##undo"
   ],
   [
+    "column width"
+  ],
+  [
     "comment"
   ],
   [
     "contents"
+  ],
+  [
+    "copy text"
   ],
   [
     "copyright text"
@@ -4815,6 +4855,9 @@
   ],
   [
     "delete character"
+  ],
+  [
+    "delete column"
   ],
   [
     "delete comment"
@@ -4847,13 +4890,22 @@
     "delete relation"
   ],
   [
+    "delete row"
+  ],
+  [
+    "delete table"
+  ],
+  [
     "delete version"
   ],
   [
     "deleting"
   ],
   [
-    "duplicate"
+    "duplicate##undo, a chapter or scene"
+  ],
+  [
+    "duplicate##undo, a page about a character or place"
   ],
   [
     "edit note"
@@ -4865,10 +4917,19 @@
     "empty trash"
   ],
   [
+    "field name"
+  ],
+  [
+    "field##undo"
+  ],
+  [
     "font size language preferences##more words to find it by: Settings"
   ],
   [
     "footnote"
+  ],
+  [
+    "formatting"
   ],
   [
     "full screen##more words to find it by: Focus mode"
@@ -4878,6 +4939,15 @@
   ],
   [
     "goals words statistics##more words to find it by: Progress"
+  ],
+  [
+    "heading"
+  ],
+  [
+    "heading row"
+  ],
+  [
+    "highlight"
   ],
   [
     "image"
@@ -4902,6 +4972,15 @@
   ],
   [
     "include in export"
+  ],
+  [
+    "insert column"
+  ],
+  [
+    "insert row"
+  ],
+  [
+    "italic"
   ],
   [
     "keep all changes"
@@ -4934,13 +5013,13 @@
     "link scenes"
   ],
   [
+    "list"
+  ],
+  [
     "lock protect##more words to find it by: Password"
   ],
   [
     "mark note"
-  ],
-  [
-    "move"
   ],
   [
     "move beat"
@@ -4964,7 +5043,13 @@
     "move scene to place"
   ],
   [
+    "move text"
+  ],
+  [
     "move to trash"
+  ],
+  [
+    "move##undo, a book, chapter or scene"
   ],
   [
     "name##undo"
@@ -4993,6 +5078,10 @@
   ],
   [
     "of writing##above it stands “3 days”"
+  ],
+  [
+    "of {n} character##below a large number: length written today, of the goal",
+    "of {n} characters##below a large number: length written today, of the goal"
   ],
   [
     "of {n} word##below a large number: words written today, of the goal",
@@ -5042,6 +5131,9 @@
   ],
   [
     "point of view##undo"
+  ],
+  [
+    "quote"
   ],
   [
     "remove beat"
@@ -5145,6 +5237,12 @@
     "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms"
   ],
   [
+    "small caps"
+  ],
+  [
+    "smart punctuation"
+  ],
+  [
     "snapshots compare restore##more words to find it by: Kept versions"
   ],
   [
@@ -5166,10 +5264,16 @@
     "stretch of the note"
   ],
   [
+    "strikethrough"
+  ],
+  [
     "structure##undo"
   ],
   [
     "swap direction"
+  ],
+  [
+    "synopsis"
   ],
   [
     "synopsis##undo"
@@ -5238,6 +5342,9 @@
     "typing"
   ],
   [
+    "underline"
+  ],
+  [
     "until {date}##the deadline"
   ],
   [
@@ -5267,6 +5374,9 @@
   ],
   [
     "{book} (my version {when})##name of a file, without / and :"
+  ],
+  [
+    "{book} (other version {when})##name of a file, without / and :"
   ],
   [
     "{book} (version {when})##name of a file, without / and :"
@@ -5465,8 +5575,36 @@
     "{n} characters"
   ],
   [
+    "{n} character a day gets you there by {day}.##length of a text",
+    "{n} characters a day get you there by {day}.##length of a text"
+  ],
+  [
+    "{n} character a day in the last four weeks##length of a text",
+    "{n} characters a day in the last four weeks##length of a text"
+  ],
+  [
+    "{n} character a day until then##length of a text",
+    "{n} characters a day until then##length of a text"
+  ],
+  [
+    "{n} character deleted##length of a text",
+    "{n} characters deleted##length of a text"
+  ],
+  [
     "{n} character is off the chart, but stays in the book with all relations.",
     "{n} characters are off the chart, but stay in the book with all relations."
+  ],
+  [
+    "{n} character to go.##length of a text",
+    "{n} characters to go.##length of a text"
+  ],
+  [
+    "{n} character written##length of a text",
+    "{n} characters written##length of a text"
+  ],
+  [
+    "{n} character##length of a text",
+    "{n} characters##length of a text"
   ],
   [
     "{n} character##person in the story",
@@ -5749,6 +5887,10 @@
   ],
   [
     "{words} of {goal}##how many words are written, and the goal"
+  ],
+  [
+    "{written} of {n} character##length of a text",
+    "{written} of {n} characters##length of a text"
   ],
   [
     "{written} of {n} word",

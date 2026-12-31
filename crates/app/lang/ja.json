@@ -41,9 +41,6 @@
   "About": "このアプリについて",
   "About the author": "著者について",
   "About the author##page of a book": "著者紹介",
-  "About {n} words##on the first page of a manuscript": [
-    "約{n}文字"
-  ],
   "Above when you tidy up": "整列すると上",
   "Acknowledgements": "謝辞",
   "Acknowledgements##page of a book": "謝辞",
@@ -105,18 +102,19 @@
   "Appearance##about a place": "外観",
   "Approach##the hero comes closer to what is feared": "最も危険な場所へ",
   "Apr##April": "4月",
-  "Apr##short for April": "4月",
   "April {year}": "{year}年4月",
   "April##month alone": "4月",
   "As book {n}##of a series": "第{n}巻として",
   "As it happens##order of the scenes": "時系列順",
   "As it stands on the cover": "表紙に載せるとおりに",
   "As read##order of the scenes": "読む順",
+  "At your pace of {n} characters a day you reach the goal around {day}.": [
+    "1日{n}文字のペースなら、{day}ごろ目標に届きます。"
+  ],
   "At your pace of {n} words a day you reach the goal around {day}.": [
     "1日{n}文字のペースなら、{day}ごろ目標に届きます。"
   ],
   "Aug##August": "8月",
-  "Aug##short for August": "8月",
   "August {year}": "{year}年8月",
   "August##month alone": "8月",
   "Author": "著者",
@@ -191,7 +189,15 @@
   "Character##person in the story": "登場人物",
   "Characters and their relations stay in the book.": "登場人物とその関係は本に残ります。",
   "Characters appear here once they are in a scene.": "シーンに登場すると、登場人物がここに現れます。",
+  "Characters for the book##length of a text": "本の文字数",
+  "Characters of the last weeks##length of a text": "この数週間の文字数",
+  "Characters per book##length of a text": "本ごとの文字数",
+  "Characters per chapter##length of a text": "章ごとの文字数",
+  "Characters per day##length of a text": "1日の文字数",
+  "Characters per session##length of a text, of writing": "1回の執筆の文字数",
   "Characters who are not on the chart": "相関図にいない登場人物",
+  "Characters written today##length of a text": "今日書いた文字数",
+  "Characters##length of a text": "文字数",
   "Characters##people in the story": "登場人物",
   "Characters##people of the story": "登場人物",
   "Chart of relations": "相関図",
@@ -297,7 +303,6 @@
   "Deadline": "締め切り",
   "Deadline: {date}": "締め切り：{date}",
   "Dec##December": "12月",
-  "Dec##short for December": "12月",
   "December {year}": "{year}年12月",
   "December##month alone": "12月",
   "Decide later": "あとで決める",
@@ -387,6 +392,9 @@
   "Everyone##instead of following one character": "全員",
   "Everything has its spot. Double-click the map to add a new place.": "どれも地図の上にあります。新しい場所は、地図をダブルクリックして追加します。",
   "Everything here can be changed later.": "ここで決めることは、すべてあとから変えられます。",
+  "Everything in the trash is deleted for good, together with its notes: {n} characters.": [
+    "ゴミ箱の中身（{n}文字）が、メモも含めて完全に削除されます。"
+  ],
   "Everything in the trash is deleted for good, together with its notes: {n} words.": [
     "ゴミ箱の中身（{n}文字）が、メモも含めて完全に削除されます。"
   ],
@@ -406,7 +414,6 @@
   "Fear or duty holds the hero back for a while.": "恐れか義務が、しばらく主人公を引き止める。",
   "Fear##about a character": "恐れていること",
   "Feb##February": "2月",
-  "Feb##short for February": "2月",
   "February {year}": "{year}年2月",
   "February##month alone": "2月",
   "Field name": "項目名",
@@ -480,9 +487,13 @@
   "Go to##a screen": "移動",
   "Go to: {name}": "移動：{name}",
   "Goal and export": "目標と書き出し",
+  "Goal in characters##length of a text": "目標文字数",
   "Goal reached##of a day, below a calendar": "目標達成",
   "Goal##about a character": "目的",
   "Goal##words to reach": "目標",
+  "Goal: {n} characters##length of a text": [
+    "目標：{n}文字"
+  ],
   "Goal: {n} words": [
     "目標：{n}文字"
   ],
@@ -522,6 +533,9 @@
   "Idea##status of a scene": "アイデア",
   "If something is not right, one undo takes the whole import back.": "うまくいかなかったときは、一度の「元に戻す」で読み込み全体を取り消せます。",
   "If you close anyway, StoryLoom keeps your changes among the earlier versions of this book.": "このまま閉じても、変更はこの本の「以前のバージョン」に残ります。",
+  "If you stay with this book at your pace of {n} characters a day, you reach the goal around {day}.": [
+    "この本を1日{n}文字のペースで書き続ければ、{day}ごろ目標に届きます。"
+  ],
   "If you stay with this book at your pace of {n} words a day, you reach the goal around {day}.": [
     "この本を1日{n}文字のペースで書き続ければ、{day}ごろ目標に届きます。"
   ],
@@ -566,6 +580,7 @@
   "It becomes book {n} of your series.": "シリーズの第{n}巻になります。",
   "It becomes book {n} of “{series}”.": "『{series}』の第{n}巻になります。",
   "It becomes book {n}. Your project is a series then.": "第{n}巻になり、プロジェクトはシリーズになります。",
+  "It cannot be saved like this. Take out some pictures or use smaller copies of them.": "このままでは保存できません。画像をいくつか外すか、小さくしたものに差し替えてください。",
   "It did not work this time either.": "今回もうまくいきませんでした。",
   "It does not fit there: books hold parts and chapters, chapters hold scenes.": "そこには入りません。本に入るのは部と章、章に入るのはシーンです。",
   "It ends before it starts, or its book is switched off.": "始まりより先に終わっているか、その本がオフになっています。",
@@ -590,17 +605,14 @@
   "Its picture and pins go with it. Your scenes and places stay as they are.": "画像とピンも一緒に削除されます。シーンと場所はそのまま残ります。",
   "Its scenes were deleted, so it has no place in the story. Choose others to give it one.": "シーンが削除されたため、物語の中での位置がありません。別のシーンを選んでください。",
   "Jan##January": "1月",
-  "Jan##short for January": "1月",
   "January {year}": "{year}年1月",
   "January##month alone": "1月",
   "Join with the chapter before": "前の章とつなげる",
   "Journeys": "旅路",
   "Jul##July": "7月",
-  "Jul##short for July": "7月",
   "July {year}": "{year}年7月",
   "July##month alone": "7月",
   "Jun##June": "6月",
-  "Jun##short for June": "6月",
   "June {year}": "{year}年6月",
   "June##month alone": "6月",
   "Keep all changes": "すべての変更を採用",
@@ -681,7 +693,6 @@
   "Map##name of a screen": "地図",
   "Maps": "地図",
   "Mar##March": "3月",
-  "Mar##short for March": "3月",
   "March {year}": "{year}年3月",
   "March##month alone": "3月",
   "Markdown": "Markdown",
@@ -689,7 +700,6 @@
   "Match capital letters": "大文字と小文字を区別",
   "May {year}": "{year}年5月",
   "May##month alone": "5月",
-  "May##short for May": "5月",
   "May##short name of the month": "5月",
   "Meaning: {column}": "意味：{column}",
   "Medium##size of the cards": "中",
@@ -845,7 +855,6 @@
   "Nothing to read yet": "まだ読むものがありません",
   "Nothing will be added, or it is in your book already.": "追加されるものがないか、すでに本に入っています。",
   "Nov##November": "11月",
-  "Nov##short for November": "11月",
   "November {year}": "{year}年11月",
   "November##month alone": "11月",
   "Now in {book}": "いまは{book}",
@@ -854,7 +863,6 @@
   "OK": "OK",
   "Occupation##about a character": "職業",
   "Oct##October": "10月",
-  "Oct##short for October": "10月",
   "October {year}": "{year}年10月",
   "October##month alone": "10月",
   "Old fears": "昔の恐れ",
@@ -1099,7 +1107,6 @@
   "Select words in the text and choose Comment to leave yourself a note there.": "本文の言葉を選んで「コメント」を選ぶと、そこにメモを残せます。",
   "Select {name}##a character": "{name}を選択",
   "Sep##September": "9月",
-  "Sep##short for September": "9月",
   "September {year}": "{year}年9月",
   "September##month alone": "9月",
   "Series##of books": "シリーズ",
@@ -1153,15 +1160,20 @@
   "Someone says in passing what the character will have to learn.": "主人公がこれから学ぶべきことを、誰かが何気なく口にする。",
   "Someone with experience gives advice, a gift or a push.": "経験を積んだ人物が、助言か、贈り物か、背中を押すひとことをくれる。",
   "Something or someone is lost, and the goal seems out of reach.": "何かが、あるいは誰かが失われ、目的は手の届かないものに思える。",
-  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine. ({details})": "StoryLoomの外で、ファイルが書き換えられたか、途中で切れています。ファイルには手を加えていません。以前のバージョンなら、おそらく問題なく開けます。（{details}）",
+  "Something outside StoryLoom has changed or cut off the file. It was left as it is. An earlier version is most likely fine.": "StoryLoom以外の何かがファイルを書き換えたか、途中で切ってしまいました。ファイルには手を加えていません。以前のバージョンなら、おそらく無事です。",
   "Something unexpected appears that seems to have nothing to do with the rest.": "それまでとは何の関係もなさそうな、思いがけないものが現れる。",
   "Something upsets that life and cannot be ignored.": "その日々を乱す何かが起こり、見過ごすことができない。",
+  "Something went wrong inside StoryLoom. Save the book in another place, then start the program again.": "StoryLoomの内部で問題が起きました。本を別の場所に保存してから、プログラムを起動し直してください。",
   "Something went wrong inside the program. Your book is safe.": "プログラムの内部で問題が起きました。本は無事です。",
   "Something went wrong. Please try it again.": "問題が起きました。もう一度試してください。",
   "Sounds and smells##about a place": "音と匂い",
   "Source##about a note": "出典",
   "Space between##paragraphs": "段落のあいだを空ける",
   "Space##the key": "スペース",
+  "Spelling is checked in this language.": "この言語ではスペルがチェックされます。",
+  "Spelling is not checked in this language: there is no good free dictionary for it.": "この言語ではスペルはチェックされません。無料で使えるよい辞書がないためです。",
+  "Spelling is not checked: that is switched off under Writing.": "スペルはチェックされません。「執筆」の設定でオフになっています。",
+  "Spelling is not checked: the dictionary is missing or damaged. Install StoryLoom again.": "スペルはチェックされません。辞書が見つからないか、壊れています。StoryLoomをインストールし直してください。",
   "Start from a Word file…": "Wordファイルから始める…",
   "Start with a blank parchment": "白紙の羊皮紙から始める",
   "Start writing…": "ここから書きはじめる…",
@@ -1261,7 +1273,6 @@
   "The end of the story": "物語の終わり",
   "The evidence is gone or the case is taken away, and the culprit seems to win.": "証拠が消えるか、担当を外されるかして、犯人の勝ちに見える。",
   "The file cannot be used": "ファイルを使えません",
-  "The file could not be made: {reason}": "ファイルを作れませんでした：{reason}",
   "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password.": "ファイルにパスワードが付いているか、とても古いExcelで保存されています。パスワードなしのExcelブック（.xlsx）として保存し直してください。",
   "The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password.": "ファイルにパスワードが付いているか、とても古いWordで保存されています。パスワードなしのWord文書（.docx）として保存し直してください。",
   "The file is damaged or missing.": "ファイルが壊れているか、見つかりません。",
@@ -1320,6 +1331,7 @@
   "The picture could not be read: {error}": "画像を読み取れませんでした：{error}",
   "The picture could not be read: {reason}": "画像を読み取れませんでした：{reason}",
   "The picture of this map cannot be shown. You can replace it in the menu above.": "この地図の画像を表示できません。上のメニューで置き換えられます。",
+  "The picture “{name}” cannot be printed. Put a smaller copy or another file in its place.": "画像「{name}」は印刷できません。小さくしたものか、別のファイルに差し替えてください。",
   "The plots as threads through all books": "すべての本を貫くプロットの糸",
   "The rhythm of the story shows once there are words.": "文章が入ると、物語のリズムが見えてきます。",
   "The road back": "帰路",
@@ -1373,6 +1385,7 @@
   "This book is damaged": "この本は壊れています",
   "This book is open already.": "この本はすでに開いています。",
   "This book is protected. Type its password to open it.": "この本は保護されています。開くにはパスワードを入力してください。",
+  "This book is too big": "この本は大きすぎます",
   "This book needs a newer StoryLoom": "この本には新しいStoryLoomが必要です",
   "This book opens only with its password.": "この本はパスワードがなければ開けません。",
   "This computer enforces it: StoryLoom is not allowed to open a connection.": "このコンピュータの仕組みでも守られています。StoryLoomは通信の接続を開くことを許されていません。",
@@ -1603,7 +1616,9 @@
   "add to the chart": "相関図への追加",
   "add volume##more words to find it by: New book in this series": "巻 追加",
   "add##more words to find it by: New scene": "追加",
+  "after": "シーンのあと",
   "after the scene": "シーンのあと",
+  "alignment": "行揃え",
   "and {n} more files": [
     "ほか{n}個のファイル"
   ],
@@ -1619,19 +1634,28 @@
     "最長で{n}日連続"
   ],
   "author": "著者",
+  "average characters##length of the scenes": "平均文字数",
   "average words": "平均文字数",
   "beat##undo": "ビート",
+  "before": "シーンの前",
   "before the scene": "シーンの前",
+  "body text": "本文",
+  "bold": "太字",
   "book title": "本のタイトル",
-  "by {author}##below the title of a book": "{author} 著",
   "cards outline##more words to find it by: Board": "カード アウトライン 付箋",
   "characters places notes##more words to find it by: World": "登場人物 場所 メモ キャラクター 設定",
+  "characters##below a large number: length of a text": [
+    "文字"
+  ],
   "characters##undo": "登場人物",
   "chart family##more words to find it by: Relations": "関係 家族 家系図 人間関係",
+  "clear formatting": "書式の解除",
   "colour of the book": "本の色",
   "colour##undo": "色",
+  "column width": "列の幅",
   "comment": "コメント",
   "contents": "目次",
+  "copy text": "テキストのコピー",
   "copyright text": "著作権の文面",
   "cover": "表紙",
   "cut": "カット",
@@ -1639,6 +1663,7 @@
   "date##undo": "日付",
   "deadline": "締め切り",
   "delete character": "登場人物の削除",
+  "delete column": "列の削除",
   "delete comment": "コメントの削除",
   "delete filter": "フィルタの削除",
   "delete footnote": "脚注の削除",
@@ -1649,17 +1674,26 @@
   "delete place": "場所の削除",
   "delete plotline": "プロットラインの削除",
   "delete relation": "関係の削除",
+  "delete row": "行の削除",
+  "delete table": "表の削除",
   "delete version": "バージョンの削除",
   "deleting": "削除",
-  "duplicate": "複製",
+  "duplicate##undo, a chapter or scene": "複製",
+  "duplicate##undo, a page about a character or place": "複製",
   "edit note": "メモの編集",
   "editor text##more words to find it by: Write": "エディタ 本文 書く",
   "empty trash": "ゴミ箱を空にする",
+  "field name": "項目名",
+  "field##undo": "項目",
   "font size language preferences##more words to find it by: Settings": "フォント 文字 大きさ 言語 環境設定",
   "footnote": "脚注",
+  "formatting": "書式",
   "full screen##more words to find it by: Focus mode": "全画面 フルスクリーン",
   "goal": "目標",
   "goals words statistics##more words to find it by: Progress": "目標 文字数 統計",
+  "heading": "見出し",
+  "heading row": "見出し行",
+  "highlight": "蛍光ペン",
   "image": "画像",
   "import": "読み込み",
   "important note": "重要なメモ",
@@ -1673,6 +1707,9 @@
     "{n}シーン"
   ],
   "include in export": "書き出しに含める",
+  "insert column": "列の挿入",
+  "insert row": "行の挿入",
+  "italic": "斜体",
   "keep all changes": "すべての変更の採用",
   "keep change": "変更の採用",
   "keep version": "バージョンの保存",
@@ -1683,9 +1720,9 @@
   "leads to “{scene}”": "「{scene}」につながる",
   "link note": "つながりのメモ",
   "link scenes": "シーンのつながり",
+  "list": "リスト",
   "lock protect##more words to find it by: Password": "鍵 ロック 保護 暗号化",
   "mark note": "メモの印",
-  "move": "移動",
   "move beat": "ビートの移動",
   "move field": "項目の移動",
   "move note": "メモの移動",
@@ -1693,7 +1730,9 @@
   "move pin": "ピンの移動",
   "move scene": "シーンの移動",
   "move scene to place": "シーンの場所の変更",
+  "move text": "テキストの移動",
   "move to trash": "ゴミ箱への移動",
+  "move##undo, a book, chapter or scene": "移動",
   "name##undo": "名前",
   "new note": "新しいメモ",
   "new plotline": "新しいプロットライン",
@@ -1705,6 +1744,9 @@
   "note##undo": "メモ",
   "of the goal##below a large “45 %”": "目標達成率",
   "of writing##above it stands “3 days”": "執筆",
+  "of {n} characters##below a large number: length written today, of the goal": [
+    "目標{n}文字"
+  ],
   "of {n} words##below a large number: words written today, of the goal": [
     "目標{n}文字"
   ],
@@ -1728,6 +1770,7 @@
   "plotlines##undo": "プロットライン",
   "point of view": "視点",
   "point of view##undo": "視点",
+  "quote": "引用",
   "remove beat": "ビートの削除",
   "remove cover": "表紙の削除",
   "remove field": "項目の削除",
@@ -1765,6 +1808,8 @@
   "sheet field": "シートの項目",
   "short description": "短い説明",
   "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms": "姉妹 兄弟 兄妹 姉弟 きょうだい 姉 妹 兄 弟 双子 双生児 三つ子 いとこ 従兄弟 従姉妹 従兄 従弟 従姉 従妹 夫婦 夫 妻 配偶者 結婚 既婚",
+  "small caps": "スモールキャピタル",
+  "smart punctuation": "約物の自動変換",
   "snapshots compare restore##more words to find it by: Kept versions": "スナップショット 比較 復元",
   "spelling": "スペル",
   "start whenever you like##above it stands “0 days”": "いつでも始められます",
@@ -1772,8 +1817,10 @@
   "status##undo": "状態",
   "stretch note": "メモの範囲の変更",
   "stretch of the note": "メモの範囲",
+  "strikethrough": "取り消し線",
   "structure##undo": "構成",
   "swap direction": "向きの入れ替え",
+  "synopsis": "あらすじ",
   "synopsis##undo": "あらすじ",
   "table": "表",
   "tagline##undo": "ひとこと紹介",
@@ -1796,6 +1843,7 @@
   "title##undo": "タイトル",
   "turn link": "つながりの向きの変更",
   "typing": "入力",
+  "underline": "下線",
   "until {date}##the deadline": "{date}まで",
   "with this book##above it stands how long": "この本に",
   "with this series##above it stands how long": "このシリーズに",
@@ -1808,6 +1856,7 @@
   "your goal for the day is done": "今日の目標を達成しました",
   "{at} of {all}##matches": "{at}/{all}",
   "{book} (my version {when})##name of a file, without / and :": "{book}（自分のバージョン {when}）",
+  "{book} (other version {when})##name of a file, without / and :": "{book}（もう一方のバージョン {when}）",
   "{book} (version {when})##name of a file, without / and :": "{book}（バージョン {when}）",
   "{columns} × {rows}##size of a table, columns and rows": "{columns}×{rows}",
   "{date}, {time}": "{date} {time}",
@@ -1885,8 +1934,29 @@
   "{n} characters": [
     "{n}人"
   ],
+  "{n} characters a day get you there by {day}.##length of a text": [
+    "1日{n}文字で、{day}までに届きます。"
+  ],
+  "{n} characters a day in the last four weeks##length of a text": [
+    "この4週間、1日平均{n}文字"
+  ],
+  "{n} characters a day until then##length of a text": [
+    "それまで1日{n}文字"
+  ],
   "{n} characters are off the chart, but stay in the book with all relations.": [
     "{n}人を相関図から外しました。関係はすべて本に残っています。"
+  ],
+  "{n} characters deleted##length of a text": [
+    "{n}文字を削除"
+  ],
+  "{n} characters to go.##length of a text": [
+    "あと{n}文字です。"
+  ],
+  "{n} characters written##length of a text": [
+    "{n}文字を執筆"
+  ],
+  "{n} characters##length of a text": [
+    "{n}文字"
   ],
   "{n} characters##people in the story": [
     "登場人物{n}人"
@@ -2082,6 +2152,9 @@
   "{some} and {last}##such as: in 5 scenes, on 1 page and on 1 map": "{some}、{last}",
   "{time} of it today": "うち今日は{time}",
   "{words} of {goal}##how many words are written, and the goal": "{words}/{goal}",
+  "{written} of {n} characters##length of a text": [
+    "{written}/{n}文字"
+  ],
   "{written} of {n} words": [
     "{written}/{n}文字"
   ],

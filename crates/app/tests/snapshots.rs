@@ -125,7 +125,7 @@ fn keeping_comparing_and_going_back() {
     assert_eq!(b.node(scenes[1]).text.plain(), "Şule kıyıda bekledi.\nGece çöktü.");
     assert_eq!(b.node(scenes[2]).text.plain(), "Yeni bir gün.");
     assert_eq!(b.snapshots.len(), 2, "today was kept");
-    assert_eq!(b.snapshots[1].name, "Before restoring “İlk taslak”");
+    assert_eq!(b.snapshots[1].name, "“İlk taslak” geri yüklenmeden önce");
     assert_eq!(b.snapshots[1].scenes[0].2.plain(), "Şule köyde bekledi.\nGece çöktü.");
     undo(&mut h);
     assert_eq!(*book(&h), before, "one step back");

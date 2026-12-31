@@ -462,7 +462,7 @@ mod tests {
         notes.format(Pos::new(0, 0)..Pos::new(0, 4), |f| f.comment = Some(comment));
         let copy = duplicate(&mut b, id).unwrap();
         let mark = |b: &Book, id| b.sheets[&id].notes.para(0).marks[0].format.comment.unwrap();
-        assert_eq!(b.sheets[&copy].name, "Fikir (copy)");
+        assert_eq!(b.sheets[&copy].name, "Fikir (kopya)");
         assert_eq!(mark(&b, id), comment);
         assert_ne!(mark(&b, copy), comment);
         assert_eq!(b.comments[&mark(&b, copy)].text, "Neden?");
