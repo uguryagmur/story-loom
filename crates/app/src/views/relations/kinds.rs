@@ -1,0 +1,180 @@
+//! How each kind of relation looks: a colour, a kind of line and a sign.
+
+use crate::{i18n::tr, icons, theme::Theme, widgets};
+use eframe::egui::*;
+use loom_core::{RelationKind, Rgb};
+use std::collections::HashSet;
+
+pub const ALL: [RelationKind; 6] = [
+    RelationKind::Family,
+    RelationKind::Love,
+    RelationKind::Friend,
+    RelationKind::Rival,
+    RelationKind::Command,
+    RelationKind::Other,
+];
+
+pub fn name(kind: RelationKind) -> &'static str {
+    match kind {
+        RelationKind::Family => tr("Family"),
+        RelationKind::Love => tr("Love"),
+        RelationKind::Friend => tr("Friend"),
+        RelationKind::Rival => tr("Rival"),
+        RelationKind::Command => tr("Command"),
+        RelationKind::Other => tr("Other"),
+    }
+}
+pub fn icon(kind: RelationKind) -> &'static str {
+    match kind {
+        RelationKind::Family => icons::HOUSE,
+        RelationKind::Love => icons::HEART,
+        RelationKind::Friend => icons::HANDSHAKE,
+        RelationKind::Rival => icons::SWORDS,
+        RelationKind::Command => icons::CROWN,
+        RelationKind::Other => icons::LINK_2,
+    }
+}
+pub fn color(t: &Theme, kind: RelationKind) -> Color32 {
+    t.tint(
+        Rgb::PALETTE[match kind {
+            RelationKind::Family => 1,
+            RelationKind::Love => 6,
+            RelationKind::Friend => 3,
+            RelationKind::Rival => 2,
+            RelationKind::Command => 4,
+            RelationKind::Other => 9,
+        }],
+    )
+}
+
+/// Paints a line in the style of its kind. `size` is 1 for the normal width.
+pub fn paint(painter: &Painter, line: &[Pos2], kind: RelationKind, color: Color32, size: f32) {
+    let (Some(&end), Some(&before)) = (line.last(), line.iter().rev().nth(2)) else { return };
+    let stroke = |width: f32| Stroke::new(width * size, color);
+    match kind {
+        RelationKind::Family => {
+            for side in [-1.7, 1.7] {
+                painter.line(beside(line, |_| side * size), stroke(1.3));
+            }
+        }
+        RelationKind::Love => _ = painter.line(line.to_vec(), stroke(2.6)),
+        RelationKind::Friend => {
+            painter.extend(Shape::dashed_line(line, stroke(1.8), 9.0 * size, 5.0 * size));
+        }
+        RelationKind::Rival => {
+            // Evenly spaced corners, whatever the length of the line.
+            let length: f32 = line.windows(2).map(|w| w[0].distance(w[1])).sum();
+            let teeth = ((length / (5.0 * size)) as usize).clamp(2, 400);
+            let even = evenly(line, length, teeth);
+            let side = |i: usize| match i {
+                _ if i == 0 || i == teeth => 0.0,
+                _ if i.is_multiple_of(2) => 2.6 * size,
+                _ => -2.6 * size,
+            };
+            painter.line(beside(&even, side), stroke(1.5));
+        }
+        RelationKind::Command => {
+            let d = (end - before).normalized();
+            let (back, side) = (end - d * 11.0 * size, d.rot90() * 5.5 * size);
+            let mut shaft = line.to_vec();
+            while shaft.last().is_some_and(|p| p.distance(end) < 9.0 * size) {
+                shaft.pop();
+            }
+            shaft.push(end - d * 9.0 * size);
+            painter.line(shaft, stroke(1.8));
+            painter.add(Shape::convex_polygon(vec![end, back + side, back - side], color, Stroke::NONE));
+        }
+        RelationKind::Other => {
+            painter.extend(Shape::dotted_line(line, color, 5.5 * size, 1.3 * size));
+        }
+    }
+}
+
+/// The line moved aside, by a different distance at every point.
+fn beside(line: &[Pos2], by: impl Fn(usize) -> f32) -> Vec<Pos2> {
+    let last = line.len() - 1;
+    let way = |i: usize| (line[(i + 1).min(last)] - line[i.saturating_sub(1)]).normalized().rot90();
+    line.iter().enumerate().map(|(i, p)| *p + way(i) * by(i)).collect()
+}
+fn evenly(line: &[Pos2], length: f32, parts: usize) -> Vec<Pos2> {
+    let (mut out, mut i, mut done) = (Vec::with_capacity(parts + 1), 0, 0.0);
+    for n in 0..=parts {
+        let wanted = length * n as f32 / parts as f32;
+        while i + 2 < line.len() && done + line[i].distance(line[i + 1]) < wanted {
+            done += line[i].distance(line[i + 1]);
+            i += 1;
+        }
+        let part = (wanted - done) / line[i].distance(line[i + 1]).max(1e-6);
+        out.push(line[i].lerp(line[i + 1], part.clamp(0.0, 1.0)));
+    }
+    out
+}
+
+/// A short piece of the line of a kind.
+fn example(ui: &Ui, kind: RelationKind, from: Pos2, color: Color32) {
+    let line: Vec<Pos2> = (0..=12).map(|i| from + vec2(i as f32 * 26.0 / 12.0, 0.0)).collect();
+    paint(ui.painter(), &line, kind, color, 1.0);
+}
+
+/// The kinds as buttons that show and hide their lines.
+pub fn legend(ui: &mut Ui, t: &Theme, hidden: &mut HashSet<RelationKind>) {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    for kind in ALL {
+        let on = !hidden.contains(&kind);
+        let ink = if on { t.text } else { t.faint };
+        let label = widgets::line(ui, widgets::text(name(kind), 12.5, 500.0, ink), 120.0);
+        let width = 8.0 + 26.0 + 7.0 + label.size().x + 10.0;
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+        if r.hovered() {
+            ui.painter().rect_filled(rect, 8.0, t.hover);
+        }
+        if r.has_focus() {
+            ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+        }
+        let color = if on { color(t, kind) } else { t.line };
+        example(ui, kind, pos2(rect.left() + 8.0, rect.center().y), color);
+        let y = rect.center().y;
+        let end = widgets::paint_line(ui, rect.left() + 41.0, y, label);
+        if !on {
+            ui.painter().hline(rect.left() + 41.0..=end, y, Stroke::new(1.0, t.faint));
+        }
+        r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name(kind)));
+        let hint = if on { tr("Click to hide these lines") } else { tr("Click to show these lines") };
+        if r.on_hover_text(hint).clicked() && !hidden.remove(&kind) {
+            hidden.insert(kind);
+        }
+    }
+}
+
+/// The kinds to choose from, two in a row. Returns whether it changed.
+pub fn picker(ui: &mut Ui, t: &Theme, value: &mut RelationKind) -> bool {
+    let mut changed = false;
+    let width = ((ui.available_width() - 6.0) / 2.0).floor();
+    for pair in ALL.chunks(2) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for kind in pair.iter().copied() {
+                let on = *value == kind;
+                let (rect, r) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
+                let fill = if on {
+                    t.selection
+                } else if r.hovered() {
+                    t.hover
+                } else {
+                    t.raised
+                };
+                let edge = if on || r.has_focus() { t.accent } else { t.line };
+                ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+                let y = rect.center().y;
+                example(ui, kind, pos2(rect.left() + 10.0, y), color(t, kind));
+                let label = widgets::text(name(kind), 12.5, if on { 600.0 } else { 500.0 }, t.text);
+                widgets::paint_line(ui, rect.left() + 44.0, y, widgets::line(ui, label, width - 50.0));
+                r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name(kind)));
+                if r.clicked() && !on {
+                    (*value, changed) = (kind, true);
+                }
+            }
+        });
+    }
+    changed
+}
