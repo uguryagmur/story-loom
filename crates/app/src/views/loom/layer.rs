@@ -105,6 +105,12 @@ pub trait Layer {
     /// The names of its rows in `stage.head`: small widgets, already clipped.
     fn head(&mut self, _ui: &mut Ui, _cx: &mut Cx, _stage: &Stage) {}
 
+    /// What was clicked in the head since the last frame. The screen selects it, or lets go of
+    /// it if it is selected already.
+    fn picked(&mut self) -> Option<Target> {
+        None
+    }
+
     /// Buttons or options at the right end of the strip with the name.
     fn tools(&mut self, _ui: &mut Ui, _cx: &mut Cx) {}
 
