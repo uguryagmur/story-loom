@@ -17,6 +17,9 @@ use storyloom::{
     views::write::WriteView,
 };
 
+#[path = "write/looks.rs"]
+mod looks;
+
 type Ui = Harness<'static, Option<App>>;
 
 fn open_at(book: Book, size: Vec2) -> Ui {

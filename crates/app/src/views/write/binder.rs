@@ -337,7 +337,10 @@ impl Binder {
             && let Some(n) = r.number
         {
             let g = widgets::line(ui, widgets::text(widgets::number(n), 12.5, 500.0, t.muted), 40.0);
-            left = widgets::paint_line(ui, left, y, g) + 8.0;
+            // A 1 is narrow; the titles below each other begin at one line all the same.
+            let digits = "0".repeat(g.job.text.chars().count());
+            let wide = widgets::line(ui, widgets::text(digits, 12.5, 500.0, t.muted), 40.0).size().x;
+            left = widgets::paint_line(ui, left, y, g).max(left + wide) + 8.0;
         }
         let (size, weight) = if scene { (13.0, 450.0) } else { (13.0, 600.0) };
         let mut title = widgets::text(&name, size, weight, color);

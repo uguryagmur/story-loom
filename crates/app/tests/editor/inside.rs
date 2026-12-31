@@ -1,7 +1,6 @@
 //! Footnotes and tables: written, left, moved, undone.
 
 use super::*;
-use egui_kittest::kittest::NodeT;
 use std::sync::Arc;
 
 /// A paragraph with a footnote behind every “^”.
@@ -331,8 +330,7 @@ fn the_menu_of_the_right_button_works_inside() {
     let mut h = desk(vec![table(&["a|b", "c|d"], ""), noted("Son.^", &["qzxw"])]);
     let border = h.get_by_label("Column width").rect();
     right_click(&mut h, border.center_top() + vec2(60.0, 16.0));
-    // The entry has an icon in its name; “Table cell” is where she writes.
-    h.get_all_by_label_contains("Table").find(|n| n.accesskit_node().role() == Role::Button).unwrap().click();
+    h.get_by_role_and_label(Role::MenuItem, "Table").click();
     h.run();
     h.get_by_label("Insert row below").click();
     h.run();

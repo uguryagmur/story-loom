@@ -4,8 +4,9 @@ use super::{BINDER, INSPECTOR, Scope};
 use crate::{
     cx::Cx,
     editor::{Action, Editor, NOTE_KEY, SIGN, State, table_menu},
+    filter_bar::submenu,
     i18n::{msg, tr},
-    icons, images,
+    icons, images, mirror,
     theme::mix,
     widgets,
 };
@@ -265,7 +266,9 @@ fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, shape: Sh
             }
         }
         widgets::menu_line(ui, &t);
-        widgets::section(ui, &t, tr("Screenplay"));
+        Frame::new().inner_margin(Margin { left: 10, ..Margin::ZERO }).show(ui, |ui| {
+            widgets::section(ui, &t, tr("Screenplay"));
+        });
         for (screen, label) in SCREENS {
             let kind = ParaKind::Screen(screen);
             if widgets::menu_choice(ui, &t, "", tr(label), state.kind == kind).clicked() {
@@ -302,6 +305,15 @@ const ALIGNS: [(Align, &str, &str); 4] = [
     (Align::Center, icons::TEXT_ALIGN_CENTER, msg!("Centred##alignment of a paragraph")),
     (Align::Right, icons::TEXT_ALIGN_END, msg!("Right##alignment of a paragraph")),
 ];
+/// Left stays left in a mirrored window, which turns these icons round.
+fn align_icon(align: Align, mirrored: bool) -> &'static str {
+    let seen = match align {
+        Align::Left if mirrored => Align::Right,
+        Align::Right if mirrored => Align::Left,
+        other => other,
+    };
+    ALIGNS.iter().find(|a| a.0 == seen).map_or(icons::ALIGN_JUSTIFY, |a| a.1)
+}
 const HIGHLIGHTS: [(Highlight, &str); 4] = [
     (Highlight::Yellow, msg!("Yellow##colour of the text marker")),
     (Highlight::Green, msg!("Green##colour of the text marker")),
@@ -315,7 +327,7 @@ fn button(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: To
     let on = match tool {
         Tool::Style(s) => state.style.has(s),
         Tool::Align => {
-            icon = ALIGNS.iter().find(|a| a.0 == state.align).map_or(icon, |a| a.1);
+            icon = align_icon(state.align, mirror::on());
             state.align != Align::Auto
         }
         Tool::Highlight => state.highlight.is_some(),
@@ -343,16 +355,13 @@ fn items(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, tool: Too
     let (icon, name, shortcut) = looks(tool);
     match tool {
         Tool::Align | Tool::Highlight | Tool::Table => {
-            widgets::menu_line(ui, &t);
-            widgets::section(ui, &t, name);
-            match tool {
-                Tool::Align => aligns(ui, cx, editor, state),
-                Tool::Highlight => highlights(ui, cx, editor, state),
-                _ => {
-                    ui.add_enabled_ui(enabled(cx, editor, state, tool), |ui| table(ui, cx, editor));
-                }
-            }
-            widgets::menu_line(ui, &t);
+            ui.add_enabled_ui(enabled(cx, editor, state, tool), |ui| {
+                submenu(ui, &t, icon, name, |ui| match tool {
+                    Tool::Align => aligns(ui, cx, editor, state),
+                    Tool::Highlight => highlights(ui, cx, editor, state),
+                    _ => table(ui, cx, editor),
+                });
+            });
         }
         Tool::Style(s) if state.style.has(s) => {
             if widgets::menu_choice(ui, &t, icon, name, true).clicked() {
@@ -394,6 +403,7 @@ fn table(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
     if let Some((table, cell)) = editor.in_table(cx) {
         if let Some(change) = table_menu(ui, cx, &table, cell, cx.book.language.rtl()) {
             editor.apply(cx, Action::InTable(change));
+            ui.close();
         }
         return;
     }
@@ -432,9 +442,18 @@ fn table(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
 }
 
 fn aligns(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State) {
-    for (align, icon, name) in ALIGNS {
-        if widgets::menu_choice(ui, &cx.theme, icon, tr(name), state.align == align).clicked() {
+    for (align, _, name) in ALIGNS {
+        if widgets::menu_choice(
+            ui,
+            &cx.theme,
+            align_icon(align, mirror::on()),
+            tr(name),
+            state.align == align,
+        )
+        .clicked()
+        {
             editor.apply(cx, Action::Align(align));
+            ui.close();
         }
     }
 }
@@ -447,10 +466,12 @@ fn highlights(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State) {
         let dot = mix(t.highlight(color), t.text, 0.25);
         if widgets::menu_color(ui, &t, dot, tr(name), on).clicked() {
             editor.apply(cx, Action::Highlight(Some(color)));
+            ui.close();
         }
     }
     if widgets::menu_item(ui, &t, icons::X, tr("None##no colour of the text marker"), None).clicked() {
         editor.apply(cx, Action::Highlight(None));
+        ui.close();
     }
 }
 
@@ -503,6 +524,13 @@ mod tests {
         };
         add_image(&mut cx, &mut Editor::default(), name, bytes);
         commands
+    }
+
+    #[test]
+    fn left_is_left_in_a_mirrored_window() {
+        let icons = |mirrored| [Align::Left, Align::Right].map(|a| align_icon(a, mirrored));
+        assert_eq!(icons(false), [icons::TEXT_ALIGN_START, icons::TEXT_ALIGN_END]);
+        assert_eq!(icons(true), [icons::TEXT_ALIGN_END, icons::TEXT_ALIGN_START]);
     }
 
     #[test]

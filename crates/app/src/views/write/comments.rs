@@ -13,7 +13,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::{Layout as Flow, *};
-use loom_core::{CommentId, NodeId, TextRef};
+use loom_core::{CommentId, Language, NodeId, TextRef};
 use std::{collections::HashMap, rc::Rc};
 
 #[derive(Default)]
@@ -109,8 +109,8 @@ impl Comments {
                 n => count!(n, "{n} change by an editor", "{n} changes by an editor"),
             };
             let room = ui.available_width() - 94.0;
-            let line = widgets::line(ui, widgets::text(label, 12.5, 600.0, t.text), room);
-            ui.label(line);
+            let label = WidgetText::from(widgets::text(label, 12.5, 600.0, t.text));
+            ui.label(label.into_galley(ui, Some(TextWrapMode::Wrap), room, TextStyle::Body));
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                 ui.add_enabled_ui(self.changes > 0, |ui| {
                     let more = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("Keep all changes"), false);
@@ -150,7 +150,7 @@ impl Comments {
         let quote = cx.book.text(f.at)?.slice(f.range.clone()).plain().replace('\n', " ");
         let quote = quote.trim();
         let color = if comment.resolved { t.faint } else { t.muted };
-        let words = RichText::new(format!("“{quote}”")).font(FontId::new(13.5, serif_italic()));
+        let words = RichText::new(quoted(cx.book.language, quote)).font(FontId::new(13.5, serif_italic()));
         let r = ui.add(Label::new(words.color(color)).truncate().sense(Sense::click()));
         let r = r.on_hover_cursor(CursorIcon::PointingHand);
         r.widget_info(|| WidgetInfo::labeled(Role::Link, true, quote));
@@ -237,6 +237,16 @@ impl Comments {
     }
 }
 
+/// Words of the book in its own quotation marks, if they do not bring some along.
+fn quoted(language: Language, words: &str) -> String {
+    let q = language.quotes();
+    let marks = [q.open, q.inner_open, "“", "„", "«", "\"", "—"];
+    match marks.iter().any(|m| words.starts_with(m)) {
+        true => words.into(),
+        false => format!("{}{words}{}", q.open, q.close),
+    }
+}
+
 /// Goes to what an editor left next in the book, from any screen.
 pub fn go_on(ctx: &Context, cx: &mut Cx, forward: bool) {
     let all = remarks::from_editors(cx.book);
@@ -258,4 +268,20 @@ pub fn keep_all(cx: &mut Cx, scene: Option<NodeId>) {
     };
     let count = cx.edit("keep all changes", |b| remarks::keep_all(b, &found));
     cx.say(count!(count, "Kept {n} change.", "Kept {n} changes."));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_get_the_marks_of_the_book_only_once() {
+        assert_eq!(quoted(Language::German, "der Schlüssel"), "„der Schlüssel“");
+        assert_eq!(
+            quoted(Language::German, "„Es ging ihm nicht gut“, sagte Suna"),
+            "„Es ging ihm nicht gut“, sagte Suna"
+        );
+        assert_eq!(quoted(Language::Turkish, "ışık"), "“ışık”");
+        assert_eq!(quoted(Language::Russian, "— Нет"), "— Нет");
+    }
 }

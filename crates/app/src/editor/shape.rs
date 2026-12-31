@@ -29,6 +29,15 @@ pub struct Shaped {
     pub own: Vec<Range<usize>>,
     /// If the glyphs are not simply those of one character after the other.
     pub mixed: Option<Mixed>,
+    /// What a long paragraph was shaped in, for the next change.
+    pub runs: Vec<Arc<Run>>,
+}
+
+/// Some words of a long paragraph, shaped by themselves. Most of them are the same after a change,
+/// and shaping is what takes long in Arabic and Hindi.
+pub struct Run {
+    galley: Arc<Galley>,
+    clusters: Vec<Cluster>,
 }
 
 /// More about each character.
@@ -36,7 +45,7 @@ pub struct Mixed {
     pub levels: Vec<Level>,
     /// The first of the characters that share glyphs. It has them.
     pub owner: Vec<usize>,
-    /// Where its glyphs are on the endless line.
+    /// Where its glyphs are on the endless line of its [`Run`].
     pub place: Vec<f32>,
     /// The font has no italics for it.
     pub leans: Vec<bool>,
@@ -50,10 +59,11 @@ fn needs_care(c: char) -> bool {
             | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFE}' | NOTE | '\u{10800}'..='\u{11FFF}' | '\u{1E800}'..='\u{1EFFF}')
 }
 
-/// Shapes a paragraph. `note` is the number of its first footnote.
-pub fn shape(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize) -> Shaped {
+/// Shapes a paragraph. `note` is the number of its first footnote, `before` what it was shaped in
+/// before a change.
+pub fn shape(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize, before: &[Arc<Run>]) -> Shaped {
     if rtl || para.text.chars().any(needs_care) {
-        mixed(ctx, look, para, rtl, note)
+        mixed(ctx, look, para, rtl, note, before)
     } else {
         plain(ctx, look, para)
     }
@@ -122,7 +132,7 @@ fn plain(ctx: &Context, look: &Look, para: &Para) -> Shaped {
         }
         i = j;
     }
-    Shaped { galley, row, chars, starts: cluster_starts(&para.text), x, own, mixed: None }
+    Shaped { galley, row, chars, starts: cluster_starts(&para.text), x, own, mixed: None, runs: vec![] }
 }
 
 // --- Arabic, Hindi and footnotes -------------------------------------------------------
@@ -174,8 +184,30 @@ fn joins(chars: &[char], at: usize) -> bool {
     before.is_some_and(|c| letter(*c) && !ends.contains(*c)) && after.is_some_and(|c| letter(*c))
 }
 
-/// The paragraph in sections that can be shaped by themselves.
-fn job(
+/// From this many characters on a paragraph is shaped in several runs.
+const LONG: usize = 400;
+
+/// Where a run of a long paragraph begins: behind about every eighth space. The word in front of
+/// it decides, so that a change moves none of the others.
+fn cuts(chars: &[char]) -> Vec<bool> {
+    let mut out = vec![false; chars.len()];
+    if chars.len() < LONG {
+        return out;
+    }
+    let mut word = 0u32;
+    for (i, c) in chars.iter().enumerate().take(chars.len() - 1) {
+        if *c != ' ' {
+            word = (word ^ *c as u32).wrapping_mul(0x0100_0193);
+            continue;
+        }
+        out[i + 1] = (word >> 16).is_multiple_of(8) && chars[i + 1] != ' ';
+        word = 0;
+    }
+    out
+}
+
+/// The runs of the paragraph, in sections that can be shaped by themselves.
+fn jobs(
     look: &Look,
     para: &Para,
     chars: &[char],
@@ -183,7 +215,7 @@ fn job(
     levels: &[Level],
     apart: f32,
     note: usize,
-) -> (LayoutJob, Vec<Section>) {
+) -> Vec<(LayoutJob, Vec<Section>)> {
     let mut styles: Vec<(usize, Style)> = vec![];
     let mut count = 0;
     for (range, format) in para.segments() {
@@ -206,6 +238,8 @@ fn job(
         _ => Way::Plain,
     };
 
+    let cuts = cuts(chars);
+    let mut done = vec![];
     let mut job = endless();
     let mut sections = vec![];
     let mut notes = note..;
@@ -213,10 +247,14 @@ fn job(
         let to = styles.get(n + 1).map_or(chars.len(), |s| s.0);
         let mut at = *from;
         while at < to {
+            if cuts[at] && starts[at] {
+                done.push((std::mem::replace(&mut job, endless()), std::mem::take(&mut sections)));
+            }
             let own = way(at, *style);
             let goes_on = |i: &usize| {
                 !starts[*i]
-                    || (way(*i, *style) == own
+                    || (!cuts[*i]
+                        && way(*i, *style) == own
                         && levels[*i] == levels[at]
                         && !matches!(own, Way::Note | Way::Alone))
             };
@@ -257,7 +295,8 @@ fn job(
             at = end;
         }
     }
-    (job, sections)
+    done.push((job, sections));
+    done
 }
 
 /// Glyphs that belong together, in the order in which egui sets them.
@@ -307,32 +346,82 @@ fn clusters(row: &mut Row, apart: f32) -> Vec<Cluster> {
     out
 }
 
-fn mixed(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize) -> Shaped {
+impl Run {
+    fn new(ctx: &Context, job: LayoutJob, apart: f32) -> Self {
+        let mut galley = (*ctx.fonts_mut(|f| f.layout_job(job))).clone();
+        let clusters = clusters(Arc::make_mut(&mut galley.rows[0].row), apart);
+        Self { galley: Arc::new(galley), clusters }
+    }
+    fn row(&self) -> &Row {
+        &self.galley.rows[0].row
+    }
+}
+
+/// All glyphs in one row, each run where its own line begins.
+fn together(runs: &[Arc<Run>]) -> Option<Row> {
+    let (first, others) = runs.split_first()?;
+    let mut all = first.row().clone();
+    for run in others {
+        let row = run.row();
+        let vertices = all.visuals.mesh.vertices.len() as u32;
+        all.glyphs.extend(row.glyphs.iter().map(|g| {
+            let mut g = *g;
+            g.first_vertex += vertices;
+            g
+        }));
+        all.visuals.mesh.append_ref(&row.visuals.mesh);
+    }
+    all.visuals.glyph_vertex_range.end = all.visuals.mesh.vertices.len();
+    Some(all)
+}
+
+fn mixed(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize, before: &[Arc<Run>]) -> Shaped {
     let chars: Vec<char> = para.text.chars().collect();
     let starts = cluster_starts(&para.text);
     let by_byte = bidi::levels(&para.text, rtl);
     let levels: Vec<Level> = para.text.char_indices().map(|(i, _)| by_byte[i]).collect();
     // More than any glyph is moved from its place, in whole pixels.
     let apart = look.px(look.size(para.kind) * 5.0);
-    let (job, sections) = job(look, para, &chars, &starts, &levels, apart, note);
+    let jobs = match chars.is_empty() {
+        true => vec![],
+        false => jobs(look, para, &chars, &starts, &levels, apart, note),
+    };
     // Small capitals and the names of a screenplay are shaped as other letters than those written.
     let mut shown = chars.clone();
-    for (s, section) in sections.iter().zip(&job.sections) {
-        if !matches!(s.way, Way::Arabic | Way::Note) {
-            let letters = job.text[section.byte_range.as_usize()].chars();
-            shown[s.from..s.from + s.len].iter_mut().zip(letters).for_each(|(to, c)| *to = c);
+    for (job, sections) in &jobs {
+        for (s, section) in sections.iter().zip(&job.sections) {
+            if !matches!(s.way, Way::Arabic | Way::Note) {
+                let letters = job.text[section.byte_range.as_usize()].chars();
+                shown[s.from..s.from + s.len].iter_mut().zip(letters).for_each(|(to, c)| *to = c);
+            }
         }
     }
-    let galley = (!chars.is_empty()).then(|| ctx.fonts_mut(|f| f.layout_job(job)));
-    let mut row = galley.as_ref().map(|g| (*g.rows[0].row).clone());
-    let clusters = row.as_mut().map_or(vec![], |r| clusters(r, apart));
+    // What was there before is found in the same order.
+    let mut next = 0;
+    let mut run = |job: LayoutJob| {
+        let found = before[next..].iter().position(|r| *r.galley.job == job);
+        let Some(i) = found else { return Arc::new(Run::new(ctx, job, apart)) };
+        next += i + 1;
+        before[next - 1].clone()
+    };
+    let (runs, sections): (Vec<_>, Vec<_>) = jobs.into_iter().map(|(job, s)| (run(job), s)).unzip();
 
     let n = chars.len();
     let mut width = vec![0.0; n];
     let mut own = vec![0..0; n];
     let mut m = Mixed { levels, owner: (0..n).collect(), place: vec![0.0; n], leans: vec![false; n] };
-    let mut rest = &clusters[..];
-    for (s, Section { from, len, way, leans }) in sections.iter().enumerate() {
+    let mut base = 0;
+    let of_runs = runs.iter().zip(&sections).flat_map(|(run, sections)| {
+        let glyphs = base;
+        base += run.row().glyphs.len();
+        sections.iter().enumerate().map(move |(s, section)| (run, glyphs, s, section))
+    });
+    let mut rest = &[][..];
+    for (run, glyphs, s, Section { from, len, way, leans }) in of_runs {
+        if s == 0 {
+            rest = &run.clusters[..];
+        }
+        let moved = |c: &Cluster| c.glyphs.start + glyphs..c.glyphs.end + glyphs;
         let (these, later) = rest.split_at(rest.iter().take_while(|c| c.section == s).count());
         rest = later;
         let mut in_text: Vec<&Cluster> = these.iter().filter(|c| c.chr != ARABIC).collect();
@@ -356,14 +445,15 @@ fn mixed(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize) -> Sha
                 true => at = seen,
                 false if k > 0 => {
                     let o: &mut Range<usize> = &mut own[at];
-                    *o = o.start.min(c.glyphs.start)..o.end.max(c.glyphs.end);
+                    let glyphs = moved(c);
+                    *o = o.start.min(glyphs.start)..o.end.max(glyphs.end);
                     m.place[at] = c.x.min(m.place[at]);
                     width[at] += c.width;
                     continue;
                 }
                 false => {}
             }
-            (own[at], m.place[at], width[at], m.leans[at]) = (c.glyphs.clone(), c.x, c.width, *leans);
+            (own[at], m.place[at], width[at], m.leans[at]) = (moved(c), c.x, c.width, *leans);
         }
         // Characters that share glyphs, as in a ligature, share their width.
         let mut at = *from;
@@ -385,5 +475,7 @@ fn mixed(ctx: &Context, look: &Look, para: &Para, rtl: bool, note: usize) -> Sha
         sum += w;
         x.push(sum);
     }
-    Shaped { galley, row, chars, starts, x, own, mixed: Some(m) }
+    let (galley, row) = (runs.first().map(|r| r.galley.clone()), together(&runs));
+    let runs = if runs.len() > 1 { runs } else { vec![] };
+    Shaped { galley, row, chars, starts, x, own, mixed: Some(m), runs }
 }

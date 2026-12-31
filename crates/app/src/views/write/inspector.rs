@@ -87,15 +87,12 @@ fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: &BTreeSet<String>) {
         &mut b.node_mut(id).synopsis
     });
     if scene {
-        ui.columns(2, |ui| {
-            for (ui, name) in ui.iter_mut().zip([tr("Status##how far a scene is"), tr("Date in the story")]) {
-                // A column would spread a long name over its whole width.
-                ui.with_layout(Flow::top_down(Align::Min), |ui| widgets::section(ui, &t, name));
-            }
-        });
-        ui.columns(2, |ui| {
-            status(&mut ui[0], cx, id);
-            cx.field(&mut ui[1], "date", tr("Day 2, winter…"), |b| Some(&mut b.node_mut(id).when));
+        let names = [tr("Status##how far a scene is"), tr("Date in the story")];
+        let shares = shares(ui, widgets::status_name(cx.book.node(id).status), names[1]);
+        pair(ui, shares, |ui, i| widgets::section(ui, &t, names[i]));
+        pair(ui, shares, |ui, i| match i {
+            0 => status(ui, cx, id),
+            _ => _ = cx.field(ui, "date", tr("Day 2, winter…"), |b| Some(&mut b.node_mut(id).when)),
         });
         let people = summary::people(cx.book, id);
         group::show(ui, &t, "people", tr("People and place"), true, &people, |ui| {
@@ -161,6 +158,29 @@ fn long_field(
     if r.lost_focus() {
         cx.history.end_run();
     }
+}
+
+/// Half of the width for each of the two fields, unless the status or the name of the date is long.
+fn shares(ui: &Ui, status: &str, date: &str) -> [f32; 2] {
+    let wide = |s, size, weight| {
+        let text = widgets::text(s, size, weight, Color32::PLACEHOLDER);
+        widgets::line(ui, text, f32::INFINITY).size().x.ceil() + 1.0
+    };
+    let room = ui.available_width() - ui.spacing().item_spacing.x;
+    // The arrow of the menu and the space around the words need the rest.
+    let most = room - (wide(status, 13.0, 500.0) + 34.0).max(room * 0.4);
+    let second = wide(date, 11.5, 600.0).max(room * 0.5).min(most);
+    [room - second, second]
+}
+fn pair(ui: &mut Ui, shares: [f32; 2], mut add: impl FnMut(&mut Ui, usize)) {
+    ui.horizontal_top(|ui| {
+        for (i, width) in shares.into_iter().enumerate() {
+            ui.allocate_ui_with_layout(vec2(width, 0.0), Flow::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                add(ui, i);
+            });
+        }
+    });
 }
 
 fn status(ui: &mut Ui, cx: &mut Cx, id: NodeId) {

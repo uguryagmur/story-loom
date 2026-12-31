@@ -17,15 +17,20 @@ impl Find {
         let field = widgets::field(ui, tr("Replace with"), tr("Replace with"), &mut self.with).id;
         self.with_field = Some(field);
         let scene = self.scene(cx, editor);
-        // Side by side, or one below the other where the words are too long for that.
+        // Side by side, closer where the words are long, or one below the other.
         let labels = [tr("Replace##verb"), tr("In this scene"), tr("All…##replace every match")];
         let width =
             |l: &str| widgets::line(ui, widgets::text(l, 13.5, 500.0, t.text), f32::INFINITY).size().x;
-        let padding = 2.0 * ui.spacing().button_padding.x + 8.0;
-        let fits = labels.iter().map(|l| width(l) + padding).sum::<f32>() <= ui.available_width();
+        let words = labels.iter().map(|l| width(l)).sum::<f32>() + 3.0 * 8.0;
+        let room = (ui.available_width() - words) / 6.0;
+        let padding = ui.spacing().button_padding.x.min(room);
+        let fits = padding >= 6.0;
         let row = if fits { Layout::left_to_right(Align::Center) } else { Layout::top_down(Align::Min) };
         ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), row, |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+            if fits {
+                ui.spacing_mut().button_padding.x = padding;
+            }
             ui.add_enabled_ui(self.results.count > 0, |ui| {
                 let this = widgets::secondary(ui, &t, "", labels[0]);
                 if this.on_hover_text(tr("Replace this match and go to the next one")).clicked() || enter {

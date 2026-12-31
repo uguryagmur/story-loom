@@ -124,6 +124,9 @@ fn rail_button(ui: &mut Ui, height: f32, icon: &str, label: &'static str, on: bo
     r
 }
 
+/// The least that is left for the shelf and the title beside a long message.
+const TITLE: f32 = 150.0;
+
 /// Returns whether the author wants to know more about a failed save.
 pub fn top(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
     let t = cx.theme;
@@ -181,9 +184,11 @@ fn title(ui: &mut Ui, cx: &mut Cx) {
     };
     const END: f32 = 26.0;
     let room = ui.available_width() - END - 8.0;
-    let share = if series.is_some() { room * 0.6 } else { room };
+    // Two names cut to a few letters each say less than one.
+    let both = series.is_some() && room > 190.0;
+    let share = if both { room * 0.6 } else { room };
     let first = widgets::line(ui, widgets::title(main.0, 17.0, main.1), share);
-    let second = series.is_some().then(|| {
+    let second = both.then(|| {
         let rest = (room - first.size().x - 34.0).max(20.0);
         widgets::line(ui, widgets::text(&book, 13.5, 500.0, t.muted), rest)
     });
@@ -261,7 +266,7 @@ fn go_to(cx: &mut Cx, volume: NodeId) {
 
 fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
     let t = cx.theme;
-    let quiet = |icon: &str, s: &str| widgets::text(format!("{icon} {s}"), 12.0, 500.0, t.muted);
+    let quiet = |icon: &str, s: &str| widgets::text(format!("{icon}  {s}"), 12.0, 500.0, t.muted);
     match state {
         SaveState::Saved { place } => {
             let r = ui.label(quiet(icons::CHECK, tr("Saved##everything is on the disk")));
@@ -277,10 +282,14 @@ fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
         SaveState::NotSaved { why } => {
             let label = tr!("Not saved: {why}", why = why);
             let text = format!("{}  {label}", icons::TRIANGLE_ALERT);
-            let b = Button::new(widgets::text(text, 12.5, 600.0, t.raised)).fill(t.danger);
-            let r = ui.add(b.stroke(Stroke::NONE).truncate());
+            // Whatever it says, the title keeps its place.
+            let room = (ui.available_width() - TITLE).max(120.0);
+            let line = widgets::line(ui, widgets::text(text, 12.5, 600.0, t.raised), room);
+            let hint =
+                if line.elided { format!("{label}\n{}", tr("What to do")) } else { tr("What to do").into() };
+            let r = ui.add(Button::new(line).fill(t.danger).stroke(Stroke::NONE));
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-            r.on_hover_text(tr("What to do")).clicked()
+            r.on_hover_text(hint).clicked()
         }
     }
 }

@@ -6,8 +6,9 @@
 
 use super::{
     grid::Grid,
-    layout::{Look, lay},
+    layout::{Look, lay_again},
     line::Laid,
+    shape::Run,
 };
 use crate::cx::Cx;
 use eframe::egui::{Color32, Context, FontId, Galley, vec2};
@@ -40,6 +41,8 @@ pub struct Slot {
     laid: Option<Arc<Laid>>,
     /// The table as it was set last; most of its cells are the same after a change.
     grid: Option<Arc<Grid>>,
+    /// The same for the words of a long paragraph.
+    runs: Vec<Arc<Run>>,
     pub misspelled: Option<Arc<[Range<usize>]>>,
     /// The same for the paragraphs of the cells.
     pub in_cells: HashMap<(usize, usize, usize), Words>,
@@ -57,9 +60,14 @@ impl Slot {
             height,
             laid: None,
             grid: None,
+            runs: vec![],
             misspelled: None,
             in_cells: HashMap::new(),
         }
+    }
+    /// Forgets how it was set.
+    fn unset(&mut self) {
+        (self.laid, self.grid, self.runs) = (None, None, vec![]);
     }
     fn full(&self) -> f32 {
         self.top + self.height
@@ -89,6 +97,7 @@ impl Piece {
         if old.len() == fresh.len() {
             for (slot, was) in self.slots[old.clone()].iter_mut().zip(before) {
                 slot.grid = was.grid;
+                slot.runs = was.laid.map_or(was.runs, |l| l.runs.clone());
             }
         }
         self.arrange(look, head);
@@ -192,7 +201,7 @@ impl Flow {
         // theme changes. Our lines point into it, so a new marker means they must be set again.
         let marker = ctx.fonts_mut(|f| f.layout_no_wrap("m".into(), FontId::default(), Color32::PLACEHOLDER));
         if self.marker.as_ref().is_some_and(|m| !Arc::ptr_eq(m, &marker)) {
-            self.slots().for_each(|s| (s.laid, s.grid) = (None, None));
+            self.slots().for_each(Slot::unset);
         }
         self.marker = Some(marker);
 
@@ -215,7 +224,8 @@ impl Flow {
                 let head = self.head(i);
                 let p = &mut self.pieces[i];
                 for s in &mut p.slots {
-                    (s.laid, s.grid, s.height) = (None, None, look.estimate(&s.para));
+                    s.unset();
+                    s.height = look.estimate(&s.para);
                 }
                 p.arrange(&look, head);
             }
@@ -328,7 +338,7 @@ impl Flow {
         let para = preedit.as_ref().unwrap_or(&slot.para);
         let grid = para.table.as_ref().map(|t| Arc::new(Grid::new(ctx, &look, t, slot.grid.as_deref())));
         slot.grid.clone_from(&grid);
-        let laid = Arc::new(lay(ctx, &look, para, slot.first, slot.note, image, grid));
+        let laid = Arc::new(lay_again(ctx, &look, para, (slot.first, slot.note), image, grid, &slot.runs));
         (slot.height, slot.laid) = (laid.height, Some(laid.clone()));
         self.laid += 1;
         Some(laid)
@@ -401,7 +411,7 @@ impl Flow {
             }
         }
         if self.laid > self.shown.len() + KEEP {
-            self.slots().for_each(|s| (s.laid, s.grid) = (None, None));
+            self.slots().for_each(Slot::unset);
             for s in std::mem::take(&mut self.shown) {
                 if let Some(slot) = self.slot(s.at) {
                     (slot.laid, slot.grid) = (Some(s.laid.clone()), s.laid.grid.clone());
