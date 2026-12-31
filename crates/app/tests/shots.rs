@@ -3,12 +3,13 @@
 
 use eframe::egui::{Vec2, vec2};
 use egui_kittest::Harness;
-use loom_core::Rgb;
+use loom_core::{Language, Rgb};
 use std::path::{Path, PathBuf};
 use storyloom::{
     app::App,
     clock,
     cx::View,
+    fonts,
     prefs::{Prefs, Recent},
     sample,
     session::Session,
@@ -53,10 +54,23 @@ fn shelf(theme: ThemeKind, books: usize) -> Prefs {
     Prefs { theme, author: "Defne Aydın".into(), recent: recent.collect(), ..Prefs::default() }
 }
 
-/// Set SHOTS=board,map to take only some of them.
+/// SHOTS=board,map takes only some of them, and MENUS=de,ar,ja takes them in other languages, also
+/// in the smallest window: target/shots/de/board-dark.png, board-small.png.
 #[test]
 #[ignore = "writes pictures instead of checking anything"]
 fn all_screens() {
+    fonts::fix(include_bytes!("../../../assets/test-fonts/cjk.otf"));
+    let Ok(menus) = std::env::var("MENUS") else { return screens("", None) };
+    for code in menus.split(',') {
+        let language = Language::ALL.into_iter().find(|l| l.code() == code).expect("a language");
+        std::fs::create_dir_all(folder().join(code)).unwrap();
+        screens(&format!("{code}/"), Some(language));
+    }
+}
+
+fn screens(to: &str, menus: Option<Language>) {
+    const WIDE: Vec2 = vec2(1280.0, 800.0);
+    const SMALL: Vec2 = vec2(820.0, 560.0);
     let only = std::env::var("SHOTS").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|o| name.starts_with(o));
     let views = [
@@ -73,21 +87,27 @@ fn all_screens() {
     for (theme, suffix) in
         [(ThemeKind::Light, "light"), (ThemeKind::Dark, "dark"), (ThemeKind::Parchment, "parchment")]
     {
+        let shelf = |books| Prefs { interface: menus, ..shelf(theme, books) };
         for (name, view) in views {
             if wanted(name) {
-                let book = if name == "loom" { sample::series() } else { sample::book() };
-                let mut s = Session::new(book, None, None);
-                s.nav.view = view;
-                let prefs = Prefs { theme, ..Prefs::default() };
-                shoot(&format!("{name}-{suffix}"), vec2(1280.0, 800.0), prefs, Some(s));
+                let session = || {
+                    let book = if name == "loom" { sample::series() } else { sample::book() };
+                    let mut s = Session::new(book, None, None);
+                    s.nav.view = view;
+                    Some(s)
+                };
+                let prefs = Prefs { theme, interface: menus, ..Prefs::default() };
+                shoot(&format!("{to}{name}-{suffix}"), WIDE, prefs.clone(), session());
+                if menus.is_some() && theme == ThemeKind::Light {
+                    shoot(&format!("{to}{name}-small"), SMALL, prefs, session());
+                }
             }
         }
         if wanted("home") {
             for books in [0, 1, 20] {
-                let name = format!("home-{books}-{suffix}");
-                shoot(&name, vec2(1280.0, 800.0), shelf(theme, books), None);
+                shoot(&format!("{to}home-{books}-{suffix}"), WIDE, shelf(books), None);
             }
-            shoot(&format!("home-small-{suffix}"), vec2(820.0, 560.0), shelf(theme, 2), None);
+            shoot(&format!("{to}home-small-{suffix}"), SMALL, shelf(2), None);
         }
     }
 }

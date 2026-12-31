@@ -95,6 +95,7 @@ tools/coverage.sh                          # fails below the agreed share
 tools/check-offline.sh
 cargo clippy --workspace --all-targets
 SHOTS=loom cargo test -p storyloom --test shots -- --ignored   # pictures in target/shots
+MENUS=de,ar,ja SHOTS=loom cargo test …                         # with the menus in other languages
 cargo check -p storyloom --target aarch64-apple-darwin         # and x86_64-pc-windows-msvc
 ```
 
