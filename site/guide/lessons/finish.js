@@ -378,7 +378,7 @@ export function book({ play, woven, names }) {
     all ? el("a.button", { href: "index.html#download" }, "Begin your book")
       : el("a.button", { href: `#${names.find((n) => !woven.has(n))}` }, "To the next thread", icon("arrow-right")));
   // Drawn by the first page: there its threads end in the same book.
-  const bound = all ? el("img.bound", { src: "images/book.svg", width: 975, height: 735, alt: "" }) : "";
+  const bound = all ? el("img.bound", { src: "images/book.webp", width: 1560, height: 1176, alt: "" }) : "";
   const app = el("div.finale", {}, tome, bound, words);
   return {
     app,

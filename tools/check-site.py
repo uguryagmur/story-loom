@@ -18,7 +18,7 @@ HOME = "https://storyloom.uguryagmur.com/"
 LINKS = ("https://github.com/uguryagmur/story-loom", HOME)
 VOID = {"meta", "link", "img", "input", "br", "hr"}
 # A page with its largest pictures and all it loads later.
-LARGEST = {"index.html": 1_500_000, "guide.html": 700_000}
+LARGEST = {"index.html": 1_600_000, "guide.html": 700_000}
 # The guide has a lesson for every screen. Its own scripts and styles, plain and packed.
 GUIDE, PACKED = 190_000, 60_000
 

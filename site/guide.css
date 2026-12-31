@@ -551,8 +551,9 @@ input[type="range"]::-moz-range-thumb { width: 15px; height: 15px; border-radius
 .folds .half p { gap: 7px; height: 4px; } .folds .half i { background: color-mix(in srgb, var(--thread) 34%, #6d675a); border-radius: 3px; transition-delay: 0s, calc(0.9s + var(--n) * 60ms), 0.6s; }
 /* The book of the first page takes its place, where the golden cover has come to lie. */
 .tome, .bound { grid-area: 1 / 1; }
-.bound { width: 100%; height: 100%; min-height: 0; object-fit: contain; opacity: 0; transform: scale(0.94); transition: opacity 1.3s, transform 1.9s cubic-bezier(0.2, 0, 0.1, 1); }
-.bookish .bound { opacity: 1; transform: none; }
+/* The picture has the green of the first page around the book: only what is lighter than this page counts. */
+.bound { width: 100%; height: 100%; min-height: 0; object-fit: contain; pointer-events: none; mix-blend-mode: lighten; mask-image: radial-gradient(closest-side, #000 62%, transparent); opacity: 0; transform: translateY(-9%) scale(1.42); transition: opacity 1.3s, transform 1.9s cubic-bezier(0.2, 0, 0.1, 1); }
+.bookish .bound { opacity: 1; transform: translateY(-9%) scale(1.56); }
 .bookish .tome { opacity: 0; transition-delay: 0.5s; }
 .closing { display: grid; gap: 8px; justify-items: center; text-align: center; color: var(--mist); }
 .finale .big { margin: 0; } .finale .button { margin-top: 10px; display: inline-flex; gap: 9px; align-items: center; color: var(--deep); }
