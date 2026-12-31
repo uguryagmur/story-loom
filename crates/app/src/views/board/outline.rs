@@ -7,8 +7,8 @@ use super::{
     columns::{Column, Columns, TITLE},
     desk::{self, Desk},
     fields::{self, Field, Look},
-    rows::{self, Row},
 };
+use crate::tree::{self, Row};
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
@@ -32,6 +32,7 @@ pub struct Outline {
 
 fn height(kind: NodeKind) -> f32 {
     match kind {
+        NodeKind::Volume => 54.0,
         NodeKind::Part => 46.0,
         NodeKind::Chapter => 40.0,
         NodeKind::Scene => 48.0,
@@ -44,7 +45,7 @@ impl Outline {
         if desk.reveal {
             self.open_around(rows, cx.nav.node);
         }
-        let shown = rows::unfolded(rows, &self.closed);
+        let shown = tree::unfolded(rows, &self.closed);
         let area = ui.available_rect_before_wrap();
         if desk.listen(ui, area, tr("Outline")) {
             self.arrows(ui, cx, desk, &shown);
@@ -70,7 +71,7 @@ impl Outline {
             let origin = ui.min_rect().min;
             table.left = origin.x;
             if std::mem::take(&mut desk.reveal)
-                && let Some(i) = cx.nav.node.and_then(|id| rows::find(&shown, id))
+                && let Some(i) = cx.nav.node.and_then(|id| tree::find(&shown, id))
             {
                 let x = view.x_range();
                 let y = origin.y + tops[i]..=origin.y + tops[i + 1];
@@ -92,7 +93,7 @@ impl Outline {
     }
 
     fn open_around(&mut self, rows: &[Row], id: Option<NodeId>) {
-        let mut at = id.and_then(|id| rows::find(rows, id)).and_then(|i| rows[i].up);
+        let mut at = id.and_then(|id| tree::find(rows, id)).and_then(|i| rows[i].up);
         while let Some(i) = at {
             self.closed.remove(&rows[i].id);
             at = rows[i].up;
@@ -103,7 +104,7 @@ impl Outline {
 
     fn arrows(&mut self, ui: &Ui, cx: &mut Cx, desk: &mut Desk, shown: &[Row]) {
         let press = |k| ui.input_mut(|i| i.consume_key(Modifiers::NONE, k));
-        let at = cx.nav.node.and_then(|id| rows::find(shown, id));
+        let at = cx.nav.node.and_then(|id| tree::find(shown, id));
         let mut go = None;
         if press(Key::ArrowDown) {
             go = Some(at.map_or(0, |i| i + 1));
@@ -162,11 +163,12 @@ impl Outline {
         let id = Id::unique(("outline", r.id));
         let resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
         let selected = cx.nav.node == Some(r.id);
-        let name = rows::name(&node, r.number);
+        let name = tree::name(cx.book, r.id, r.number);
         resp.widget_info(|| WidgetInfo::selected(Role::Row, true, selected, &name));
         let hovered = ui.rect_contains_pointer(rect) && desk.drag.is_none();
 
         let mut fill = match r.kind {
+            NodeKind::Volume => mix(t.hover, t.line, 0.5),
             NodeKind::Part => t.hover,
             NodeKind::Chapter => mix(t.raised, t.hover, 0.6),
             NodeKind::Scene => t.raised,
@@ -242,7 +244,7 @@ impl Outline {
 
         let id = Id::unique(("outline", r.id)).with(column.name());
         let resp = ui.interact(cell, id, Sense::CLICK);
-        let name = rows::name(node, r.number);
+        let name = tree::name(cx.book, r.id, r.number);
         resp.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Cell, true, format!("{}: {name}", column.name()));
             info.current_text_value = Some(match column {
@@ -326,7 +328,7 @@ impl Outline {
         let t = cx.theme;
         let y = cell.center().y;
         let mut x = title_left(r, cell);
-        let name = rows::name(node, r.number);
+        let name = tree::name(cx.book, r.id, r.number);
         if r.kind != NodeKind::Scene {
             let at = Rect::from_center_size(pos2(x - 11.0, y), vec2(22.0, 26.0));
             let c = ui.interact(at, Id::unique(("outline-fold", r.id)), Sense::CLICK);
@@ -370,6 +372,7 @@ impl Outline {
         let color =
             if node.exclude || node.title.is_empty() && r.number.is_none() { t.muted } else { t.text };
         let text = match r.kind {
+            NodeKind::Volume => widgets::title(&name, 20.0, color),
             NodeKind::Part => widgets::title(&name, 17.0, color),
             NodeKind::Chapter => widgets::text(&name, 13.5, 650.0, color),
             NodeKind::Scene => widgets::text(&name, 13.5, 500.0, color),
@@ -396,7 +399,7 @@ impl Outline {
     ) {
         let Some(edit) = desk.edit else { return };
         let place = table.places.iter().find(|p| p.column == Column::Text(edit.field));
-        let row = rows::find(shown, edit.id);
+        let row = tree::find(shown, edit.id);
         let (Some(place), Some(i)) = (place, row) else {
             if !edit.focus || place.is_none() {
                 desk.finish_edit(cx);
@@ -450,7 +453,7 @@ impl Outline {
         let title = table.cell(&table.places[0], table.view.y_range());
         let level = (p.x - title.left()) / INDENT - 1.0;
         let inside = table.view.expand(16.0).contains(p);
-        let drop = inside.then(|| rows::drop_at(shown, id, over as f32 + part, level)).flatten();
+        let drop = inside.then(|| tree::drop_at(shown, id, over as f32 + part, level)).flatten();
         let drop = drop.filter(|d| !d.stays);
         if released {
             if let Some(d) = drop {
@@ -474,8 +477,8 @@ impl Outline {
                 ui.painter().hline(x + 7.0..=table.view.right() - 4.0, y, stroke);
             }
         }
-        if let Some(r) = rows::find(shown, id).map(|i| shown[i]) {
-            desk::ghost(ui.ctx(), &t, p, rows::name(cx.book.node(id), r.number));
+        if let Some(r) = tree::find(shown, id).map(|i| shown[i]) {
+            desk::ghost(ui.ctx(), &t, p, tree::name(cx.book, id, r.number));
         }
     }
 
@@ -548,8 +551,10 @@ fn footer(ui: &mut Ui, cx: &Cx, table: &Table, area: Rect, total: Total) {
                 widgets::paint_line(ui, cell.right() - PAD - n.size().x, y, n);
             }
             Column::Text(Field::Goal) => {
-                let own = cx.book.goals.book_words.filter(|_| !table.filtered);
-                goal_bar(ui, &t, total.words, own.map_or(total.goal, |g| g as usize), cell);
+                let goals = cx.book.volumes().iter().filter_map(|v| cx.book.node(*v).word_goal);
+                let own = goals.map(|g| g as usize).sum::<usize>();
+                let own = if table.filtered || own == 0 { total.goal } else { own };
+                goal_bar(ui, &t, total.words, own, cell);
             }
             TITLE => {
                 let name = widgets::text(name, 13.0, 650.0, t.text);

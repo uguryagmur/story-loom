@@ -84,7 +84,7 @@ impl Timer {
 
 impl Session {
     pub fn new(book: Book, path: Option<PathBuf>, saver: Option<Saver>) -> Self {
-        let nav = Nav { node: book.scenes().first().copied(), ..Nav::default() };
+        let nav = Nav::at(book.scenes().first().copied());
         let mut counts = Counts::default();
         Self {
             speller: Speller::new(book.language),

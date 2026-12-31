@@ -1,5 +1,6 @@
 //! Go anywhere and do anything by typing a few letters.
 
+use crate::tree::{Titled, titles};
 use crate::{
     cx::{Command, Cx, View},
     i18n::tr,
@@ -8,8 +9,7 @@ use crate::{
     widgets::{self, line, paint_line, text},
 };
 use eframe::egui::*;
-use loom_core::{Book, Language, NodeId, NodeKind, SheetId, SheetKind, lang};
-use std::collections::HashMap;
+use loom_core::{Language, NodeId, NodeKind, SheetId, SheetKind, lang};
 
 const HEIGHT: f32 = 38.0;
 /// How many actions are remembered.
@@ -197,46 +197,6 @@ impl Palette {
 // --- what can be found ---------------------------------------------------------------------
 
 /// The title of a part, chapter or scene, and of the chapter it is in.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Titled {
-    /// The title, or what stands for it: "Chapter 3", "Untitled scene".
-    pub name: String,
-    /// The chapter around a scene; the part, if it is in none. Empty at the top.
-    pub up: String,
-}
-
-/// The titles of everything in the manuscript, chapters numbered as the reader sees them.
-pub(crate) fn titles(book: &Book) -> HashMap<NodeId, Titled> {
-    let mut out = HashMap::new();
-    let mut path: Vec<(bool, String)> = vec![];
-    let (mut parts, mut chapters) = (0, 0);
-    for (depth, id) in book.walk() {
-        let n = book.node(id);
-        path.truncate(depth);
-        let hidden = n.exclude || path.last().is_some_and(|p| p.0);
-        let number = |count: &mut usize, name, without: &str| {
-            if hidden {
-                return without.to_owned();
-            }
-            *count += 1;
-            format!("{name} {count}")
-        };
-        let stands = match n.kind {
-            NodeKind::Part => number(&mut parts, tr("Part"), tr("Untitled part")),
-            NodeKind::Chapter if book.is_numbered(id) => {
-                number(&mut chapters, tr("Chapter"), tr("Untitled chapter"))
-            }
-            NodeKind::Chapter => tr("Untitled chapter").into(),
-            NodeKind::Scene => tr("Untitled scene").into(),
-        };
-        let name = if n.title.trim().is_empty() { stands } else { n.title.clone() };
-        let up = path.last().map(|p| p.1.clone()).unwrap_or_default();
-        path.push((hidden, name.clone()));
-        out.insert(id, Titled { name, up });
-    }
-    out
-}
-
 fn entries(cx: &Cx) -> Vec<Entry> {
     let mut out = actions(cx);
     let mut push = |icon, name: &str, detail: String, target| {
@@ -251,8 +211,9 @@ fn entries(cx: &Cx) -> Vec<Entry> {
         });
     };
     let titles = titles(cx.book);
-    for (_, id) in cx.book.walk() {
+    for (_, id) in cx.book.outline() {
         let (icon, kind) = match cx.book.node(id).kind {
+            NodeKind::Volume => (icons::BOOK_UP, tr("Book")),
             NodeKind::Part => (icons::BOOKMARK, tr("Part")),
             NodeKind::Chapter => (icons::BOOK_OPEN, tr("Chapter")),
             NodeKind::Scene => (icons::FILE_TEXT, tr("Scene")),
@@ -281,6 +242,7 @@ fn actions(cx: &Cx) -> Vec<Entry> {
     let mut all = vec![
         (Add(NodeKind::Scene), icons::FILE_PLUS, tr("New scene"), key(Key::N), "add"),
         (Add(NodeKind::Chapter), icons::PLUS, tr("New chapter"), shift(Key::N), "add"),
+        (Add(NodeKind::Volume), icons::LIBRARY, tr("New book in this series"), None, "add volume"),
         (AddCharacter, icons::USER_PLUS, tr("New character"), None, "add person"),
         (Find, icons::SEARCH, tr("Find and replace"), key(Key::F), "search"),
         (Snapshots, icons::HISTORY, tr("Kept versions"), None, "snapshots compare restore"),
@@ -406,42 +368,10 @@ fn run(cx: &mut Cx, target: Target) {
     }
 }
 
-/// Adds a chapter with a first scene, or a scene, after the selected one and opens it.
+/// Adds something after the selection and opens it.
 fn add(cx: &mut Cx, kind: NodeKind) {
-    let (parent, index) = place(cx.book, cx.nav.node, kind);
-    let label = if kind == NodeKind::Scene { "add scene" } else { "add chapter" };
-    let new = cx.edit(label, |b| {
-        let id = b.add_node(parent, index, kind, "").ok()?;
-        if kind == NodeKind::Chapter {
-            b.add_node(id, 0, NodeKind::Scene, "").ok()?;
-        }
-        Some(id)
-    });
-    if let Some(id) = new {
+    if let Some((id, _)) = cx.add(cx.nav.node, kind) {
         cx.commands.push(Command::Write(id));
-    }
-}
-
-/// Inside the selected part or chapter if it fits there, otherwise right after it.
-fn place(book: &Book, selected: Option<NodeId>, kind: NodeKind) -> (Option<NodeId>, usize) {
-    let last_chapter =
-        |ids: &[NodeId]| ids.iter().rev().find(|c| book.node(**c).kind == NodeKind::Chapter).copied();
-    let Some(mut at) = selected.filter(|id| book.is_live(*id)) else {
-        let home = (kind == NodeKind::Scene).then(|| last_chapter(book.children(book.first()))).flatten();
-        return (home, usize::MAX);
-    };
-    if book.node(at).kind < kind {
-        let inner = (kind == NodeKind::Scene).then(|| last_chapter(&book.node(at).children)).flatten();
-        return (inner.or(Some(at)), usize::MAX);
-    }
-    loop {
-        match book.parent(at) {
-            Some(up) if book.node(up).kind >= kind => at = up,
-            up => {
-                let index = book.children(up).iter().position(|c| *c == at);
-                return (up, index.map_or(usize::MAX, |i| i + 1));
-            }
-        }
     }
 }
 
@@ -485,34 +415,5 @@ mod tests {
         assert_eq!(found(&names, " gece  de "), ["Gece, deniz"]);
         assert_eq!(found(&names, "ad"), ["Akşam denizi"], "first letters");
         assert!(found(&names, "xyz").is_empty());
-    }
-
-    #[test]
-    fn untitled_things_have_a_name() {
-        let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
-        let part = b.add_node(b.first(), 1, NodeKind::Part, "Kış").unwrap();
-        let hidden = b.add_node(part, 0, NodeKind::Chapter, " ").unwrap();
-        b.node_mut(hidden).exclude = true;
-        let last = b.add_node(part, 1, NodeKind::Chapter, "").unwrap();
-        let t = titles(&b);
-        let of = |id| (t[&id].name.as_str(), t[&id].up.as_str());
-        assert_eq!(of(chapter), ("Chapter 1", ""));
-        assert_eq!(of(scene), ("Untitled scene", "Chapter 1"));
-        assert_eq!(of(hidden), ("Untitled chapter", "Kış"));
-        assert_eq!(of(last), ("Chapter 2", "Kış"));
-    }
-
-    #[test]
-    fn new_things_go_where_the_author_is() {
-        let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
-        let part = b.add_node(b.first(), 1, NodeKind::Part, "").unwrap();
-        assert_eq!(place(&b, Some(scene), NodeKind::Scene), (Some(chapter), 1));
-        assert_eq!(place(&b, Some(scene), NodeKind::Chapter), (None, 1));
-        assert_eq!(place(&b, Some(chapter), NodeKind::Scene), (Some(chapter), usize::MAX));
-        assert_eq!(place(&b, Some(part), NodeKind::Chapter), (Some(part), usize::MAX));
-        assert_eq!(place(&b, None, NodeKind::Scene), (Some(chapter), usize::MAX));
-        assert_eq!(place(&Book::default(), None, NodeKind::Scene), (None, usize::MAX));
     }
 }

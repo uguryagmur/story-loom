@@ -7,8 +7,8 @@ use super::{
     layout::{
         Block, CHAPTER, GAP, Grid, PART, STRIP, card_target, chapter_target, layout, place_of, takes_cards,
     },
-    rows::{self, Row},
 };
+use crate::tree::{self, Row};
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
 use eframe::egui::*;
 use loom_core::{Book, Node, NodeId, NodeKind};
@@ -123,7 +123,7 @@ impl Cards {
                 }
                 add_scene(ui, cx, desk, rows, b, &grid, offset);
             }
-            self.end(ui, cx, desk, rows, pos2(origin.x, origin.y + height - 48.0));
+            self.end(ui, cx, desk, pos2(origin.x, origin.y + height - 48.0));
             self.edited(ui, cx, desk, rows, &blocks, &grid, offset);
             self.drag(ui, cx, desk, rows, &blocks, &grid, area, origin, height);
         });
@@ -175,7 +175,7 @@ impl Cards {
         let body = line.shrink2(vec2(0.0, if part { 7.0 } else { 4.0 })).expand2(vec2(8.0, 0.0));
         let resp = ui.interact(body, Id::unique(("board-card", r.id)), Sense::CLICK | Sense::DRAG);
         let selected = cx.nav.node == Some(r.id);
-        let name = rows::name(&node, r.number);
+        let name = tree::name(cx.book, r.id, r.number);
         resp.widget_info(|| WidgetInfo::selected(Role::Heading, true, selected, &name));
         let hover = ui.ctx().animate_bool(resp.id, resp.hovered() && desk.drag.is_none());
         if selected {
@@ -199,11 +199,11 @@ impl Cards {
             );
             let label = format!("{} {name}", tr("Add a chapter to"));
             if widgets::quiet_named(&mut over, &t, icons::PLUS, tr("Chapter"), &label, None).clicked() {
-                desk.add(cx, Some(r.id), usize::MAX, NodeKind::Chapter);
+                desk.add(cx, r.id, usize::MAX, NodeKind::Chapter);
             }
             right = over.min_rect().left() - 8.0;
         }
-        let inside = rows[head..rows::end(rows, head)].iter().filter(|r| r.kind == NodeKind::Scene);
+        let inside = rows[head..tree::branch(rows, head).end].iter().filter(|r| r.kind == NodeKind::Scene);
         let words: usize = inside.map(|r| cx.counts.words(cx.book, r.id)).sum();
         let scenes = b.cards.len();
         let counts = match (part, words) {
@@ -226,7 +226,7 @@ impl Cards {
             let place = Rect::from_min_max(pos2(x, y - size * 0.72), pos2(right - 12.0, body.bottom()));
             let mut over =
                 ui.new_child(UiBuilder::new().scope_id(Id::unique(("board-title", r.id))).max_rect(place));
-            let look = Look::Card(size, rows::stand_in(r.kind, r.number));
+            let look = Look::Card(size, tree::stand_in(r.kind, r.number));
             let input = fields::input(&mut over, cx, desk, r.id, Field::Title, look);
             if !input.has_focus() {
                 desk.finish_edit(cx);
@@ -260,12 +260,14 @@ impl Cards {
         let resp = ui.interact(rect, Id::unique(("board-card", r.id)), Sense::CLICK | Sense::DRAG);
         let selected = cx.nav.node == Some(r.id);
         resp.widget_info(|| {
-            let mut info = WidgetInfo::selected(Role::ListItem, true, selected, rows::name(&node, None));
+            let mut info =
+                WidgetInfo::selected(Role::ListItem, true, selected, tree::name(cx.book, r.id, None));
             info.current_text_value = Some(card::spoken(cx.book, &node));
             info
         });
         let hover = ui.ctx().animate_bool(resp.id, resp.hovered() && desk.drag.is_none());
         let face = Face {
+            id: r.id,
             node: &node,
             words: cx.counts.words(cx.book, r.id),
             colors: self.color.colors(cx.book, &t, &node),
@@ -325,7 +327,7 @@ impl Cards {
         );
         inner.spacing_mut().item_spacing.y = 8.0;
         inner.shrink_clip_rect(rect);
-        let look = || Look::Card(15.5, rows::stand_in(NodeKind::Scene, None));
+        let look = || Look::Card(15.5, tree::stand_in(NodeKind::Scene, None));
         let title = fields::input(&mut inner, cx, desk, id, Field::Title, look());
         let scroll = ScrollArea::vertical().id_salt("synopsis").auto_shrink([false, false]);
         let synopsis =
@@ -336,12 +338,11 @@ impl Cards {
     }
 
     /// Below the last chapter.
-    fn end(&self, ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, rows: &[Row], at: Pos2) {
+    fn end(&self, ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, at: Pos2) {
         let place = Rect::from_min_size(at - vec2(10.0, 8.0), vec2(200.0, 32.0));
         let mut over = ui.new_child(UiBuilder::new().scope_id(Id::unique("board-end")).max_rect(place));
         if widgets::quiet(&mut over, &cx.theme, icons::PLUS, tr("Add chapter")).clicked() {
-            let rows = if rows.is_empty() { vec![] } else { rows::all(cx.book) };
-            desk.add_after(cx, &rows, None, NodeKind::Chapter);
+            desk.add_after(cx, None, NodeKind::Chapter);
         }
     }
 
@@ -361,7 +362,7 @@ impl Cards {
         height: f32,
     ) {
         let Some((id, pointer, released)) = desk.dragged(ui, area) else { return };
-        let Some(row) = rows::find(rows, id).map(|i| rows[i]) else { return };
+        let Some(row) = tree::find(rows, id).map(|i| rows[i]) else { return };
         let t = cx.theme;
         let p = pos2(0.0, 0.0) + (pointer - origin);
         let width = grid.step().x * grid.columns as f32 - GAP;
@@ -391,9 +392,10 @@ impl Cards {
         }
         let node = cx.book.get(id).cloned().unwrap_or_default();
         if row.kind != NodeKind::Scene {
-            return desk::ghost(ui.ctx(), &t, pointer, rows::name(&node, row.number));
+            return desk::ghost(ui.ctx(), &t, pointer, tree::name(cx.book, id, row.number));
         }
         let face = Face {
+            id,
             node: &node,
             words: cx.counts.words(cx.book, id),
             colors: self.color.colors(cx.book, &t, &node),
@@ -432,7 +434,7 @@ fn add_scene(ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, rows: &[Row], b: &Block,
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let chapter = b.head.and_then(|h| Some(rows::name(cx.book.get(rows[h].id)?, rows[h].number)));
+    let chapter = b.head.map(|h| tree::name(cx.book, rows[h].id, rows[h].number));
     let name = chapter.map_or(tr("Add scene").into(), |c| format!("{} {c}", tr("Add a scene to")));
     let r = ui.interact(
         rect,
@@ -473,7 +475,7 @@ fn arrows(ui: &Ui, cx: &mut Cx, desk: &mut Desk, rows: &[Row], blocks: &[Block],
         .iter()
         .flat_map(|b| b.cards.iter().enumerate().map(|(slot, i)| (*i, grid.at(b, slot))))
         .collect();
-    let here = cx.nav.node.and_then(|id| Some((rows::find(rows, id)?, place_of(rows, blocks, grid, id)?)));
+    let here = cx.nav.node.and_then(|id| Some((tree::find(rows, id)?, place_of(rows, blocks, grid, id)?)));
     let next = match here {
         None => cards.first(),
         Some((at, _)) if right => cards.iter().find(|c| c.0 > at),

@@ -15,5 +15,6 @@ pub mod prefs;
 pub mod sample;
 pub mod session;
 pub mod theme;
+pub mod tree;
 pub mod views;
 pub mod widgets;

@@ -119,7 +119,7 @@ impl Import {
     }
 
     /// Dropped files and results of the reading thread.
-    fn receive(&mut self, ctx: &Context, cx: &Cx) {
+    fn receive(&mut self, ctx: &Context, cx: &mut Cx) {
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()));
         if let Some(path) = dropped {
             self.read(ctx, path);

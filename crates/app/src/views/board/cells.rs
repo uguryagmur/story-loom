@@ -4,8 +4,8 @@
 use super::{
     columns::{Column, Place, TITLE},
     fields::Set,
-    rows::Row,
 };
+use crate::tree::Row;
 use crate::{cx::Cx, i18n::tr, theme::Theme, widgets};
 use eframe::egui::*;
 use loom_core::{Node, NodeId, NodeKind};

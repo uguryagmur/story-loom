@@ -11,7 +11,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, Info, Language, NodeKind, Pos, Text, TextRef};
+use loom_core::{Book, Info, Language, NodeId, NodeKind, Pos, Text, TextRef};
 
 #[derive(Default)]
 pub struct Pages {
@@ -24,6 +24,7 @@ pub struct Pages {
 impl Pages {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
+        let volume = cx.volume();
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.add_space(4.0);
         ui.label(widgets::text(
@@ -33,19 +34,22 @@ impl Pages {
             t.muted,
         ));
         ui.add_space(4.0);
-        let (mut title, mut contents) = (cx.book.matter.title_page, cx.book.matter.contents);
+        let (mut title, mut contents) = {
+            let matter = &cx.book.volume(volume).matter;
+            (matter.title_page, matter.contents)
+        };
         if row_switch(ui, &t, tr("Title page"), &mut title) {
-            cx.edit("title page", |b| b.matter.title_page = title);
+            cx.edit("title page", |b| b.volume_mut(volume).matter.title_page = title);
         }
-        for (at, name) in &PAGES[..3] {
-            self.page(ui, cx, *at, tr(name));
+        for (page, name) in &PAGES[..3] {
+            self.page(ui, cx, page(volume), tr(name));
         }
         if row_switch(ui, &t, tr("Contents"), &mut contents) {
-            cx.edit("contents", |b| b.matter.contents = contents);
+            cx.edit("contents", |b| b.volume_mut(volume).matter.contents = contents);
         }
-        story(ui, cx.book, &t);
-        for (at, name) in &PAGES[3..] {
-            self.page(ui, cx, *at, tr(name));
+        story(ui, cx.book, volume, &t);
+        for (page, name) in &PAGES[3..] {
+            self.page(ui, cx, page(volume), tr(name));
         }
     }
 
@@ -75,12 +79,12 @@ impl Pages {
                 ui.push_id(at, |ui| self.editor.show(ui, cx, &[at], Layout::Notes));
             });
             let blank = cx.book.text(at).is_none_or(|t| t.plain().trim().is_empty());
-            if at == TextRef::Copyright
+            if let TextRef::Copyright(volume) = at
                 && blank
                 && widgets::secondary(ui, &t, icons::WAND_SPARKLES, tr("Write the usual text")).clicked()
             {
-                let text = copyright(&cx.book.info, cx.book.language, &clock::today()[..4]);
-                cx.edit("copyright text", |b| b.matter.copyright = text);
+                let text = copyright(&cx.book.volume(volume).info, cx.book.language, &clock::today()[..4]);
+                cx.edit("copyright text", |b| b.volume_mut(volume).matter.copyright = text);
                 self.editor.select(at, Pos::default()..Pos::default());
             }
         });
@@ -89,10 +93,10 @@ impl Pages {
 
 fn purpose(at: TextRef) -> &'static str {
     match at {
-        TextRef::Copyright => tr("Who holds the rights, and the ISBN. Behind the title page."),
-        TextRef::Dedication => tr("“For …”, on a page of its own."),
-        TextRef::Epigraph => tr("A quotation that sets the tone."),
-        TextRef::Acknowledgements => tr("Thanks to everybody who helped."),
+        TextRef::Copyright(_) => tr("Who holds the rights, and the ISBN. Behind the title page."),
+        TextRef::Dedication(_) => tr("“For …”, on a page of its own."),
+        TextRef::Epigraph(_) => tr("A quotation that sets the tone."),
+        TextRef::Acknowledgements(_) => tr("Thanks to everybody who helped."),
         _ => tr("A few lines about you, on the last page."),
     }
 }
@@ -135,8 +139,9 @@ fn row_switch(ui: &mut Ui, t: &Theme, name: &str, on: &mut bool) -> bool {
 }
 
 /// The story between its pages, as a quiet landmark.
-fn story(ui: &mut Ui, book: &Book, t: &Theme) {
-    let chapters = book.walk().iter().filter(|(_, id)| book.node(*id).kind == NodeKind::Chapter).count();
+fn story(ui: &mut Ui, book: &Book, volume: NodeId, t: &Theme) {
+    let chapters =
+        book.walk_in(volume).iter().filter(|(_, id)| book.node(*id).kind == NodeKind::Chapter).count();
     let count = format!("{chapters} {}", if chapters == 1 { tr("chapter") } else { tr("chapters") });
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
     let band = rect.shrink2(vec2(0.0, 4.0));

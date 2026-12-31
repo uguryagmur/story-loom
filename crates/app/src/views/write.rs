@@ -4,20 +4,20 @@ mod binder;
 mod inspector;
 mod split;
 mod toolbar;
-mod tree;
 
 use crate::{
     cx::Cx,
     editor::{Editor, Layout},
     i18n::tr,
-    icons, widgets,
+    icons,
+    tree::{self, Row},
+    widgets,
 };
 use binder::Binder;
 use eframe::egui::{Layout as Flow, *};
 use inspector::{Inspector, Tab};
-use loom_core::{Book, CommentId, Language, Node, NodeId, NodeKind, Pos, TextRef};
+use loom_core::{Book, CommentId, Language, NodeId, NodeKind, Pos, TextRef};
 use split::Split;
-use tree::Row;
 
 const NEW_SCENE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const NEW_CHAPTER: KeyboardShortcut =
@@ -80,20 +80,6 @@ impl Default for WriteView {
             focus_bar: false,
             book: String::new(),
         }
-    }
-}
-
-/// The title, or what stands for it: "Chapter 3", "Untitled scene".
-fn node_name(n: &Node, number: Option<usize>) -> String {
-    if !n.title.is_empty() {
-        return n.title.clone();
-    }
-    match (n.kind, number) {
-        (NodeKind::Scene, _) => tr("Untitled scene").into(),
-        (NodeKind::Chapter, Some(n)) => format!("{} {n}", tr("Chapter")),
-        (NodeKind::Chapter, None) => tr("Untitled chapter").into(),
-        (NodeKind::Part, Some(n)) => format!("{} {n}", tr("Part")),
-        (NodeKind::Part, None) => tr("Untitled part").into(),
     }
 }
 
@@ -254,11 +240,11 @@ impl WriteView {
         };
         let at = match scope {
             Scope::Scene => selected,
-            Scope::Chapter => selected.map(|i| tree::chapter(rows, i).unwrap_or(i)),
-            Scope::Book => None,
+            Scope::Chapter => selected.map(|i| tree::around(rows, i, NodeKind::Chapter).unwrap_or(i)),
+            Scope::Book => selected.and_then(|i| tree::around(rows, i, NodeKind::Volume)),
         };
         let range = match (scope, at) {
-            (Scope::Book, _) => 0..rows.len(),
+            (Scope::Book, None) => 0..rows.len(),
             (_, Some(i)) => tree::branch(rows, i),
             (_, None) => 0..0,
         };
@@ -382,13 +368,13 @@ impl WriteView {
             ui.spacing_mut().item_spacing.y = 5.0;
             let above = above_title(cx.book, rows, page);
             ui.add(Label::new(widgets::text(above, 12.5, 500.0, t.muted)).truncate());
-            let id = page.at.map(|i| rows[i].id);
+            let id = page.at.map_or(cx.book.first(), |i| rows[i].id);
             let (mut value, hint) = match page.at {
                 Some(i) => {
-                    let n = cx.book.node(rows[i].id);
-                    (n.title.clone(), node_name(&Node { kind: n.kind, ..Node::default() }, rows[i].number))
+                    let r = &rows[i];
+                    (cx.book.title_of(r.id).into(), tree::stand_in(r.kind, r.number))
                 }
-                None => (cx.book.info.title.clone(), tr("Untitled book").into()),
+                None => (cx.book.title_of(id).into(), tr("Untitled book").into()),
             };
             let r =
                 ui.push_id(id, |ui| widgets::title_input(ui, &t, tr("Title"), &hint, &mut value, 28.0)).inner;
@@ -396,10 +382,7 @@ impl WriteView {
                 r.request_focus();
             }
             if r.changed() {
-                cx.edit_run("title", None, |b| match id {
-                    Some(id) => b.node_mut(id).title = value,
-                    None => b.info.title = value,
-                });
+                cx.edit_run("title", None, |b| *b.title_mut(id) = value);
             }
             if r.lost_focus() {
                 cx.history.end_run();
@@ -463,7 +446,7 @@ fn above_title(book: &Book, rows: &[Row], page: &Page) -> String {
         1 => format!("1 {}", tr("scene")),
         n => format!("{n} {}", tr("scenes")),
     };
-    let numbered = |i: usize| node_name(&Node { kind: rows[i].kind, ..Node::default() }, rows[i].number);
+    let numbered = |i: usize| tree::stand_in(rows[i].kind, rows[i].number);
     let Some(i) = page.at else {
         return format!("{} · {scenes}", tr("Whole book"));
     };
@@ -473,7 +456,7 @@ fn above_title(book: &Book, rows: &[Row], page: &Page) -> String {
     let mut parts = vec![];
     if let Some(up) = rows[i].up {
         parts.push(numbered(up));
-        parts.push(book.node(rows[up].id).title.clone());
+        parts.push(book.title_of(rows[up].id).into());
     }
     parts.push(book.node(rows[i].id).when.clone());
     parts.retain(|p| !p.is_empty());
@@ -498,7 +481,7 @@ fn status(ui: &mut Ui, cx: &mut Cx, rows: &[Row]) {
             let n = cx.counts.words(cx.book, rows[i].id);
             ui.label(quiet(format!("{} {}", tr("Scene"), widgets::number(n))));
         }
-        at = selected.and_then(|i| tree::chapter(rows, i));
+        at = selected.and_then(|i| tree::around(rows, i, NodeKind::Chapter));
         if let Some(i) = at.filter(|_| wide) {
             let n = cx.counts.words(cx.book, rows[i].id);
             ui.label(quiet(format!("{} {}", tr("Chapter"), widgets::number(n))));

@@ -13,7 +13,7 @@ use crate::{
 use charts::Column;
 use eframe::egui::*;
 use facts::{Facts, duration, written};
-use loom_core::Goals;
+use loom_core::{Book, NodeId};
 
 /// Days in the chart of the last weeks.
 const RECENT: usize = 42;
@@ -24,14 +24,15 @@ const SHARES: usize = 6;
 pub struct ProgressView {
     facts: Facts,
     /// The book, its revision and the day `facts` are from.
-    of: Option<(String, u64, String)>,
+    of: Option<(String, NodeId, u64, String)>,
 }
 
 impl ProgressView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let now = Some((cx.book.uid.clone(), *cx.revision, clock::today()));
+        let volume = cx.volume();
+        let now = Some((cx.book.uid.clone(), volume, *cx.revision, clock::today()));
         if self.of != now {
-            self.facts = Facts::of(cx.book, cx.counts, &clock::today());
+            self.facts = Facts::of(cx.book, volume, cx.counts, &clock::today());
             self.of = now;
         }
         let f = &self.facts;
@@ -143,20 +144,22 @@ fn goals(ui: &mut Ui, cx: &mut Cx) {
     card(ui, cx, tr("Your goals"), tr("Leave empty what you do not need"), |ui, cx| {
         let fields = if ui.available_width() > 640.0 { 4 } else { 2 };
         ui.columns(fields, |ui| {
-            goal(&mut ui[0], cx, tr("Words for the book"), "80000", |g| &mut g.book_words);
+            goal(&mut ui[0], cx, tr("Words for the book"), "80000", |b, v| &mut b.node_mut(v).word_goal);
             deadline(&mut ui[1], cx);
-            goal(&mut ui[2 % fields], cx, tr("Words per day"), "500", |g| &mut g.daily_words);
-            goal(&mut ui[3 % fields], cx, tr("Words per session"), "250", |g| &mut g.session_words);
+            goal(&mut ui[2 % fields], cx, tr("Words per day"), "500", |b, _| &mut b.goals.daily_words);
+            goal(&mut ui[3 % fields], cx, tr("Words per session"), "250", |b, _| &mut b.goals.session_words);
         });
     });
 }
 
-fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Goals) -> &mut Option<u32>) {
+fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Book, NodeId) -> &mut Option<u32>) {
     widgets::section(ui, &cx.theme, name);
-    let mut value = *get(&mut cx.book.goals.clone());
+    let volume = cx.volume();
+    // Reading through `get` copies shared parts at most once; it changes nothing.
+    let mut value = *get(cx.book, volume);
     let r = widgets::number_field(ui, name, hint, &mut value);
     if r.changed() {
-        cx.edit_run("goal", None, |b| *get(&mut b.goals) = value);
+        cx.edit_run("goal", None, |b| *get(b, volume) = value);
     }
     if r.lost_focus() {
         cx.history.end_run();
@@ -165,8 +168,10 @@ fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Goals) ->
 
 fn deadline(ui: &mut Ui, cx: &mut Cx) {
     widgets::section(ui, &cx.theme, tr("Deadline"));
-    if let Some(day) = date::field(ui, &cx.theme, tr("Deadline"), cx.book.goals.deadline.as_deref()) {
-        cx.edit("deadline", |b| b.goals.deadline = day);
+    let volume = cx.volume();
+    let now = cx.book.volume(volume).deadline.clone();
+    if let Some(day) = date::field(ui, &cx.theme, tr("Deadline"), now.as_deref()) {
+        cx.edit("deadline", |b| b.volume_mut(volume).deadline = day);
     }
 }
 

@@ -655,11 +655,11 @@ fn rich(bytes: Vec<u8>) -> Book {
         ("The door", "The key fits.", Some(7), &[ela, suna]),
         ("The lamp", "The lighthouse is lit again.", Some(0), &[ela, suna, ilyas]),
     ];
-    let mut chapter = None;
+    let mut chapter = b.first();
     let mut pins: Vec<_> = places.iter().map(|(id, at)| (PinTarget::Place(*id), *at)).collect();
     for (i, (title, synopsis, place, who)) in scenes.into_iter().enumerate() {
         if i % 5 == 0 {
-            chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "").ok();
+            chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "").unwrap();
         }
         let id = b.add_node(chapter, usize::MAX, NodeKind::Scene, title).unwrap();
         let n = b.node_mut(id);

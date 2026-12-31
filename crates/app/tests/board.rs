@@ -713,7 +713,7 @@ fn rich_book() -> Book {
     }
     for title in ["Işığın altında çok uzun bir başlık, iki satıra sığmayacak kadar uzun", "", "Vapur"]
     {
-        b.add_node(Some(b.children(part)[0]), usize::MAX, NodeKind::Scene, title).unwrap();
+        b.add_node(b.children(part)[0], usize::MAX, NodeKind::Scene, title).unwrap();
     }
     b
 }

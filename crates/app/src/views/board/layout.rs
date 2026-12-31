@@ -1,9 +1,7 @@
 //! Where the cards and headings are on the board, and where something dragged goes.
 
-use super::{
-    cards::Size,
-    rows::{self, Row},
-};
+use super::cards::Size;
+use crate::tree::{self, Row};
 use eframe::egui::*;
 use loom_core::{NodeId, NodeKind};
 
@@ -42,7 +40,8 @@ pub struct Block {
     pub head: Option<usize>,
     /// Comes after a part without belonging to it.
     pub outside: bool,
-    pub parent: Option<NodeId>,
+    /// Where new cards go.
+    pub parent: NodeId,
     pub cards: Vec<usize>,
     pub top: f32,
     pub cards_top: f32,
@@ -54,22 +53,26 @@ pub fn layout(rows: &[Row], grid: &Grid) -> (Vec<Block>, f32) {
     let mut out: Vec<Block> = vec![];
     let mut in_part = false;
     for (i, r) in rows.iter().enumerate() {
-        let parent = r.up.map(|u| rows[u].id);
+        let parent = r.parent.unwrap_or(r.id);
         if r.kind == NodeKind::Scene {
             if let Some(b) = out.last_mut().filter(|b| b.parent == parent && takes_cards(b, rows)) {
                 b.cards.push(i);
                 continue;
             }
-        } else if r.kind == NodeKind::Part {
-            in_part = true;
         }
-        let outside = in_part && r.up.is_none() && r.kind != NodeKind::Part;
+        match r.kind {
+            NodeKind::Volume => in_part = false,
+            NodeKind::Part => in_part = true,
+            _ => {}
+        }
+        let top = r.up.is_none_or(|u| rows[u].kind == NodeKind::Volume);
+        let outside = in_part && top && r.kind != NodeKind::Part;
         in_part &= !outside;
         let scene = r.kind == NodeKind::Scene;
         out.push(Block {
             head: (!scene).then_some(i),
             outside,
-            parent: if scene { parent } else { Some(r.id) },
+            parent: if scene { parent } else { r.id },
             cards: if scene { vec![i] } else { vec![] },
             top: 0.0,
             cards_top: 0.0,
@@ -131,9 +134,9 @@ pub fn card_target(rows: &[Row], blocks: &[Block], grid: &Grid, id: NodeId, p: P
     let column = slot - line * grid.columns;
     let x = column as f32 * step.x - GAP / 2.0;
     let y = b.cards_top + line as f32 * step.y;
-    let index = rows::slot_index(rows, &b.cards, slot, id);
+    let index = tree::slot_index(rows, &b.cards, slot, id);
     Some(Target {
-        parent: b.parent,
+        parent: Some(b.parent),
         index: index.unwrap_or(0),
         line: [pos2(x, y + 4.0), pos2(x, y + grid.card.y - 4.0)],
         stays: index.is_none(),
@@ -150,13 +153,13 @@ pub fn chapter_target(
     width: f32,
 ) -> Option<Target> {
     let heads: Vec<&Block> = blocks.iter().filter(|b| b.head.is_some()).collect();
-    let list = rows::without_scenes(rows);
+    let list = tree::without_scenes(rows);
     let tops: Vec<f32> = heads.iter().map(|b| b.top).chain([end]).collect();
     let over = tops.iter().rposition(|top| *top <= y).unwrap_or(0).min(heads.len().saturating_sub(1));
     let middle = (tops[over] + tops[over + 1]) / 2.0;
     let gap = if y > middle { over + 1 } else { over };
     let level = if y > end { 0.0 } else { 9.0 };
-    let d = rows::drop_at(&list, id, gap as f32, level)?;
+    let d = tree::drop_at(&list, id, gap as f32, level)?;
     let outside = d.row == heads.len() && d.parent.is_none() && blocks.iter().any(|b| !takes_cards(b, rows));
     let y = if outside { end + 34.0 } else { tops[d.row] - BETWEEN / 2.0 + 2.0 };
     Some(Target { parent: d.parent, index: d.index, line: [pos2(0.0, y), pos2(width, y)], stays: d.stays })

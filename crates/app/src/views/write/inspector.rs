@@ -1,5 +1,6 @@
 //! What belongs to the selected scene, chapter or part: its plan, notes and comments.
 
+use crate::tree;
 use crate::{
     cx::Cx,
     editor::{Editor, Layout},
@@ -39,11 +40,7 @@ impl Inspector {
             widgets::empty(ui, &t, icons::FILE_TEXT, tr("Nothing selected"), "", None);
             return;
         };
-        let first = match cx.book.node(id).kind {
-            NodeKind::Scene => tr("Scene"),
-            NodeKind::Chapter => tr("Chapter"),
-            NodeKind::Part => tr("Part"),
-        };
+        let first = tree::kind_name(cx.book.node(id).kind);
         let tabs = [(Tab::Scene, first), (Tab::Notes, tr("Notes")), (Tab::Comments, tr("Comments"))];
         widgets::tabs(ui, &t, &mut self.tab, &tabs);
         let salt = (self.tab as u8, id);

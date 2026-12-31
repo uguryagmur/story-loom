@@ -1,10 +1,8 @@
 //! What cards and outline have in common: selecting, editing in place, adding, dragging and
 //! the menu of a part, chapter or scene.
 
-use super::{
-    fields::{self, Field, Set},
-    rows::{self, Row},
-};
+use super::fields::{self, Field, Set};
+use crate::tree::{self, Row};
 use crate::{
     cx::{Command, Cx},
     filter_bar::submenu,
@@ -52,7 +50,7 @@ impl Desk {
 
     /// Keeps the selection valid and starts what was waiting.
     pub fn follow(&mut self, ui: &Ui, cx: &mut Cx, rows: &[Row]) {
-        let exists = |id: NodeId| rows::find(rows, id).is_some();
+        let exists = |id: NodeId| tree::find(rows, id).is_some();
         cx.nav.node = cx.nav.node.filter(|id| exists(*id));
         self.edit = self.edit.filter(|e| exists(e.id));
         self.drag = self.drag.filter(|id| exists(*id));
@@ -101,9 +99,9 @@ impl Desk {
         let pressed = |s: KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(&s));
         // The one with Shift first: a shortcut without it also matches with it.
         if pressed(NEW_CHAPTER) {
-            self.add_after(cx, rows, cx.nav.node, NodeKind::Chapter);
+            self.add_after(cx, cx.nav.node, NodeKind::Chapter);
         } else if pressed(NEW_SCENE) {
-            self.add_after(cx, rows, cx.nav.node, NodeKind::Scene);
+            self.add_after(cx, cx.nav.node, NodeKind::Scene);
         }
         let Some(id) = cx.nav.node else { return };
         if self.edit.is_some() || !ui.memory(|m| m.has_focus(list_id())) {
@@ -155,25 +153,16 @@ impl Desk {
 
     // --- changing the book -----------------------------------------------------------------
 
-    pub fn add_after(&mut self, cx: &mut Cx, rows: &[Row], at: Option<NodeId>, kind: NodeKind) {
-        let (parent, index) = rows::place_after(rows, at, kind);
-        self.add(cx, parent, index, kind);
+    /// Adds something after `at` and selects it, with its title ready to type.
+    pub fn add_after(&mut self, cx: &mut Cx, at: Option<NodeId>, kind: NodeKind) {
+        let new = cx.add(at, kind);
+        self.added(cx, new);
     }
-    /// Adds and selects something, with its title ready to type. A new chapter gets a first scene.
-    pub fn add(&mut self, cx: &mut Cx, parent: Option<NodeId>, index: usize, kind: NodeKind) {
-        let label = match kind {
-            NodeKind::Part => "add part",
-            NodeKind::Chapter => "add chapter",
-            NodeKind::Scene => "add scene",
-        };
-        let new = cx.edit(label, |b| {
-            let id = b.add_node(parent, index, kind, "").ok()?;
-            let scene = match kind {
-                NodeKind::Chapter => b.add_node(id, 0, NodeKind::Scene, "").ok()?,
-                _ => id,
-            };
-            Some((id, scene))
-        });
+    pub fn add(&mut self, cx: &mut Cx, parent: NodeId, index: usize, kind: NodeKind) {
+        let new = cx.edit(tree::add_label(kind), |b| tree::add_at(b, parent, index, kind));
+        self.added(cx, new);
+    }
+    fn added(&mut self, cx: &mut Cx, new: Option<(NodeId, NodeId)>) {
         if let Some((id, scene)) = new {
             cx.nav.node = Some(id);
             self.fresh = Some(scene);
@@ -182,7 +171,7 @@ impl Desk {
     }
 
     pub fn move_to(&mut self, cx: &mut Cx, id: NodeId, parent: Option<NodeId>, index: usize) {
-        let moved = cx.edit("move", |b| b.move_node(id, parent, index));
+        let moved = cx.edit("move", |b| tree::move_to(b, id, parent, index));
         if let Err(e) = moved {
             cx.say(e.to_string());
         }
@@ -190,8 +179,8 @@ impl Desk {
     }
 
     fn trash(&mut self, cx: &mut Cx, rows: &[Row], id: NodeId) {
-        let Some(at) = rows::find(rows, id) else { return };
-        let end = rows::end(rows, at);
+        let Some(at) = tree::find(rows, id) else { return };
+        let end = tree::branch(rows, at).end;
         let beside = |r: &&Row| r.kind == rows[at].kind;
         let next = rows[end..].iter().find(beside).or_else(|| rows[..at].iter().rfind(beside));
         cx.nav.node = next.map(|r| r.id);
@@ -215,12 +204,12 @@ impl Desk {
         widgets::menu_line(ui, &t);
         if r.kind == NodeKind::Scene
             && widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked()
-            && let Some(new) = cx.edit("duplicate", |b| rows::duplicate(b, r.id))
+            && let Some(new) = cx.edit("duplicate", |b| tree::duplicate(b, r.id))
         {
             (cx.nav.node, self.fresh) = (Some(new), Some(new));
         }
         if widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Move to trash")).clicked() {
-            let rows = rows::all(cx.book);
+            let rows = tree::rows(cx.book);
             self.trash(cx, &rows, r.id);
         }
     }

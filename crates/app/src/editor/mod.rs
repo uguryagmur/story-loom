@@ -529,11 +529,11 @@ fn name(book: &Book, at: TextRef) -> String {
         TextRef::Scene(id) => or(book.get(id).map_or("", |n| &n.title), "Untitled scene"),
         TextRef::Notes(_) => tr("Notes").into(),
         TextRef::Sheet(id) => or(book.sheets.get(&id).map_or("", |s| &s.name), "Notes"),
-        TextRef::Copyright => tr("Copyright").into(),
-        TextRef::Dedication => tr("Dedication").into(),
-        TextRef::Epigraph => tr("Epigraph").into(),
-        TextRef::Acknowledgements => tr("Acknowledgements").into(),
-        TextRef::AboutAuthor => tr("About the author").into(),
+        TextRef::Copyright(_) => tr("Copyright").into(),
+        TextRef::Dedication(_) => tr("Dedication").into(),
+        TextRef::Epigraph(_) => tr("Epigraph").into(),
+        TextRef::Acknowledgements(_) => tr("Acknowledgements").into(),
+        TextRef::AboutAuthor(_) => tr("About the author").into(),
     }
 }
 

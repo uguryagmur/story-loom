@@ -137,11 +137,11 @@ fn rich() -> Book {
         ),
         ("", "Epilogue", &[("The new chart", "One year later", &[0, 1, 2, 4], 1, &[0, 1])]),
     ];
-    let mut part = None;
+    let mut part = b.first();
     let mut scenes: Vec<NodeId> = vec![];
     for (title, chapter, rows) in plot {
         if !title.is_empty() {
-            part = b.add_node(b.first(), usize::MAX, NodeKind::Part, title).ok();
+            part = b.add_node(b.first(), usize::MAX, NodeKind::Part, title).unwrap();
         }
         let c = b.add_node(part, usize::MAX, NodeKind::Chapter, chapter).unwrap();
         for (title, when, who, place, on) in rows {

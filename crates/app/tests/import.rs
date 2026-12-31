@@ -189,7 +189,10 @@ fn an_empty_book_becomes_the_manuscript_and_one_undo_takes_it_back() {
     assert!(*book(&h) == empty(), "nothing changes before Import");
     import(&mut h);
     let b = book(&h);
-    assert_eq!((b.info.title.as_str(), b.info.author.as_str()), ("Tuz Yolu", "Işıl Şen"));
+    assert_eq!(
+        (b.volume(b.first()).info.title.as_str(), b.volume(b.first()).info.author.as_str()),
+        ("Tuz Yolu", "Işıl Şen")
+    );
     assert_eq!(titles(b, NodeKind::Chapter), ["Fırtına", "", "Deniz & Ada", "Epilog"]);
     assert!(b.trash().is_empty());
     let first = b.scenes()[0];
@@ -198,7 +201,10 @@ fn an_empty_book_becomes_the_manuscript_and_one_undo_takes_it_back() {
     assert_eq!(h.state().commands, [Command::Write(first)]);
     undo(&mut h);
     assert_eq!(book(&h).scenes().len(), 1);
-    assert_eq!((book(&h).info.title.as_str(), h.state().session.history.undo_label()), ("", None));
+    assert_eq!(
+        (book(&h).volume(book(&h).first()).info.title.as_str(), h.state().session.history.undo_label()),
+        ("", None)
+    );
 }
 
 #[test]
@@ -253,7 +259,7 @@ fn a_started_book_keeps_its_name_and_gets_the_chapters_at_the_end() {
     assert!(h.query_by_role_and_label(Role::TextInput, "Title").is_none());
     import(&mut h);
     let b = book(&h);
-    assert_eq!(b.info.title, sample::book().info.title);
+    assert_eq!(b.name(), sample::book().name());
     assert_eq!(titles(b, NodeKind::Chapter)[3..], ["The Island", "The Sea", "THE ISLAND"]);
     assert_eq!(b.comments.len(), 1);
     click(&mut h, "Take it back");

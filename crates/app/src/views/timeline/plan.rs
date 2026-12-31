@@ -1,6 +1,7 @@
 //! The plot as a grid: scenes are columns; characters, plotlines or places are lanes.
 
 use crate::i18n::tr;
+use crate::tree;
 use loom_core::{Book, LinkId, Node, NodeId, NodeKind, PlotlineId, Rgb, SheetId, SheetKind, moment::Order};
 use std::{collections::HashMap, ops::Range};
 
@@ -164,45 +165,13 @@ type Heading = Option<(u64, String)>;
 
 /// Part and chapter of every scene, numbered like in the binder.
 fn headings(book: &Book) -> HashMap<NodeId, (Heading, Heading)> {
-    let mut out = HashMap::new();
-    let (mut part, mut chapter): (Heading, Heading) = (None, None);
-    let (mut parts, mut chapters) = (0, 0);
-    // Depth of a branch that is left out of the book and so has no numbers.
-    let mut hidden: Option<usize> = None;
-    for (depth, id) in book.walk() {
-        let n = book.node(id);
-        hidden = hidden.filter(|d| depth > *d).or(n.exclude.then_some(depth));
-        if depth == 0 {
-            (part, chapter) = (None, None);
-        }
-        let name = |count: &mut usize, numbered: bool, word: &str, none: &str| {
-            let numbered = numbered && hidden.is_none();
-            *count += usize::from(numbered);
-            Some((
-                id.0,
-                match (n.title.trim().is_empty(), numbered) {
-                    (false, _) => n.title.clone(),
-                    (true, true) => format!("{word} {count}"),
-                    (true, false) => none.into(),
-                },
-            ))
-        };
-        match n.kind {
-            NodeKind::Part => {
-                (part, chapter) = (name(&mut parts, true, tr("Part"), tr("Untitled part")), None);
-            }
-            NodeKind::Chapter => {
-                let numbered = book.is_numbered(id);
-                chapter = name(&mut chapters, numbered, tr("Chapter"), tr("Untitled chapter"));
-            }
-            NodeKind::Scene => {
-                // A scene straight in a part or in the book has no chapter.
-                let own = chapter.clone().filter(|(c, _)| book.node(NodeId(*c)).children.contains(&id));
-                out.insert(id, (part.clone(), own));
-            }
-        }
-    }
-    out
+    let rows = tree::rows(book);
+    let heading = |at: usize, kind| {
+        let r = &rows[tree::around(&rows, at, kind)?];
+        Some((r.id.0, tree::name(book, r.id, r.number)))
+    };
+    let scenes = rows.iter().enumerate().filter(|(_, r)| r.kind == NodeKind::Scene);
+    scenes.map(|(i, r)| (r.id, (heading(i, NodeKind::Part), heading(i, NodeKind::Chapter)))).collect()
 }
 
 /// Joins neighbours with the same heading. Columns without one stay free.

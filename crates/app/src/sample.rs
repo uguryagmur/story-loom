@@ -7,7 +7,8 @@ use std::sync::Arc;
 pub fn book() -> Book {
     let mut b = Book::new("The Salt Road", "Defne Aydın", Language::EnglishUk);
     b.uid = "sample".into();
-    b.info.subtitle = "A novel".into();
+    let volume = b.first();
+    b.volume_mut(volume).info.subtitle = "A novel".into();
 
     let mut person = |name: &str, tagline: &str, fields: &[(&str, &str)]| {
         let id = b.add_sheet(SheetKind::Character, name);
@@ -49,7 +50,7 @@ pub fn book() -> Book {
     let turn: LabelId = b.new_id();
     b.labels.insert(turn, Named { name: "Turning point".into(), color: Rgb::nth(4) });
 
-    let first = b.children(b.first())[0];
+    let first = b.children(volume)[0];
     b.trash_node(first);
     b.empty_trash();
     type Row<'a> = (
@@ -184,7 +185,7 @@ pub fn book() -> Book {
     ];
     let mut scenes = vec![];
     for (title, rows) in chapters {
-        let c = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, title).expect("the root takes chapters");
+        let c = b.add_node(volume, usize::MAX, NodeKind::Chapter, title).expect("the root takes chapters");
         for (title, synopsis, status, when, pov, who, place, lines, label, text) in rows {
             let id = b.add_node(c, usize::MAX, NodeKind::Scene, title).expect("chapters take scenes");
             let n = b.node_mut(id);
@@ -221,7 +222,8 @@ pub fn book() -> Book {
         nodes: nodes.map(|(sheet, pos)| ChartNode { sheet, pos, span: Span::default() }).to_vec(),
         relations,
     });
-    b.goals = Goals { book_words: Some(80_000), daily_words: Some(500), session_words: None, deadline: None };
+    b.node_mut(volume).word_goal = Some(80_000);
+    b.goals = Goals { daily_words: Some(500), session_words: None };
     b
 }
 

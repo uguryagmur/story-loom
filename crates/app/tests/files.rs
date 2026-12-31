@@ -188,7 +188,7 @@ fn book_file(path: &Path, title: &str, text: &str, password: Option<&str>) -> Bo
 /// Title and first scene of a book on disk.
 fn read(path: &Path, password: Option<&str>) -> Result<(String, String), StoreError> {
     let (_, book) = BookFile::open(path, password)?;
-    Ok((book.info.title.clone(), book.node(book.scenes()[0]).text.plain()))
+    Ok((book.volume(book.first()).info.title.clone(), book.node(book.scenes()[0]).text.plain()))
 }
 fn text_of(path: &Path) -> String {
     read(path, None).unwrap().1
@@ -217,7 +217,10 @@ fn a_new_book_is_written_and_opens_again() {
     let path = d.path("Kış Güneşi.loom");
     assert_eq!(d.session().path.as_deref(), Some(path.as_path()));
     let book = d.session().book.clone();
-    assert_eq!((book.info.title.as_str(), book.language), ("Kış: Güneşi?", Language::Turkish));
+    assert_eq!(
+        (book.volume(book.first()).info.title.as_str(), book.language),
+        ("Kış: Güneşi?", Language::Turkish)
+    );
     assert_eq!(book.structure.unwrap().name, "Üç perde");
 
     d.write("Kar yağıyordu.");

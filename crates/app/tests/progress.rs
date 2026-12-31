@@ -31,6 +31,10 @@ fn open(book: Book) -> Ui {
 fn session(h: &mut Ui) -> &mut Session {
     h.state_mut().as_mut().unwrap().session.as_mut().unwrap()
 }
+fn due(h: &mut Ui) -> Option<String> {
+    let b = &session(h).book;
+    b.volume(b.first()).deadline.clone()
+}
 fn click(h: &mut Ui, label: &str) {
     h.get_by_label(label).click();
     h.run_steps(12);
@@ -75,7 +79,7 @@ fn rich() -> Book {
         let today: jiff::civil::Date = "2027-03-04".parse().unwrap();
         (today - jiff::ToSpan::days(back)).to_string()
     }
-    b.goals.deadline = Some("2027-09-30".into());
+    b.volume_mut(b.first()).deadline = Some("2027-09-30".into());
     b
 }
 
@@ -96,19 +100,17 @@ fn goals_are_set_and_undone() {
     deadline(&mut h);
     click(&mut h, "Next month");
     click(&mut h, "30 April 2027");
-    let goals = session(&mut h).book.goals.clone();
-    assert_eq!(
-        (goals.book_words, goals.daily_words, goals.session_words),
-        (Some(80_000), Some(400), Some(250))
-    );
-    assert_eq!(goals.deadline.as_deref(), Some("2027-04-30"));
+    let book = &session(&mut h).book;
+    let (words, goals) = (book.node(book.first()).word_goal, &book.goals);
+    assert_eq!((words, goals.daily_words, goals.session_words), (Some(80_000), Some(400), Some(250)));
+    assert_eq!(due(&mut h).as_deref(), Some("2027-04-30"));
     assert!(shows(&h, "80,000 words to go. 1,380 words a day get you there by 30 April 2027."));
     deadline(&mut h);
     click(&mut h, "No deadline");
-    assert_eq!(session(&mut h).book.goals.deadline, None);
+    assert_eq!(due(&mut h), None);
     let s = session(&mut h);
     s.history.undo(&mut s.book, None).unwrap();
-    assert_eq!(s.book.goals.deadline.as_deref(), Some("2027-04-30"));
+    assert_eq!(s.book.volume(s.book.first()).deadline.as_deref(), Some("2027-04-30"));
 }
 
 #[test]
@@ -116,9 +118,9 @@ fn a_day_in_the_past_cannot_be_chosen() {
     let mut h = open(Book::new("", "", Language::Turkish));
     deadline(&mut h);
     click(&mut h, "3 March 2027");
-    assert_eq!(session(&mut h).book.goals.deadline, None);
+    assert_eq!(due(&mut h), None);
     click(&mut h, "4 March 2027");
-    assert_eq!(session(&mut h).book.goals.deadline.as_deref(), Some("2027-03-04"));
+    assert_eq!(due(&mut h).as_deref(), Some("2027-03-04"));
 }
 
 #[test]
@@ -126,7 +128,7 @@ fn the_numbers_of_the_book() {
     let mut b = Book::new("Sayılar", "", Language::Turkish);
     let scene = b.scenes()[0];
     b.node_mut(scene).text = "bir iki üç dört beş".into();
-    b.goals.book_words = Some(10);
+    b.node_mut(b.first()).word_goal = Some(10);
     b.goals.daily_words = Some(4);
     b.days.insert("2027-03-03".into(), Day { net: 2, added: 2, minutes: 50 });
     b.days.insert("2027-03-04".into(), Day { net: 3, added: 7, minutes: 20 });
@@ -160,7 +162,8 @@ fn a_wide_window_keeps_the_page_in_the_middle() {
 #[test]
 fn a_chapter_opens_from_its_column() {
     let mut h = open(rich());
-    let chapters = session(&mut h).book.children(session(&mut h).book.first()).to_vec();
+    let b = &session(&mut h).book;
+    let chapters = b.children(b.first()).to_vec();
     let charts = h.get_all_by_role_and_label(Role::Image, "Words per chapter").next().unwrap();
     let rect = charts.rect();
     charts.click();
@@ -174,8 +177,8 @@ fn a_chapter_opens_from_its_column() {
 fn empty_and_strange_books_are_shown() {
     open(Book::default());
     let mut b = sample::book();
-    b.goals.deadline = Some("30 Haziran".into());
-    b.goals.book_words = Some(1);
+    b.volume_mut(b.first()).deadline = Some("30 Haziran".into());
+    b.node_mut(b.first()).word_goal = Some(1);
     let first = b.children(b.first())[0];
     b.node_mut(first).title = "Çok uzun bir bölüm başlığı ".repeat(20);
     for i in 0..150 {

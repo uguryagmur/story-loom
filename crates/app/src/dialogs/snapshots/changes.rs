@@ -1,6 +1,6 @@
 //! A kept version beside the text of today, scene by scene.
 
-use crate::dialogs::palette::titles;
+use crate::tree::titles;
 use loom_core::{
     Book, NodeId, Snapshot, Text,
     compare::{Change, Line, compare},

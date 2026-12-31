@@ -79,7 +79,7 @@ impl Tables {
     // --- trying it out ---------------------------------------------------------------------
 
     /// Finds out what the import would add, whenever something has changed.
-    pub fn count(&mut self, ctx: &Context, cx: &Cx) {
+    pub fn count(&mut self, ctx: &Context, cx: &mut Cx) {
         if let Some((key, job)) = &self.trying
             && let Some(result) = job.poll()
         {
@@ -93,8 +93,9 @@ impl Tables {
         let known = self.trial.as_ref().is_some_and(|t| t.key == key) || self.crashed == Some(key);
         if !known && self.trying.is_none() {
             let (tables, mappings) = (self.book.clone(), self.mappings.clone());
-            let book = cx.book.clone();
-            self.trying = Some((key, Job::start(ctx, move || try_out(key, book, &tables, &mappings))));
+            let (book, volume) = (cx.book.clone(), cx.volume());
+            self.trying =
+                Some((key, Job::start(ctx, move || try_out(key, book, volume, &tables, &mappings))));
         }
     }
     fn result(&self, cx: &Cx) -> Option<&Trial> {
@@ -132,7 +133,7 @@ impl Tables {
     }
 
     /// Returns whether she wants to import, or to go back.
-    pub fn ui(&mut self, ui: &mut Ui, cx: &Cx, height: f32) -> Option<bool> {
+    pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, height: f32) -> Option<bool> {
         let t = cx.theme;
         let bottom = ui.cursor().top() + height;
         if self.book.sheets.len() > 1 {
@@ -351,15 +352,15 @@ fn describe(target: Target, column: &Column) -> (&'static str, String) {
 }
 
 /// Adds all sheets to a copy of the book and looks at what is new.
-fn try_out(key: Key, before: Book, tables: &Workbook, mappings: &[Mapping]) -> Trial {
+fn try_out(key: Key, before: Book, volume: NodeId, tables: &Workbook, mappings: &[Mapping]) -> Trial {
     let mut book = before.clone();
     let all = || tables.sheets.iter().zip(mappings);
     // Characters first, so that the scenes find them.
     for (sheet, mapping) in all().filter(|(_, m)| m.target != Target::Scenes) {
-        apply(&mut book, sheet, mapping);
+        apply(&mut book, volume, sheet, mapping);
     }
     for (sheet, mapping) in all().filter(|(_, m)| m.target == Target::Scenes) {
-        apply(&mut book, sheet, mapping);
+        apply(&mut book, volume, sheet, mapping);
     }
     let added = compare(&before, &book);
     Trial { key, book, added }
@@ -385,7 +386,7 @@ fn compare(before: &Book, after: &Book) -> Added {
         let node = after.node(id);
         match (known.contains(&id), node.kind) {
             (true, NodeKind::Scene) => out.completed += usize::from(before.node(id) != node),
-            (true, _) => {}
+            (true, _) | (false, NodeKind::Volume) => {}
             (false, NodeKind::Scene) => {
                 out.scenes += 1;
                 out.first_node = out.first_node.or(Some(id));

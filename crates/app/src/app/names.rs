@@ -131,6 +131,6 @@ mod tests {
             names.push(file.path().file_name().unwrap().to_str().unwrap().to_owned());
         }
         assert_eq!(names, ["Kış.loom", "Kış 2.loom", "Kış 3.loom"]);
-        assert_eq!(BookFile::open(&folder.join("Kış.loom"), None).unwrap().1.info.title, "a");
+        assert_eq!(BookFile::open(&folder.join("Kış.loom"), None).unwrap().1.name(), "a");
     }
 }

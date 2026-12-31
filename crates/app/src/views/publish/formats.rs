@@ -1,7 +1,7 @@
 //! What the book can become, the name of the file, and writing it.
 
 use crate::{i18n::tr, icons};
-use loom_core::{Book, Language};
+use loom_core::{Book, Language, NodeId};
 use loom_io::{
     IoError,
     export::{self, DocxStyle, PdfOptions},
@@ -102,27 +102,28 @@ impl Format {
     }
 
     /// The content of the file.
-    pub fn make(self, book: &Book, pdf: &PdfOptions) -> Result<Vec<u8>, IoError> {
+    pub fn make(self, book: &Book, volume: NodeId, pdf: &PdfOptions) -> Result<Vec<u8>, IoError> {
         match self {
-            Self::Manuscript => export::docx(book, DocxStyle::Manuscript),
-            Self::Reading => export::docx(book, DocxStyle::Reading),
+            Self::Manuscript => export::docx(book, volume, DocxStyle::Manuscript),
+            Self::Reading => export::docx(book, volume, DocxStyle::Reading),
             Self::Epub => {
-                export::epub(book, &jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+                export::epub(book, volume, &jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
             }
-            Self::Pdf => export::pdf(book, pdf),
-            Self::Markdown => Ok(export::markdown(book).into_bytes()),
-            Self::Text => Ok(export::text(book).into_bytes()),
+            Self::Pdf => export::pdf(book, volume, pdf),
+            Self::Markdown => Ok(export::markdown(book, volume).into_bytes()),
+            Self::Text => Ok(export::text(book, volume).into_bytes()),
         }
     }
 
     /// The name offered for the file: "Tuz Yolu.epub". Agents get the author's name with it.
-    pub fn file_name(self, book: &Book) -> String {
-        let title = match clean(&book.info.title) {
+    pub fn file_name(self, book: &Book, volume: NodeId) -> String {
+        let info = &book.volume(volume).info;
+        let title = match clean(&info.title) {
             t if !t.is_empty() => t,
             _ if book.language == Language::Turkish => "Adsız".into(),
             _ => "Untitled".into(),
         };
-        let author = clean(&book.info.author);
+        let author = clean(&info.author);
         let name = match self {
             Self::Manuscript if !author.is_empty() => format!("{author} - {title}"),
             _ => title,
@@ -230,7 +231,8 @@ mod tests {
     use super::*;
 
     fn named(title: &str, author: &str, format: Format) -> String {
-        format.file_name(&Book::new(title, author, Language::Turkish))
+        let book = Book::new(title, author, Language::Turkish);
+        format.file_name(&book, book.first())
     }
 
     #[test]
@@ -241,7 +243,8 @@ mod tests {
         assert_eq!(named("Tuz Yolu", "Defne Aydın", Format::Manuscript), "Defne Aydın - Tuz Yolu.docx");
         assert_eq!(named("Tuz Yolu", "Defne Aydın", Format::Reading), "Tuz Yolu.docx");
         assert_eq!(named("???", " ", Format::Manuscript), "Adsız.docx");
-        assert_eq!(Format::Markdown.file_name(&Book::new("", "", Language::EnglishUs)), "Untitled.md");
+        let english = Book::new("", "", Language::EnglishUs);
+        assert_eq!(Format::Markdown.file_name(&english, english.first()), "Untitled.md");
         assert_eq!(named("Con", "", Format::Pdf), "_Con.pdf");
         assert_eq!(named("Contact", "", Format::Pdf), "Contact.pdf");
     }
@@ -284,7 +287,7 @@ mod tests {
     fn every_format_makes_a_file() {
         let book = crate::sample::book();
         for format in Format::ALL {
-            let bytes = format.make(&book, &PdfOptions::default()).unwrap();
+            let bytes = format.make(&book, book.first(), &PdfOptions::default()).unwrap();
             assert!(!bytes.is_empty());
             assert_eq!(pages(&bytes).is_some_and(|n| n > 8), format == Format::Pdf);
         }

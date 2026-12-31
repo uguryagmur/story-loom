@@ -176,7 +176,7 @@ fn a_print_book_with_the_chosen_page_and_theme() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Kış.pdf");
     let mut b = sample::book();
-    b.info.title = "Kış: Işık/Gölge?".into();
+    b.volume_mut(b.first()).info.title = "Kış: Işık/Gölge?".into();
     let (system, log) = saving(path.clone());
     let mut h = open_with(b, system, WIDE, ThemeKind::Light);
     pick(&mut h, Role::RadioButton, "Print book (PDF)");
@@ -236,7 +236,7 @@ fn a_file_that_cannot_be_written_says_why() {
 #[test]
 fn the_checklist_leads_to_the_place() {
     let mut b = sample::book();
-    b.info.author.clear();
+    b.volume_mut(b.first()).info.author.clear();
     let (first, scenes) = (b.children(b.first())[0], b.scenes());
     for id in &scenes {
         b.node_mut(*id).status = Status::Done;
@@ -245,8 +245,11 @@ fn the_checklist_leads_to_the_place() {
     b.node_mut(first).exclude = true;
     let comment = b.new_id();
     b.comments.insert(comment, Comment::default());
-    b.matter.dedication = "Işıl'a".into();
-    b.matter.dedication.format(Pos::new(0, 0)..Pos::new(0, 4), |f| f.comment = Some(comment));
+    b.volume_mut(b.first()).matter.dedication = "Işıl'a".into();
+    b.volume_mut(b.first())
+        .matter
+        .dedication
+        .format(Pos::new(0, 0)..Pos::new(0, 4), |f| f.comment = Some(comment));
     for size in [WIDE, SMALL] {
         let mut h = open_with(b.clone(), silent(), size, ThemeKind::Light);
         assert!(h.query_by_label_contains("cover").is_none_or(|_| size == WIDE));
@@ -264,7 +267,7 @@ fn the_checklist_leads_to_the_place() {
         }
         click(&mut h, "The author's name is missing");
         write(&mut h, "Işıl Şen");
-        assert_eq!(book(&h).info.author, "Işıl Şen");
+        assert_eq!(book(&h).volume(book(&h).first()).info.author, "Işıl Şen");
         if size == SMALL {
             pick(&mut h, Role::Tab, "Export");
         }
@@ -294,16 +297,29 @@ fn pages_around_the_story() {
     pick(&mut h, Role::Tab, "Pages around the story");
     click(&mut h, "Dedication");
     write(&mut h, "Işıl'a");
-    assert_eq!(book(&h).text(TextRef::Dedication).unwrap().plain(), "Işıl’a");
+    assert_eq!(book(&h).text(TextRef::Dedication(book(&h).first())).unwrap().plain(), "Işıl’a");
     click(&mut h, "Copyright");
     click(&mut h, "Write the usual text");
-    assert!(book(&h).matter.copyright.plain().starts_with("© 2027 Defne Aydın\n\nTüm hakları saklıdır."));
+    assert!(
+        book(&h)
+            .volume(book(&h).first())
+            .matter
+            .copyright
+            .plain()
+            .starts_with("© 2027 Defne Aydın\n\nTüm hakları saklıdır.")
+    );
     assert!(h.query_by_label("Write the usual text").is_none(), "it never replaces words");
     let s = &mut h.state_mut().session;
     s.history.undo(&mut s.book, None);
-    assert!(s.book.matter.copyright.is_empty() && !s.book.matter.dedication.is_empty());
+    assert!(
+        s.book.volume(s.book.first()).matter.copyright.is_empty()
+            && !s.book.volume(s.book.first()).matter.dedication.is_empty()
+    );
     pick(&mut h, Role::CheckBox, "Contents");
-    assert!(!book(&h).matter.contents && book(&h).matter.title_page);
+    assert!(
+        !book(&h).volume(book(&h).first()).matter.contents
+            && book(&h).volume(book(&h).first()).matter.title_page
+    );
 }
 
 fn picture(width: u32, height: u32) -> Vec<u8> {
@@ -326,7 +342,10 @@ fn the_cover_is_added_changed_and_removed() {
     click(&mut h, "Change cover…");
     wait_for(&mut h, "Good for an e-book");
     let b = book(&h);
-    assert_eq!((b.assets.len(), b.assets[&b.info.cover.unwrap()].name.as_str()), (1, "kapak.png"));
+    assert_eq!(
+        (b.assets.len(), b.assets[&b.volume(b.first()).info.cover.unwrap()].name.as_str()),
+        (1, "kapak.png")
+    );
 
     std::fs::write(&path, "no picture").unwrap();
     click(&mut h, "Change cover…");
@@ -337,12 +356,15 @@ fn the_cover_is_added_changed_and_removed() {
     }
     assert!(matches!(&h.state().commands[0], Command::Say(s) if s.contains("Only PNG and JPEG")));
     h.run_steps(4);
-    assert!(book(&h).info.cover.is_some());
+    assert!(book(&h).volume(book(&h).first()).info.cover.is_some());
     click(&mut h, "Remove cover");
-    assert!(book(&h).info.cover.is_none() && book(&h).assets.is_empty());
+    assert!(book(&h).volume(book(&h).first()).info.cover.is_none() && book(&h).assets.is_empty());
     let s = &mut h.state_mut().session;
     s.history.undo(&mut s.book, None);
-    assert!(s.book.assets.contains_key(&s.book.info.cover.unwrap()), "undo brings it back");
+    assert!(
+        s.book.assets.contains_key(&s.book.volume(s.book.first()).info.cover.unwrap()),
+        "undo brings it back"
+    );
 }
 
 #[test]
@@ -355,7 +377,7 @@ fn isbn_and_language() {
     h.key_press_modifiers(Modifiers::NONE, Key::Backspace);
     write(&mut h, "7");
     h.get_by_label("The number is complete.");
-    assert_eq!(book(&h).info.isbn, "978-0-306-40615-7");
+    assert_eq!(book(&h).volume(book(&h).first()).info.isbn, "978-0-306-40615-7");
     pick(&mut h, Role::Button, "Language");
     click(&mut h, "Türkçe");
     assert_eq!(book(&h).language, Language::Turkish);
@@ -364,7 +386,7 @@ fn isbn_and_language() {
 #[test]
 fn very_long_names_stay_inside() {
     let mut b = sample::book();
-    b.info.title = "Çok uzun bir başlık ".repeat(30);
+    b.volume_mut(b.first()).info.title = "Çok uzun bir başlık ".repeat(30);
     let chapter = b.children(b.first())[0];
     b.node_mut(chapter).title = "Şiirsel ".repeat(60);
     b.add_node(chapter, 0, NodeKind::Scene, &"Işık ".repeat(80)).unwrap();

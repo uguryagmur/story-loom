@@ -1,6 +1,7 @@
 //! Where in the story someone or something appears.
 
 use super::{Act, Item, count, outdent, picture::Pictures};
+use crate::tree;
 use crate::{
     cx::{Command, Cx, View},
     i18n::tr,
@@ -52,33 +53,19 @@ pub struct Story {
 impl Story {
     pub(super) fn of(book: &Book, counts: &mut Counts, item: Item) -> Self {
         let mut story = Self::default();
-        let mut chapter = String::new();
-        let mut number = 0;
         let mut company: HashMap<SheetId, usize> = HashMap::new();
-        let mut hidden = None;
-        for (depth, id) in book.walk() {
-            let n = book.node(id);
-            // Numbers skip what is left out of the book, as in the binder.
-            hidden = hidden.filter(|d| depth > *d).or(n.exclude.then_some(depth));
-            if n.kind != NodeKind::Scene {
-                chapter.clear();
-                if n.kind == NodeKind::Chapter {
-                    let numbered = hidden.is_none() && book.is_numbered(id);
-                    number += usize::from(numbered);
-                    chapter = match (numbered, n.title.trim()) {
-                        (true, "") => format!("{} {number}", tr("Chapter")),
-                        (true, title) => format!("{number} · {title}"),
-                        (false, "") => tr("Untitled chapter").into(),
-                        (false, title) => title.into(),
-                    };
-                }
-                continue;
+        let rows = tree::rows(book);
+        let title = |at: usize| {
+            let r = &rows[at];
+            match (r.number, book.title_of(r.id).trim()) {
+                (Some(n), title) if !title.is_empty() => format!("{n} · {title}"),
+                _ => tree::name(book, r.id, r.number),
             }
+        };
+        for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.kind == NodeKind::Scene) {
+            let (id, n) = (r.id, book.node(r.id));
             let at = story.order.len();
             story.order.push(id);
-            if depth == 0 {
-                chapter.clear();
-            }
             let (here, pov) = match item {
                 Item::Sheet(s) => {
                     let pov = n.pov == Some(s);
@@ -91,7 +78,8 @@ impl Story {
                 continue;
             }
             story.words += counts.words(book, id);
-            story.seen.push(Seen { scene: id, at, chapter: chapter.clone(), pov });
+            let chapter = tree::around(&rows, i, NodeKind::Chapter).map(title).unwrap_or_default();
+            story.seen.push(Seen { scene: id, at, chapter, pov });
             for who in n.characters.iter().copied().chain(n.pov.filter(|p| !n.characters.contains(p))) {
                 if Item::Sheet(who) != item && book.sheets.contains_key(&who) {
                     *company.entry(who).or_default() += 1;

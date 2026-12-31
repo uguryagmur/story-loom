@@ -8,8 +8,8 @@ mod desk;
 mod fields;
 mod layout;
 mod outline;
-mod rows;
 
+use crate::tree;
 use crate::{cx::Cx, filter_bar, i18n::tr, icons, widgets};
 use cards::{Cards, ColorBy, Size};
 use desk::{Desk, NEW_CHAPTER, NEW_SCENE};
@@ -41,12 +41,12 @@ impl BoardView {
             *self = Self { book: cx.book.uid.clone(), ..Self::default() };
         }
         let t = cx.theme;
-        if cx.book.children(cx.book.first()).is_empty() {
+        if cx.book.outline().is_empty() {
             let head = tr("Nothing planned yet");
             let body = tr("Every scene is a card. Add a scene and move the cards until the story works.");
             let action = Some((icons::PLUS, tr("Add a chapter")));
             if widgets::empty(ui, &t, icons::LAYOUT_GRID, head, body, action) {
-                self.desk.add_after(cx, &[], None, NodeKind::Chapter);
+                self.desk.add_after(cx, None, NodeKind::Chapter);
             }
             return;
         }
@@ -63,16 +63,18 @@ impl BoardView {
         }
 
         let filtered = !self.filter.is_empty();
-        let mut rows = rows::all(cx.book);
+        let mut rows = tree::rows(cx.book);
         self.desk.follow(ui, cx, &rows);
         let revision = *cx.revision;
         self.desk.keys(ui, cx, &rows);
         if *cx.revision != revision {
-            rows = rows::all(cx.book);
+            rows = tree::rows(cx.book);
         }
         if filtered {
             let matching = filter_bar::matching(ui.ctx(), cx, &self.filter);
-            rows = rows::matching(&rows, |id| matching.contains(&id) || self.desk.keeps(id));
+            rows = tree::matching(&rows, |r| {
+                r.kind == NodeKind::Scene && (matching.contains(&r.id) || self.desk.keeps(r.id))
+            });
         }
         CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
             if rows.is_empty() {
@@ -134,8 +136,7 @@ impl BoardView {
                         (NodeKind::Part, icons::LAYERS, tr("New part"), None),
                     ] {
                         if widgets::menu_item(ui, &t, icon, name, keys).clicked() {
-                            let rows = rows::all(cx.book);
-                            self.desk.add_after(cx, &rows, cx.nav.node, kind);
+                            self.desk.add_after(cx, cx.nav.node, kind);
                         }
                     }
                 });

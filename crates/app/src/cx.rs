@@ -1,7 +1,7 @@
 //! What every view gets to work with.
 
-use crate::{images::Images, prefs::Prefs, theme::Theme};
-use loom_core::{Book, Counts, History, MapId, NodeId, SheetId, TextRef, moment::Order};
+use crate::{images::Images, prefs::Prefs, theme::Theme, tree};
+use loom_core::{Book, Counts, History, MapId, NodeId, NodeKind, SheetId, TextRef, moment::Order};
 use loom_spell::Speller;
 use serde::{Deserialize, Serialize};
 
@@ -23,8 +23,12 @@ pub enum View {
 #[derive(Clone, Debug, Default)]
 pub struct Nav {
     pub view: View,
-    /// The selected part, chapter or scene.
+    /// The selected book, part, chapter or scene.
     pub node: Option<NodeId>,
+    /// The book of a series the author is in; see [`Cx::volume`].
+    volume: Option<NodeId>,
+    /// The selection that `volume` was last taken from.
+    seen: Option<NodeId>,
     pub sheet: Option<SheetId>,
     pub map: Option<MapId>,
     /// Hides everything but the page.
@@ -32,6 +36,20 @@ pub struct Nav {
     pub playhead: Playhead,
     /// Words written minus words deleted since the book was opened.
     pub written: i64,
+}
+
+impl Nav {
+    pub fn at(node: Option<NodeId>) -> Self {
+        Self { node, ..Self::default() }
+    }
+    fn volume(&mut self, book: &Book) -> NodeId {
+        if self.node != self.seen {
+            self.seen = self.node;
+            let live = self.node.filter(|id| book.is_live(*id));
+            self.volume = live.map(|id| book.volume_of(id)).or(self.volume);
+        }
+        self.volume.filter(|v| book.volumes().contains(v)).unwrap_or(book.first())
+    }
 }
 
 /// The moment shown by timeline, chart and map together.
@@ -108,6 +126,23 @@ impl Cx<'_> {
         *self.revision += 1;
         change(self.book)
     }
+    /// The book of the series the author is in: the one with the last selected scene, or the
+    /// one chosen with [`Cx::open_volume`]. In a project with one book always that one.
+    pub fn volume(&mut self) -> NodeId {
+        self.nav.volume(self.book)
+    }
+    /// Goes to another book of the series and leaves the selection as it is.
+    pub fn open_volume(&mut self, volume: NodeId) {
+        self.nav.volume(self.book);
+        self.nav.volume = Some(volume);
+    }
+    /// Adds a book, part, chapter or scene after `at` and selects it. Returns it and the
+    /// scene to write in.
+    pub fn add(&mut self, at: Option<NodeId>, kind: NodeKind) -> Option<(NodeId, NodeId)> {
+        let new = self.edit(tree::add_label(kind), |b| tree::add(b, at, kind));
+        self.nav.node = new.map(|n| n.0).or(self.nav.node);
+        new
+    }
     /// One-line input bound to a text of the book.
     pub fn field(
         &mut self,
@@ -137,5 +172,30 @@ impl Cx<'_> {
     /// Text of the book by reference, or an empty text.
     pub fn text(&self, at: TextRef) -> loom_core::Text {
         self.book.text(at).cloned().unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::Language;
+
+    #[test]
+    fn the_book_the_author_is_in_follows_the_selection() {
+        let mut b = Book::new("Salt", "", Language::EnglishUs);
+        let (one, scene) = (b.first(), b.scenes()[0]);
+        let (two, ash) = tree::add(&mut b, None, NodeKind::Volume).unwrap();
+        let mut nav = Nav::at(Some(scene));
+        assert_eq!(nav.volume(&b), one);
+        nav.node = Some(ash);
+        assert_eq!(nav.volume(&b), two);
+        nav.node = None;
+        assert_eq!(nav.volume(&b), two, "stays without a selection");
+        nav.volume = Some(one);
+        assert_eq!(nav.volume(&b), one, "chosen by hand");
+        nav.node = Some(two);
+        assert_eq!(nav.volume(&b), two);
+        b.trash_node(two);
+        assert_eq!(nav.volume(&b), one, "the other book was deleted");
     }
 }

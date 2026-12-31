@@ -1,19 +1,20 @@
 //! One index card.
 
-use super::{cards::Size, desk, fields::Set, rows};
+use super::{cards::Size, desk, fields::Set};
 use crate::{
     i18n::tr,
     icons,
     theme::{Theme, mix, serif},
-    widgets,
+    tree, widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, Node, NodeKind};
+use loom_core::{Book, Node, NodeId, NodeKind};
 use std::sync::Arc;
 
 const PAD: f32 = 16.0;
 
 pub struct Face<'a> {
+    pub id: NodeId,
     pub node: &'a Node,
     pub words: usize,
     /// What the card is coloured by; several share the stripe.
@@ -65,7 +66,7 @@ pub fn paint(ui: &Ui, book: &Book, t: &Theme, rect: Rect, face: &Face) -> Parts 
 
     let untitled = n.title.is_empty();
     let color = if untitled || n.exclude { t.muted } else { t.text };
-    let name = rows::name(n, None);
+    let name = tree::name(book, face.id, None);
     let size = if small { 14.0 } else { 15.5 };
     let title = RichText::new(name).font(FontId::new(size, serif())).color(color).variation(b"wght", 550.0);
     let title = lines(ui, title, area.width(), if small { 1 } else { 2 });

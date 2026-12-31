@@ -35,6 +35,9 @@ dbg_macro = "warn"
 # Dependencies are optimised in debug builds too: tests and screenshots stay fast.
 [profile.dev.package."*"]
 opt-level = 2
+# Its tests look up many thousands of words.
+[profile.dev.package.loom-spell]
+opt-level = 2
 [profile.dev]
 debug = "line-tables-only"
 [profile.release]

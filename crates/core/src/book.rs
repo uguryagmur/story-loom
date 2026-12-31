@@ -157,6 +157,16 @@ impl Book {
         }
         &self.volume(self.first()).info.title
     }
+    /// The title of a node as the author wrote it; for a volume the title of that book.
+    pub fn title_of(&self, id: NodeId) -> &str {
+        self.volumes.get(&id).map_or_else(|| self.node(id).title.as_str(), |v| v.info.title.as_str())
+    }
+    pub fn title_mut(&mut self, id: NodeId) -> &mut String {
+        if self.volumes.contains_key(&id) {
+            return &mut self.volume_mut(id).info.title;
+        }
+        &mut self.node_mut(id).title
+    }
     /// Adds an empty book to the series, with the author and publisher of the one before.
     pub fn add_volume(&mut self, index: usize, title: &str) -> NodeId {
         let index = index.min(self.shelf.len());

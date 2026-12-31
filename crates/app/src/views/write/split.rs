@@ -1,7 +1,7 @@
 //! The second pane beside the editor: another scene, a sheet or an image to look at while
 //! writing.
 
-use super::{node_name, tree::Row};
+use crate::tree::{self, Row};
 use crate::{
     cx::{Command, Cx},
     editor::{Editor, Layout},
@@ -164,7 +164,7 @@ fn describe(cx: &Cx, rows: &[Row], s: Shown) -> (&'static str, String) {
     let (icon, name) = match s {
         Shown::Scene(id) => {
             let number = rows.iter().find(|r| r.id == id).and_then(|r| r.number);
-            (icons::FILE_TEXT, cx.book.get(id).map(|n| node_name(n, number)).unwrap_or_default())
+            (icons::FILE_TEXT, cx.book.get(id).map(|_| tree::name(cx.book, id, number)).unwrap_or_default())
         }
         Shown::Sheet(id) => {
             let sheet = cx.book.sheets.get(&id).cloned().unwrap_or_default();

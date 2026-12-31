@@ -1,6 +1,7 @@
 //! What the author can change on the timeline, as plain changes to the book.
 
 use super::plan::{By, Key, holds};
+use crate::tree;
 use loom_core::{
     Beat, Book, Link, LinkId, Named, NodeId, NodeKind, PlotlineId, Rgb, SheetKind, Structure, moment::Order,
 };
@@ -16,11 +17,11 @@ pub struct Beside {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Story(usize),
-    Reading(Option<NodeId>, usize),
+    Reading(NodeId, usize),
 }
 
-fn reading_place(book: &Book, to: Beside) -> Option<(Option<NodeId>, usize)> {
-    let parent = book.parent(to.scene);
+fn reading_place(book: &Book, to: Beside) -> Option<(NodeId, usize)> {
+    let parent = book.parent(to.scene)?;
     let index = book.children(parent).iter().position(|n| *n == to.scene)?;
     Some((parent, index + usize::from(to.after)))
 }
@@ -55,11 +56,12 @@ pub fn add_scene(book: &mut Book, order: Order, at: Option<Beside>, lane: Key) -
     let (parent, index) = match at {
         Some(at) => reading_place(book, at)?,
         None => {
-            let chapter =
-                book.walk().into_iter().rev().find(|(_, id)| book.node(*id).kind == NodeKind::Chapter);
-            let chapter = chapter.map(|(_, id)| id);
-            let new = || book.add_node(book.first(), usize::MAX, NodeKind::Chapter, "").ok();
-            (Some(chapter.or_else(new)?), usize::MAX)
+            let (parent, index) = tree::place_after(book, &tree::rows(book), None, NodeKind::Scene);
+            if book.node(parent).kind == NodeKind::Chapter {
+                (parent, index)
+            } else {
+                (book.add_node(parent, usize::MAX, NodeKind::Chapter, "").ok()?, usize::MAX)
+            }
         }
     };
     let id = book.add_node(parent, index, NodeKind::Scene, "").ok()?;

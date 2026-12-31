@@ -2,6 +2,7 @@
 
 use super::formats::Format;
 use crate::i18n::tr;
+use crate::tree;
 use loom_core::{Book, CommentId, Node, NodeId, NodeKind, ParaKind, Status, Text, TextRef};
 use loom_io::{Edition, SectionKind};
 use std::collections::BTreeSet;
@@ -48,10 +49,10 @@ pub struct Survey {
 }
 
 impl Survey {
-    pub fn of(book: &Book) -> Self {
+    pub fn of(book: &Book, volume: NodeId) -> Self {
         let mut s = Self::default();
         let mut skip_below: Option<usize> = None;
-        for (depth, id) in book.walk() {
+        for (depth, id) in book.walk_in(volume) {
             if skip_below.is_some_and(|d| depth > d) {
                 continue;
             }
@@ -75,7 +76,8 @@ impl Survey {
                 }
             }
         }
-        for (at, name) in PAGES {
+        for (page, name) in PAGES {
+            let at = page(volume);
             let open = book.text(at).map_or(0, |t| open_comments(book, t));
             if open > 0 {
                 s.open_comments += open;
@@ -83,7 +85,7 @@ impl Survey {
             }
         }
 
-        let edition = Edition::of(book);
+        let edition = Edition::of(book, volume);
         let mut chapters = edition.sections.iter().filter(|s| s.kind == SectionKind::Chapter);
         if let Some(first) = chapters.find(|s| !s.paras.is_empty()) {
             s.has_story = true;
@@ -98,19 +100,20 @@ impl Survey {
     }
 
     /// The lines of "Before you publish" for this format.
-    pub fn checks(&self, book: &Book, format: Format) -> Vec<Check> {
+    pub fn checks(&self, book: &Book, volume: NodeId, format: Format) -> Vec<Check> {
+        let info = &book.volume(volume).info;
         let mut out = vec![];
         let mut add = |serious, text: String, places: Vec<(Place, String)>| {
             out.push(Check { text, serious, places });
         };
         let one = |place| vec![(place, String::new())];
-        if book.info.title.trim().is_empty() {
+        if info.title.trim().is_empty() {
             add(true, tr("The book has no title").into(), one(Place::Title));
         }
-        if book.info.author.trim().is_empty() {
+        if info.author.trim().is_empty() {
             add(true, tr("The author's name is missing").into(), one(Place::Author));
         }
-        if format == Format::Epub && book.info.cover.is_none_or(|id| !book.assets.contains_key(&id)) {
+        if format == Format::Epub && info.cover.is_none_or(|id| !book.assets.contains_key(&id)) {
             add(true, tr("The e-book has no cover").into(), one(Place::Cover));
         }
         if !self.empty.is_empty() {
@@ -147,7 +150,7 @@ impl Survey {
 }
 
 /// The pages with a text of their own, in the order of the book.
-pub const PAGES: [(TextRef, &str); 5] = [
+pub const PAGES: [(fn(NodeId) -> TextRef, &str); 5] = [
     (TextRef::Copyright, "Copyright"),
     (TextRef::Dedication, "Dedication"),
     (TextRef::Epigraph, "Epigraph"),
@@ -161,14 +164,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 fn name(n: &Node) -> String {
     let named = [&n.title, &n.synopsis].into_iter().map(|s| s.trim()).find(|s| !s.is_empty());
-    named.map_or_else(
-        || match n.kind {
-            NodeKind::Part => tr("Untitled part").into(),
-            NodeKind::Chapter => tr("Untitled chapter").into(),
-            NodeKind::Scene => tr("Untitled scene").into(),
-        },
-        Into::into,
-    )
+    named.map_or_else(|| tree::stand_in(n.kind, None), Into::into)
 }
 
 fn is_blank(text: &Text) -> bool {
@@ -187,13 +183,17 @@ mod tests {
     use loom_core::{Comment, Language, Pos};
 
     fn texts(book: &Book, format: Format) -> Vec<String> {
-        Survey::of(book).checks(book, format).into_iter().map(|c| c.text).collect()
+        Survey::of(book, book.first())
+            .checks(book, book.first(), format)
+            .into_iter()
+            .map(|c| c.text)
+            .collect()
     }
 
     #[test]
     fn an_empty_book_misses_everything() {
         let b = Book::new(" ", "", Language::Turkish);
-        assert!(!Survey::of(&b).has_story);
+        assert!(!Survey::of(&b, b.first()).has_story);
         assert_eq!(
             texts(&b, Format::Epub),
             [
@@ -215,8 +215,8 @@ mod tests {
         b.node_mut(chapter).title = "Mektup".into();
         b.node_mut(scene).text = "\nBir.\nİki.".into();
         b.node_mut(scene).status = Status::Done;
-        let s = Survey::of(&b);
-        assert!(s.has_story && s.checks(&b, Format::Pdf).is_empty());
+        let s = Survey::of(&b, b.first());
+        assert!(s.has_story && s.checks(&b, b.first(), Format::Pdf).is_empty());
         let opening =
             Opening { number: "Bölüm 1".into(), title: "Mektup".into(), text: "Bir.\nİki.".into() };
         assert_eq!(s.opening, opening);
@@ -237,12 +237,12 @@ mod tests {
             let from = if i == 0 { 0 } else { 4 };
             text.format(Pos::new(0, from)..Pos::new(0, from + 3), |f| f.comment = Some(id));
         }
-        let word = Survey::of(&b).checks(&b, Format::Manuscript);
+        let word = Survey::of(&b, b.first()).checks(&b, b.first(), Format::Manuscript);
         assert_eq!(word[0].text, "2 open comments will be visible in the document");
         assert_eq!(word[0].places.len(), 2);
-        assert!(word[0].serious && !Survey::of(&b).checks(&b, Format::Text)[0].serious);
+        assert!(word[0].serious && !Survey::of(&b, b.first()).checks(&b, b.first(), Format::Text)[0].serious);
         b.node_mut(chapter).exclude = true;
         assert_eq!(texts(&b, Format::Text), ["2 scenes are left out"]);
-        assert!(!Survey::of(&b).has_story);
+        assert!(!Survey::of(&b, b.first()).has_story);
     }
 }

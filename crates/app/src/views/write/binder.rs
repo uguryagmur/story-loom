@@ -1,9 +1,7 @@
 //! The tree of parts, chapters and scenes on the left, with the trash below it.
 
-use super::{
-    NEW_CHAPTER, NEW_SCENE, node_name,
-    tree::{self, Drop, Row},
-};
+use super::{NEW_CHAPTER, NEW_SCENE};
+use crate::tree::{self, Row};
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
@@ -44,21 +42,7 @@ struct Rename {
 
 /// Adds a part, chapter or scene after `at` and selects it. A new chapter gets a first scene.
 pub fn add(cx: &mut Cx, at: Option<NodeId>, kind: NodeKind) -> bool {
-    let (parent, index) = tree::place_after(&tree::rows(cx.book), at, kind);
-    let label = match kind {
-        NodeKind::Part => "add part",
-        NodeKind::Chapter => "add chapter",
-        NodeKind::Scene => "add scene",
-    };
-    let new = cx.edit(label, |b| {
-        let id = b.add_node(parent, index, kind, "").ok()?;
-        if kind == NodeKind::Chapter {
-            b.add_node(id, 0, NodeKind::Scene, "").ok()?;
-        }
-        Some(id)
-    });
-    cx.nav.node = new.or(cx.nav.node);
-    new.is_some()
+    cx.add(at, kind).is_some()
 }
 
 impl Binder {
@@ -96,12 +80,12 @@ impl Binder {
         }
         let language = cx.book.language;
         let wanted = lang::lower(language, self.query.trim());
-        let hits: Option<Vec<bool>> = (!wanted.is_empty()).then(|| {
-            let hit =
-                |r: &Row| lang::lower(language, &node_name(cx.book.node(r.id), r.number)).contains(&wanted);
-            rows.iter().map(hit).collect()
-        });
-        tree::visible(rows, &self.closed, hits.as_deref())
+        if wanted.is_empty() {
+            return tree::unfolded(rows, &self.closed);
+        }
+        tree::matching(rows, |r| {
+            lang::lower(language, &tree::name(cx.book, r.id, r.number)).contains(&wanted)
+        })
     }
 
     fn list(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], shown: &[Row], trash: Rect) {
@@ -197,7 +181,7 @@ impl Binder {
         let t = cx.theme;
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
         let node = cx.book.node(r.id).clone();
-        let name = node_name(&node, r.number);
+        let name = tree::name(cx.book, r.id, r.number);
         let id = Id::unique(("binder", r.id));
         // Reached with the arrow keys, so that Tab does not stop at every scene.
         let resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
@@ -255,11 +239,11 @@ impl Binder {
             right -= 7.0;
         }
 
-        let untitled = node.title.is_empty() && (scene || r.number.is_none());
+        let untitled = cx.book.title_of(r.id).is_empty() && (scene || r.number.is_none());
         let color = if untitled || node.exclude { t.muted } else { t.text };
         let mut left = left;
         if r.kind == NodeKind::Chapter
-            && !node.title.is_empty()
+            && !cx.book.title_of(r.id).is_empty()
             && let Some(n) = r.number
         {
             let g = widgets::line(ui, widgets::text(n.to_string(), 12.5, 500.0, t.muted), 40.0);
@@ -308,8 +292,7 @@ impl Binder {
                 self.start_rename(cx, r.id);
             }
             if widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate"), None).clicked() {
-                let parent = r.up.map(|u| shown[u].id);
-                let new = cx.edit("duplicate", |b| tree::duplicate(b, r.id, parent, r.index + 1));
+                let new = cx.edit("duplicate", |b| tree::duplicate(b, r.id));
                 cx.nav.node = new.or(cx.nav.node);
             }
             widgets::menu_line(ui, &t);
@@ -344,8 +327,8 @@ impl Binder {
     // --- renaming --------------------------------------------------------------------------
 
     fn start_rename(&mut self, cx: &Cx, id: NodeId) {
-        if let Some(n) = cx.book.get(id) {
-            self.rename = Some(Rename { id, title: n.title.clone(), started: false });
+        if cx.book.get(id).is_some() {
+            self.rename = Some(Rename { id, title: cx.book.title_of(id).into(), started: false });
         }
     }
 
@@ -387,8 +370,8 @@ impl Binder {
     fn finish_rename(&mut self, cx: &mut Cx) {
         let Some(r) = self.rename.take() else { return };
         let title = r.title.trim();
-        if cx.book.get(r.id).is_some_and(|n| n.title != title) {
-            cx.edit("rename", |b| b.node_mut(r.id).title = title.into());
+        if cx.book.get(r.id).is_some() && cx.book.title_of(r.id) != title {
+            cx.edit("rename", |b| *b.title_mut(r.id) = title.into());
         }
     }
 
@@ -445,7 +428,7 @@ impl Binder {
             ctx.request_repaint();
         }
         let name =
-            node_name(cx.book.node(dragged), shown.iter().find(|r| r.id == dragged).and_then(|r| r.number));
+            tree::name(cx.book, dragged, shown.iter().find(|r| r.id == dragged).and_then(|r| r.number));
         Area::new(Id::unique("binder-drag"))
             .order(Order::Tooltip)
             .interactable(false)
@@ -461,17 +444,14 @@ impl Binder {
             });
     }
 
-    fn drop(&mut self, cx: &mut Cx, id: NodeId, d: Drop) {
-        let siblings = cx.book.children(d.parent);
-        let old = siblings.iter().position(|n| *n == id);
-        let end = d.index.min(siblings.len());
-        if old.is_some_and(|o| end == o || end == o + 1) {
+    fn drop(&mut self, cx: &mut Cx, id: NodeId, d: tree::Drop) {
+        if d.stays {
             return;
         }
         if let Some(p) = d.parent {
             self.closed.remove(&p);
         }
-        if let Err(e) = cx.edit("move", |b| b.move_node(id, d.parent, d.index)) {
+        if let Err(e) = cx.edit("move", |b| tree::move_to(b, id, d.parent, d.index)) {
             cx.say(e.to_string());
         }
     }
@@ -488,7 +468,7 @@ impl Binder {
             let next = next.or(rows[at].up.map(|u| &rows[u])).or(rows.get(gone.end));
             cx.nav.node = next.map(|r| r.id);
         }
-        self.origins.insert(id, (rows[at].up.map(|u| rows[u].id), rows[at].index));
+        self.origins.insert(id, (rows[at].parent, rows[at].index));
         cx.edit("move to trash", |b| b.trash_node(id));
         cx.say(tr("Moved to the trash"));
     }
@@ -497,8 +477,12 @@ impl Binder {
         let kind = cx.book.node(id).kind;
         let old = self.origins.remove(&id);
         let old = old.filter(|(p, _)| p.is_none_or(|p| cx.book.get(p).is_some() && cx.book.is_live(p)));
-        let (parent, index) = old.unwrap_or_else(|| tree::place_after(&tree::rows(cx.book), None, kind));
-        match cx.edit("restore", |b| b.move_node(id, parent, index)) {
+        let (parent, index) = old.unwrap_or_else(|| {
+            let volume = kind == NodeKind::Volume;
+            let end = (!volume).then(|| tree::place_after(cx.book, &tree::rows(cx.book), None, kind));
+            end.map_or((None, usize::MAX), |(parent, index)| (Some(parent), index))
+        });
+        match cx.edit("restore", |b| tree::move_to(b, id, parent, index)) {
             Ok(()) => cx.nav.node = Some(id),
             Err(e) => cx.say(e.to_string()),
         }
@@ -544,7 +528,7 @@ impl Binder {
         }
         ScrollArea::vertical().id_salt("trash").max_height(150.0).show(ui, |ui| {
             for id in trashed.iter().rev() {
-                let name = node_name(cx.book.node(*id), None);
+                let name = tree::name(cx.book, *id, None);
                 ui.horizontal(|ui| {
                     let room = ui.available_width() - 40.0;
                     let g = widgets::line(ui, widgets::text(&name, 13.0, 450.0, t.text), room - 28.0);

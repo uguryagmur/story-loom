@@ -140,7 +140,7 @@ pub fn top(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
                 if widgets::icon_button(ui, &t, icons::LIBRARY, tr("All books"), false).clicked() {
                     cx.commands.push(Command::CloseBook);
                 }
-                let title = &cx.book.info.title;
+                let title = cx.book.name();
                 let name = if title.is_empty() { tr("Untitled book") } else { title };
                 ui.add(Label::new(widgets::title(name, 17.0, t.text)).truncate());
             });

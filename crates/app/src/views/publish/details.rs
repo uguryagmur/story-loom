@@ -3,7 +3,7 @@
 use super::{System, checks::Place, job::Job};
 use crate::{cx::Cx, i18n::tr, icons, images, theme::Theme, widgets};
 use eframe::egui::*;
-use loom_core::{Book, Language};
+use loom_core::{Book, Language, NodeId};
 use std::{io::Cursor, path::Path, sync::Arc};
 
 /// What shops ask for.
@@ -26,11 +26,15 @@ pub struct Details {
 
 impl Details {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, system: &mut System) {
+        let volume = cx.volume();
         let t = cx.theme;
         ui.spacing_mut().item_spacing.y = 5.0;
-        let title = input(ui, cx, tr("Title"), tr("The name of the book"), |b| &mut b.info.title);
-        input(ui, cx, tr("Subtitle"), tr("A novel"), |b| &mut b.info.subtitle);
-        let author = input(ui, cx, tr("Author"), tr("As it stands on the cover"), |b| &mut b.info.author);
+        let title =
+            input(ui, cx, tr("Title"), tr("The name of the book"), |b, v| &mut b.volume_mut(v).info.title);
+        input(ui, cx, tr("Subtitle"), tr("A novel"), |b, v| &mut b.volume_mut(v).info.subtitle);
+        let author = input(ui, cx, tr("Author"), tr("As it stands on the cover"), |b, v| {
+            &mut b.volume_mut(v).info.author
+        });
         for (place, r) in [(Place::Title, title), (Place::Author, author)] {
             if self.show == Some(place) {
                 self.show = None;
@@ -46,10 +50,12 @@ impl Details {
         }
         widgets::section(ui, &t, tr("Language"));
         language(ui, cx);
-        input(ui, cx, tr("Series"), tr("The Salt Road, book 2"), |b| &mut b.info.series);
-        input(ui, cx, tr("Publisher"), tr("Empty if you publish it yourself"), |b| &mut b.info.publisher);
-        input(ui, cx, tr("ISBN"), "978-…", |b| &mut b.info.isbn);
-        match isbn(&cx.book.info.isbn) {
+        input(ui, cx, tr("Series"), tr("The Salt Road, book 2"), |b, v| &mut b.volume_mut(v).info.series);
+        input(ui, cx, tr("Publisher"), tr("Empty if you publish it yourself"), |b, v| {
+            &mut b.volume_mut(v).info.publisher
+        });
+        input(ui, cx, tr("ISBN"), "978-…", |b, v| &mut b.volume_mut(v).info.isbn);
+        match isbn(&cx.book.volume(volume).info.isbn) {
             Some(true) => note(ui, &t, icons::CIRCLE_CHECK, t.good, tr("The number is complete.")),
             Some(false) => note(
                 ui,
@@ -61,11 +67,11 @@ impl Details {
             None => {}
         }
         widgets::section(ui, &t, tr("Contact"));
-        let mut contact = cx.book.info.contact.clone();
+        let mut contact = cx.book.volume(volume).info.contact.clone();
         let hint = tr("Address, telephone and e-mail, for page one of the manuscript");
         let r = widgets::area(ui, tr("Contact"), hint, &mut contact, 3);
         if r.changed() {
-            cx.edit_run(tr("Contact"), None, |b| b.info.contact = contact);
+            cx.edit_run(tr("Contact"), None, |b| b.volume_mut(volume).info.contact = contact);
         }
         if r.lost_focus() {
             cx.history.end_run();
@@ -81,7 +87,8 @@ impl Details {
                 Err(why) => cx.say(why),
             }
         }
-        let cover = cx.book.info.cover.filter(|id| cx.book.assets.contains_key(id));
+        let volume = cx.volume();
+        let cover = cx.book.volume(volume).info.cover.filter(|id| cx.book.assets.contains_key(id));
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
             let (rect, r) = ui.allocate_exact_size(vec2(90.0, 136.0), Sense::click());
@@ -121,7 +128,7 @@ impl Details {
                 choose |= widgets::secondary(ui, &t, icons::IMAGE, label).clicked();
                 if let Some(id) = cover {
                     if widgets::quiet(ui, &t, icons::TRASH_2, tr("Remove cover")).clicked() {
-                        cx.edit("remove cover", remove_cover);
+                        cx.edit("remove cover", |b| remove_cover(b, volume));
                         return;
                     }
                     let bytes = &cx.book.assets[&id].bytes;
@@ -155,10 +162,11 @@ fn input(
     cx: &mut Cx,
     name: &'static str,
     hint: &str,
-    get: impl Fn(&mut Book) -> &mut String,
+    get: impl Fn(&mut Book, NodeId) -> &mut String,
 ) -> Response {
     widgets::section(ui, &cx.theme, name);
-    cx.field(ui, name, hint, |b| Some(get(b))).expect("the book always has these texts")
+    let volume = cx.volume();
+    cx.field(ui, name, hint, |b| Some(get(b, volume))).expect("the book always has these texts")
 }
 
 /// A small remark with a sign before it.
@@ -199,17 +207,18 @@ fn read_picture(path: &Path) -> Picture {
 }
 
 fn set_cover(cx: &mut Cx, name: &str, bytes: Vec<u8>, mime: &str) {
+    let volume = cx.volume();
     cx.edit("cover", |b| {
-        remove_cover(b);
-        b.info.cover = Some(b.add_asset(name, mime, bytes.into()));
+        remove_cover(b, volume);
+        b.volume_mut(volume).info.cover = Some(b.add_asset(name, mime, bytes.into()));
     });
     // After an undo the new picture can get the number of an earlier one.
     cx.images.clear();
 }
 
 /// The picture is used nowhere else, so it leaves the file too.
-fn remove_cover(book: &mut Book) {
-    if let Some(id) = book.info.cover.take() {
+fn remove_cover(book: &mut Book, volume: NodeId) {
+    if let Some(id) = book.volume_mut(volume).info.cover.take() {
         book.assets.remove(&id);
     }
 }

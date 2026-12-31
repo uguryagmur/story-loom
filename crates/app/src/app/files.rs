@@ -198,12 +198,12 @@ impl App {
         let Some(s) = &self.session else { return };
         let Some(recent) = s.path.as_deref().and_then(|p| self.prefs.recent_mut(p)) else { return };
         let locked = s.key.is_some();
-        let public = |s: &String| if locked { String::new() } else { s.clone() };
+        let public = |s: &str| if locked { String::new() } else { s.to_owned() };
         *recent = Recent {
             path: std::mem::take(&mut recent.path),
             uid: s.book.uid.clone(),
-            title: public(&s.book.info.title),
-            author: public(&s.book.info.author),
+            title: public(s.book.name()),
+            author: public(&s.book.volume(s.book.first()).info.author),
             words: if locked { 0 } else { s.words() },
             opened: std::mem::take(&mut recent.opened),
             locked,
@@ -442,8 +442,8 @@ impl App {
                 if let Some((s, recent)) = self.session.as_ref().zip(self.prefs.recent_mut(&mine)) {
                     recent.locked = s.key.is_some();
                     if !recent.locked {
-                        recent.title.clone_from(&s.book.info.title);
-                        recent.author.clone_from(&s.book.info.author);
+                        recent.title = s.book.name().into();
+                        recent.author.clone_from(&s.book.volume(s.book.first()).info.author);
                         recent.words = s.words();
                     }
                 }
@@ -561,7 +561,8 @@ impl App {
                 }
             }
             Answer::Create(fresh) => {
-                self.prefs.author.clone_from(&fresh.book.info.author);
+                let book = &fresh.book;
+                self.prefs.author.clone_from(&book.volume(book.first()).info.author);
                 self.prefs.language = fresh.book.language;
                 self.create(ctx, *fresh);
             }
@@ -586,7 +587,7 @@ impl App {
         let Some(s) = &self.session else { return };
         let Some(folder) = (self.pick)(Pick::Folder(self.places.books.clone())) else { return };
         let (mut book, key, revision) = (s.book.clone(), s.key.clone(), s.revision);
-        let name = s.path.as_deref().map_or_else(|| names::safe_name(&book.info.title), file_name);
+        let name = s.path.as_deref().map_or_else(|| names::safe_name(book.name()), file_name);
         self.jobs.push(Job::start(ctx, Some(tr("Saving…")), move || {
             Done::Moved(revision, names::create(&folder, &name, &mut book, key))
         }));

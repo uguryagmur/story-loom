@@ -1,6 +1,6 @@
 //! Find and replace in the whole book: a panel on the right, so that the page stays visible.
 
-use super::palette::{Titled, titles};
+use crate::tree::{Titled, titles};
 use crate::{
     cx::{Cx, View},
     editor::Editor,

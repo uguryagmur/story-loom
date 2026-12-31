@@ -19,7 +19,7 @@ use details::Details;
 use eframe::egui::*;
 pub use formats::Format;
 use job::Job;
-use loom_core::Book;
+use loom_core::{Book, NodeId};
 use loom_io::export::{PaperSize, PdfOptions, PdfTheme};
 use pages::Pages;
 use std::path::{Path, PathBuf};
@@ -118,7 +118,7 @@ pub struct PublishView {
     on_side: bool,
     details: Details,
     pages: Pages,
-    survey: Option<(u64, Survey)>,
+    survey: Option<((u64, NodeId), Survey)>,
     /// The open book, to start afresh with another one.
     book: String,
 }
@@ -144,8 +144,9 @@ impl PublishView {
                 }
             });
         }
-        if self.survey.as_ref().is_none_or(|s| s.0 != *cx.revision) {
-            self.survey = Some((*cx.revision, Survey::of(cx.book)));
+        let key = (*cx.revision, cx.volume());
+        if self.survey.as_ref().is_none_or(|s| s.0 != key) {
+            self.survey = Some((key, Survey::of(cx.book, key.1)));
         }
 
         let t = cx.theme;
@@ -317,18 +318,20 @@ impl PublishView {
         });
     }
 
-    fn start(&mut self, ctx: &Context, cx: &Cx) {
+    fn start(&mut self, ctx: &Context, cx: &mut Cx) {
+        let volume = cx.volume();
         let book_folder = || Some(cx.prefs.recent.first()?.path.parent()?.to_owned());
         let folder = self.folder.clone().or_else(book_folder).filter(|f| f.is_dir());
         let format = self.format;
-        let Some(path) = (self.system.save)(format, &format.file_name(cx.book), folder.as_deref()) else {
+        let Some(path) = (self.system.save)(format, &format.file_name(cx.book, volume), folder.as_deref())
+        else {
             return;
         };
         let path = format.path(path);
         self.folder = path.parent().map(Path::to_owned);
         let (book, pdf): (Book, PdfOptions) = (cx.book.clone(), self.pdf);
         self.export = Some(Export::Working(Job::start(ctx, move || {
-            let bytes = format.make(&book, &pdf).map_err(|e| e.to_string())?;
+            let bytes = format.make(&book, volume, &pdf).map_err(|e| e.to_string())?;
             formats::write(&path, &bytes).map_err(|e| formats::reason(&e))?;
             let pages = if format == Format::Pdf { formats::pages(&bytes) } else { None };
             Ok(Saved { path, pages })
@@ -386,8 +389,8 @@ impl PublishView {
 
     fn checklist(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
-        let Some((_, survey)) = &self.survey else { return };
-        let checks = survey.checks(cx.book, self.format);
+        let Some(((_, volume), survey)) = &self.survey else { return };
+        let checks = survey.checks(cx.book, *volume, self.format);
         let mut go = None;
         widgets::card(&t).inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| {
             ui.set_width(ui.available_width());

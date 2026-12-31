@@ -2,7 +2,7 @@
 
 mod changes;
 
-use super::palette::titles;
+use crate::tree::{self, titles};
 use crate::{
     clock,
     cx::Cx,
@@ -491,12 +491,10 @@ fn scopes(book: &Book, node: Option<NodeId>) -> Vec<(Option<NodeId>, &'static st
     let mut out = vec![];
     let mut at = node.filter(|id| book.is_live(*id));
     while let Some(id) = at {
-        let name = match book.node(id).kind {
-            NodeKind::Part => tr("Part"),
-            NodeKind::Chapter => tr("Chapter"),
-            NodeKind::Scene => tr("Scene"),
-        };
-        out.push((Some(id), name));
+        let kind = book.node(id).kind;
+        if kind != NodeKind::Volume || book.is_series() {
+            out.push((Some(id), tree::kind_name(kind)));
+        }
         at = book.parent(id);
     }
     out.push((None, tr("Whole book")));

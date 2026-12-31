@@ -326,9 +326,10 @@ fn preview(ui: &mut Ui, t: &Theme, e: &EditorPrefs) {
 fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
     let t = cx.theme;
     widgets::section(ui, &t, tr("Title"));
-    cx.field(ui, "book title", tr("Untitled book"), |b| Some(&mut b.info.title));
+    let volume = cx.volume();
+    cx.field(ui, "book title", tr("Untitled book"), |b| Some(&mut b.volume_mut(volume).info.title));
     widgets::section(ui, &t, tr("Author"));
-    cx.field(ui, "author", tr("Your name"), |b| Some(&mut b.info.author));
+    cx.field(ui, "author", tr("Your name"), |b| Some(&mut b.volume_mut(volume).info.author));
 
     widgets::section(ui, &t, tr("Language"));
     let mut language = cx.book.language;

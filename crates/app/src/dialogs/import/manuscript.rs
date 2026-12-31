@@ -178,8 +178,9 @@ impl Plan {
         let parts = new.chapters.iter().filter(|c| c.part.is_some()).count();
         let (chapters, words) =
             (new.chapters.len(), self.kept().flat_map(|c| &c.scenes).map(|s| s.words).sum());
+        let volume = cx.volume();
         let nodes = cx.edit("import", |b| {
-            let nodes = new.add_to_book(b);
+            let nodes = new.add_to_book(b, volume);
             if self.chapters.iter().any(|c| !c.keep) {
                 drop_unused(b, &nodes, self.read.images.len(), self.read.comments.len());
             }
@@ -201,8 +202,9 @@ impl Plan {
             ui.columns(2, |ui| {
                 // What the book is called already stays if nothing else is written here.
                 let or = |own: &'_ str, hint| if own.is_empty() { hint } else { own.to_owned() };
-                let title = or(&cx.book.info.title, tr("Untitled book").into());
-                let author = or(&cx.book.info.author, tr("Your name").into());
+                let info = &cx.book.volume(cx.book.first()).info;
+                let title = or(&info.title, tr("Untitled book").into());
+                let author = or(&info.author, tr("Your name").into());
                 let fields =
                     [(tr("Title"), &title, &mut self.title), (tr("Author"), &author, &mut self.author)];
                 for (ui, (name, hint, value)) in ui.iter_mut().zip(fields) {
@@ -502,14 +504,15 @@ mod tests {
     }
     fn into_book(plan: &Plan) -> Book {
         let mut b = Book::new("", "", Language::Turkish);
-        let nodes = plan.manuscript().add_to_book(&mut b);
+        let first = b.first();
+        let nodes = plan.manuscript().add_to_book(&mut b, first);
         drop_unused(&mut b, &nodes, 1, 1);
         b.check();
         b
     }
     fn titles(b: &Book) -> Vec<String> {
         let title = |(depth, id): (usize, NodeId)| format!("{}{}", "-".repeat(depth), b.node(id).title);
-        b.walk().into_iter().filter(|n| b.node(n.1).kind != NodeKind::Scene).map(title).collect()
+        b.outline().into_iter().filter(|n| b.node(n.1).kind != NodeKind::Scene).map(title).collect()
     }
 
     #[test]

@@ -1,9 +1,8 @@
 //! Choosing the scene in which something starts or ends.
 
-use crate::{i18n::tr, icons, playback::Moment, theme::Theme, widgets};
+use crate::{i18n::tr, icons, playback::Moment, theme::Theme, tree, widgets};
 use eframe::egui::*;
-use loom_core::{Book, NodeId, NodeKind, lang};
-use std::collections::HashMap;
+use loom_core::{Book, NodeId, lang};
 
 const ROW: f32 = 30.0;
 
@@ -13,27 +12,6 @@ pub fn title(book: &Book, id: NodeId) -> String {
         Some(n) => n.title.clone(),
         None => tr("Deleted scene").into(),
     }
-}
-
-/// The name of the chapter, or part, that each scene is in.
-fn chapters(book: &Book) -> HashMap<NodeId, String> {
-    let (mut out, mut now, mut number) = (HashMap::new(), String::new(), 0);
-    for (depth, id) in book.walk() {
-        let n = book.node(id);
-        match n.kind {
-            NodeKind::Scene if depth > 0 => _ = out.insert(id, now.clone()),
-            NodeKind::Scene => {}
-            kind => {
-                let counts = kind == NodeKind::Chapter && book.is_numbered(id);
-                number += usize::from(counts);
-                now = match n.title.trim() {
-                    "" if counts => format!("{} {number}", tr("Chapter")),
-                    title => title.into(),
-                };
-            }
-        }
-    }
-    out
 }
 
 /// A button with the chosen scene that opens a list of all scenes in the current order.
@@ -90,7 +68,7 @@ fn list(
     ui.spacing_mut().item_spacing.y = 1.0;
 
     let wanted = lang::lower(book.language, query.trim());
-    let chapters = chapters(book);
+    let chapters = tree::places(book);
     let chapter = |id: &NodeId| chapters.get(id).map_or("", String::as_str);
     let has = |s: &str| lang::lower(book.language, s).contains(&wanted);
     let found: Vec<NodeId> = moment
@@ -149,7 +127,7 @@ fn row(ui: &mut Ui, t: &Theme, title: &str, chapter: &str, on: bool) -> Response
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::Language;
+    use loom_core::{Language, NodeKind};
 
     #[test]
     fn scenes_know_their_chapter() {
@@ -157,9 +135,9 @@ mod tests {
         let prologue = b.add_node(b.first(), 0, NodeKind::Chapter, "Önsöz").unwrap();
         let first = b.add_node(prologue, 0, NodeKind::Scene, "Işık").unwrap();
         let loose = b.add_node(b.first(), 0, NodeKind::Scene, "").unwrap();
-        let c = chapters(&b);
+        let c = tree::places(&b);
         assert_eq!((c[&first].as_str(), c[&b.scenes()[2]].as_str()), ("Önsöz", "Chapter 1"));
-        assert!(!c.contains_key(&loose));
+        assert_eq!(c[&loose], "");
         assert_eq!(
             (title(&b, loose), title(&b, NodeId(99))),
             ("Untitled scene".into(), "Deleted scene".into())

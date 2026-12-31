@@ -1,6 +1,6 @@
 //! The numbers behind the progress screen, computed once per change of the book.
 
-use crate::{clock, dialogs::palette::titles, i18n::tr, widgets::number};
+use crate::{clock, i18n::tr, tree::titles, widgets::number};
 use jiff::civil::Date;
 use loom_core::{Book, Counts, Day, NodeId, NodeKind, Rgb, progress};
 
@@ -49,25 +49,25 @@ pub fn written(day: &Day) -> usize {
 }
 
 impl Facts {
-    pub fn of(book: &Book, counts: &mut Counts, today: &str) -> Self {
-        let words = counts.total(book);
+    pub fn of(book: &Book, volume: NodeId, counts: &mut Counts, today: &str) -> Self {
+        let words = counts.words(book, volume);
         let weekday = today.parse::<Date>().map_or(0, |d| d.weekday().to_monday_zero_offset() as usize);
-        let scenes = book.scenes();
+        let scenes = book.scenes_in(volume);
         let mut statuses = [0; 5];
         for s in &scenes {
             statuses[book.node(*s).status as usize] += 1;
         }
         Self {
             words,
-            goal: book.goals.book_words.map(|n| n as usize),
-            deadline: book.goals.deadline.clone(),
-            needed: progress::words_per_day(book, today, words).map(|n| n as usize),
+            goal: book.node(volume).word_goal.map(|n| n as usize),
+            deadline: book.volume(volume).deadline.clone(),
+            needed: progress::words_per_day(book, volume, today, words).map(|n| n as usize),
             today: book.days.get(today).copied().unwrap_or_default(),
             daily: book.goals.daily_words.filter(|n| *n > 0).map(|n| n as usize),
             streak: progress::streak(book, today),
             minutes: book.days.values().map(|d| u64::from(d.minutes)).sum(),
             days: progress::last_days(book, today, (WEEKS - 1) * 7 + weekday + 1),
-            chapters: chapters(book, counts),
+            chapters: chapters(book, volume, counts),
             scenes: scenes.len(),
             statuses,
             povs: povs(book, &scenes),
@@ -109,11 +109,11 @@ impl Facts {
     }
 }
 
-fn chapters(book: &Book, counts: &mut Counts) -> Vec<Chapter> {
+fn chapters(book: &Book, volume: NodeId, counts: &mut Counts) -> Vec<Chapter> {
     let titles = titles(book);
     let mut out = vec![];
     let (mut loose, mut inside) = (0, None);
-    for (depth, id) in book.walk() {
+    for (depth, id) in book.walk_in(volume) {
         inside = inside.filter(|d| depth > *d);
         match book.node(id).kind {
             NodeKind::Chapter => {
@@ -185,25 +185,41 @@ mod tests {
     const TODAY: &str = "2027-03-04";
 
     fn facts(book: &Book) -> Facts {
-        Facts::of(book, &mut Counts::default(), TODAY)
+        Facts::of(book, book.first(), &mut Counts::default(), TODAY)
     }
 
     #[test]
     fn the_outlook_is_friendly() {
         let mut b = Book::new("", "", Language::Turkish);
         assert!(facts(&b).outlook().starts_with("Every book"));
-        let scene = b.scenes()[0];
+        let (first, scene) = (b.first(), b.scenes()[0]);
         b.node_mut(scene).text = "bir iki üç dört".into();
         assert!(facts(&b).outlook().starts_with("Set a goal"));
-        b.goals.book_words = Some(1004);
+        b.node_mut(first).word_goal = Some(1004);
         assert_eq!(facts(&b).outlook(), "1,000 words to go.");
-        b.goals.deadline = Some("2027-03-05".into());
+        b.volume_mut(first).deadline = Some("2027-03-05".into());
         assert_eq!(facts(&b).outlook(), "1,000 words to go. 500 words a day get you there by 5 March 2027.");
-        b.goals.deadline = Some("2027-03-01".into());
+        b.volume_mut(first).deadline = Some("2027-03-01".into());
         assert!(facts(&b).outlook().contains("1 March 2027 has gone by"));
-        b.goals.book_words = Some(4);
+        b.node_mut(first).word_goal = Some(4);
         assert!(facts(&b).outlook().starts_with("You have reached"));
         assert_eq!(facts(&b).part(), Some(1.0));
+    }
+
+    #[test]
+    fn every_book_of_a_series_has_its_own_numbers() {
+        let mut b = sample::book();
+        let (one, before) = (b.first(), facts(&b).words);
+        let two = b.add_volume(1, "The Ash Road");
+        let c = b.add_node(two, 0, NodeKind::Chapter, "").unwrap();
+        let s = b.add_node(c, 0, NodeKind::Scene, "").unwrap();
+        b.node_mut(s).text = "Three small words".into();
+        b.node_mut(two).word_goal = Some(6);
+        let second = Facts::of(&b, two, &mut Counts::default(), TODAY);
+        assert_eq!((second.words, second.scenes, second.part()), (3, 1, Some(0.5)));
+        assert_eq!(second.chapters.len(), 1);
+        let first = Facts::of(&b, one, &mut Counts::default(), TODAY);
+        assert_eq!((first.words, first.goal), (before, Some(80_000)));
     }
 
     #[test]

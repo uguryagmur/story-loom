@@ -6,7 +6,8 @@
     tools/test.py -p loom-io -- toc   only tests whose name contains "toc"
 
 `cargo test` runs one test program after the other. This builds them all
-first and then starts them together, so that the slowest one sets the time.
+first and then starts them together, the slowest of the last run first, so that
+the slowest one sets the time.
 Doc tests run as well. The exit code is 1 if anything fails.
 """
 
@@ -20,6 +21,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORES = os.cpu_count() or 4
+# How long every program took the last time, to start the slow ones first.
+TIMES = os.path.join(os.environ.get("CARGO_TARGET_DIR") or os.path.join(ROOT, "target"), "test-times.json")
 
 
 def build(packages, jobs):
@@ -37,7 +41,9 @@ def build(packages, jobs):
         if message.get("reason") == "compiler-artifact" and message.get("executable"):
             if message["profile"]["test"]:
                 folder = os.path.dirname(message["manifest_path"])
-                name = f"{os.path.basename(folder)}/{message['target']['name']}"
+                target = message["target"]
+                kind = "" if "test" in target["kind"] else f" ({target['kind'][0]})"
+                name = f"{os.path.basename(folder)}/{target['name']}{kind}"
                 programs.append((name, message["executable"], folder))
     return programs
 
@@ -55,13 +61,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("-p", "--package", action="append", default=[])
     parser.add_argument("-j", "--jobs", type=int, help="build jobs")
-    parser.add_argument("--together", type=int, default=4, help="programs at a time")
+    parser.add_argument("--together", type=int, default=max(2, CORES // 2), help="programs at a time")
     parser.add_argument("filter", nargs="*", help="passed on to the test programs")
     options = parser.parse_args()
     packages = [part for name in options.package for part in ("-p", name)]
 
+    start = time.monotonic()
     programs = build(packages, options.jobs)
-    threads = max(2, (os.cpu_count() or 4) // options.together)
+    print(f"built in {time.monotonic() - start:.1f} s", flush=True)
+    start = time.monotonic()
+    threads = max(2, min(4, CORES))
     work = []
     for name, program, folder in programs:
         env = dict(os.environ, CARGO_MANIFEST_DIR=folder, RUST_TEST_THREADS=str(threads))
@@ -70,6 +79,14 @@ def main():
         docs = ["cargo", "test", "--doc", *(packages or ["--workspace"])]
         work.append(("doc tests", docs, ROOT, dict(os.environ)))
 
+    try:
+        with open(TIMES) as file:
+            times = json.load(file)
+    except (OSError, ValueError):
+        times = {}
+    # New programs count as slow.
+    work.sort(key=lambda job: -times.get(job[0], 1e9))
+
     passed = ignored = 0
     failed = []
     with ThreadPoolExecutor(options.together) as pool:
@@ -77,10 +94,15 @@ def main():
             for good, skipped in re.findall(r"(\d+) passed; \d+ failed; (\d+) ignored", output):
                 passed += int(good)
                 ignored += int(skipped)
+            if not options.filter:
+                times[name] = round(seconds, 1)
             print(f"{'ok  ' if code == 0 else 'FAIL'} {seconds:6.1f} s  {name}", flush=True)
             if code:
                 failed.append(name)
                 print(output, flush=True)
+    with open(TIMES, "w") as file:
+        json.dump(times, file, indent=1)
+    print(f"tests took {time.monotonic() - start:.1f} s")
     print(f"{passed} passed, {ignored} ignored, {len(failed)} programs failed {failed or ''}")
     sys.exit(1 if failed or not passed else 0)
 
