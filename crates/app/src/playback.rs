@@ -37,7 +37,7 @@ fn advance(p: &mut Playhead, scenes: usize, time: f64) -> Option<f64> {
     let at = p.at.unwrap_or(0);
     if p.since == 0.0 || p.since > time {
         (p.at, p.since) = (Some(at), time);
-    } else if time - p.since >= PACE {
+    } else if time - p.since >= PACE - 1e-6 {
         if at + 1 >= scenes {
             (p.playing, p.since) = (false, 0.0);
             return None;
