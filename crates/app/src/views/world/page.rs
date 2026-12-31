@@ -136,9 +136,9 @@ impl Page {
                 ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                 ui.horizontal(|ui| {
                     let what = match kind {
-                        SheetKind::Character => tr("Character##of a story"),
-                        SheetKind::Place => tr("Place##of a story"),
-                        SheetKind::Note => tr("Note##page with an idea or research"),
+                        SheetKind::Character => tr("Character##person in the story"),
+                        SheetKind::Place => tr("Place##in the story"),
+                        SheetKind::Note => tr("Note##on the story"),
                     };
                     ui.label(widgets::text(what, 12.5, 500.0, t.muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -169,7 +169,7 @@ impl Page {
             self.write_tagline = true;
             ui.ctx().request_repaint();
         }
-        typed(cx, &r, "name", |b| {
+        typed(cx, &r, "name##undo", |b| {
             if let Some(s) = b.sheet_mut(id) {
                 s.name = name;
             }
@@ -215,7 +215,7 @@ impl Page {
             widgets::card(&t).inner_margin(20).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if notes {
-                    ui.label(widgets::title(tr("Notes"), 17.0, t.text));
+                    ui.label(widgets::title(tr("Notes##about a character or place"), 17.0, t.text));
                     self.notes.show(ui, cx, &[TextRef::Sheet(id)], Flow::Notes);
                 } else {
                     self.fields.ui(ui, cx, id);
@@ -278,7 +278,7 @@ fn looks(ui: &mut Ui, cx: &mut Cx, id: SheetId) {
             ui.set_max_width(156.0);
             let mut color = sheet.color;
             if widgets::colors(ui, &t, &mut color) {
-                cx.edit("colour", |b| {
+                cx.edit("colour##undo", |b| {
                     if let Some(s) = b.sheet_mut(id) {
                         s.color = color;
                     }
@@ -287,12 +287,20 @@ fn looks(ui: &mut Ui, cx: &mut Cx, id: SheetId) {
             }
         });
 
-        ui.label(widgets::text(tr("Labels"), 12.5, 500.0, t.muted));
+        ui.label(widgets::text(tr("Labels##coloured marks for scenes"), 12.5, 500.0, t.muted));
         let options: Vec<Choice<LabelId>> = cx.book.labels.iter().map(choice).collect();
         let chosen: Vec<LabelId> = sheet.labels.iter().copied().collect();
-        let pick = widgets::chips(ui, &t, tr("Labels"), cx.book.language, true, &chosen, &options);
+        let pick = widgets::chips(
+            ui,
+            &t,
+            tr("Labels##coloured marks for scenes"),
+            cx.book.language,
+            true,
+            &chosen,
+            &options,
+        );
         let Some(pick) = pick else { return };
-        cx.edit("labels", |b| {
+        cx.edit("labels##undo", |b| {
             let (label, on) = match pick {
                 Pick::Add(l) => (l, true),
                 Pick::Remove(l) => (l, false),

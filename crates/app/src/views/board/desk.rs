@@ -200,10 +200,10 @@ impl Desk {
         let moved = cx.edit("move", |b| tree::move_to(b, id, parent, index));
         if let Err(e) = moved {
             cx.say(match e {
-                MoveError::Missing => tr("This part of the book is no longer there."),
-                MoveError::IntoItself => tr("A part or chapter cannot be moved into itself."),
+                MoveError::Missing => tr("That part of the book no longer exists."),
+                MoveError::IntoItself => tr("A chapter cannot be moved into itself."),
                 MoveError::WrongLevel => {
-                    tr("It does not fit there. Books hold parts and chapters, chapters hold scenes.")
+                    tr("It does not fit there: books hold parts and chapters, chapters hold scenes.")
                 }
             });
         }
@@ -247,8 +247,10 @@ impl Desk {
         if r.kind == NodeKind::Volume {
             volume::menu(ui, cx, r.id);
         } else {
-            submenu(ui, &t, icons::CIRCLE_DOT, tr("Status"), |ui| fields::status(ui, cx, r.id));
-            submenu(ui, &t, icons::TAG, tr("Labels"), |ui| fields::pick(ui, cx, r.id, Set::Labels));
+            submenu(ui, &t, icons::CIRCLE_DOT, tr("Status##of a scene"), |ui| fields::status(ui, cx, r.id));
+            submenu(ui, &t, icons::TAG, tr("Labels##coloured marks for scenes"), |ui| {
+                fields::pick(ui, cx, r.id, Set::Labels)
+            });
         }
         widgets::menu_line(ui, &t);
         if r.kind == NodeKind::Scene

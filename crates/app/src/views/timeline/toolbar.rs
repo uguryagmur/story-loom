@@ -7,7 +7,8 @@ use super::{
 };
 use crate::{
     cx::Cx,
-    i18n::{count, msg, number, tr, tr_in},
+    filter_bar::dropdown_width,
+    i18n::{count, number, tr, tr_in},
     icons, widgets,
 };
 use eframe::egui::{self, *};
@@ -23,31 +24,11 @@ impl TimelineView {
             ui.spacing_mut().item_spacing.x = 6.0;
             let icon = |i| if wide { i } else { "" };
             let options = [
-                (By::Characters, icon(icons::USERS), tr("Characters")),
+                (By::Characters, icon(icons::USERS), tr("Characters##people in the story")),
                 (By::Plotlines, icon(icons::ROUTE), tr("Plotlines")),
-                (By::Places, icon(icons::MAP_PIN), tr("Places")),
+                (By::Places, icon(icons::MAP_PIN), tr("Places##in the story")),
             ];
             widgets::segmented(ui, &t, &mut self.by, &options);
-            self.structure_menu(ui, cx, if wide { 190.0 } else { 136.0 });
-            let wrong: Vec<_> = plan.links.iter().filter(|l| l.wrong).collect();
-            if !wrong.is_empty() {
-                let n = wrong.len();
-                let name = count!(n, "{n} link to check", "{n} links to check");
-                let label = if wide { name.clone() } else { number(n) };
-                let label = format!("{}  {label}", icons::TRIANGLE_ALERT);
-                let button = Button::new(widgets::text(label, 12.5, 600.0, t.danger));
-                let r = ui.add(button.frame_when_inactive(false));
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-                let hint = tr("An effect happens before its cause. Click to go there.");
-                if r.on_hover_text(hint).clicked() {
-                    // One after the other, starting after the selected scene.
-                    let here = cx.nav.node.and_then(|id| plan.column(id));
-                    let next = wrong.iter().position(|l| Some(l.to) == here).map_or(0, |i| i + 1);
-                    let l = wrong[next % wrong.len()];
-                    self.select(cx, plan, l.to);
-                    self.seen.0 = None;
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let (icon, name) = (icons::PANEL_RIGHT, tr("Scene details"));
@@ -70,7 +51,7 @@ impl TimelineView {
                     self.new_scene(cx);
                 }
                 ui.add_space(6.0);
-                if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Fit all"), false).clicked() {
+                if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Show everything"), false).clicked() {
                     self.fit();
                 }
                 if widgets::icon_button(ui, &t, icons::ZOOM_IN, tr("Zoom in"), false).clicked() {
@@ -79,8 +60,40 @@ impl TimelineView {
                 if widgets::icon_button(ui, &t, icons::ZOOM_OUT, tr("Zoom out"), false).clicked() {
                     self.zoom(1.0 / 1.4, cx.nav.node);
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    self.structure_and_warning(ui, cx, plan, wide);
+                });
             });
         });
+    }
+
+    /// The structure, and how many links are in the wrong order, in the room that is left.
+    fn structure_and_warning(&mut self, ui: &mut Ui, cx: &mut Cx, plan: &Plan, wide: bool) {
+        let t = cx.theme;
+        let most = if wide { 220.0_f32 } else { 150.0 };
+        let wrong: Vec<_> = plan.links.iter().filter(|l| l.wrong).collect();
+        if wrong.is_empty() {
+            return self.structure_menu(ui, cx, most.min(ui.available_width()));
+        }
+        let n = wrong.len();
+        let name = count!(n, "{n} link to check", "{n} links to check");
+        let label = if wide { name.clone() } else { number(n) };
+        let label = widgets::text(format!("{}  {label}", icons::TRIANGLE_ALERT), 12.5, 600.0, t.danger);
+        let width = widgets::line(ui, label.clone(), f32::INFINITY).size().x;
+        let taken = width + 2.0 * ui.spacing().button_padding.x + 8.0;
+        self.structure_menu(ui, cx, most.min(ui.available_width() - taken));
+        let r = ui.add(Button::new(label).frame_when_inactive(false));
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let hint = tr("An effect happens before its cause. Click to go there.");
+        if r.on_hover_text(hint).clicked() {
+            // One after the other, starting after the selected scene.
+            let here = cx.nav.node.and_then(|id| plan.column(id));
+            let next = wrong.iter().position(|l| Some(l.to) == here).map_or(0, |i| i + 1);
+            let l = wrong[next % wrong.len()];
+            self.select(cx, plan, l.to);
+            self.seen.0 = None;
+        }
     }
 
     /// Adds a scene after the selected one, in the same lane.
@@ -96,7 +109,7 @@ impl TimelineView {
         self.add_scene(cx, at, lane.unwrap_or(Key::Without));
     }
 
-    fn structure_menu(&mut self, ui: &mut Ui, cx: &mut Cx, width: f32) {
+    fn structure_menu(&mut self, ui: &mut Ui, cx: &mut Cx, most: f32) {
         let t = cx.theme;
         let now = cx.book.structure.as_ref().map(|s| s.name.clone());
         let label = now.as_deref().unwrap_or(tr("Structure##of the plot, such as three acts"));
@@ -106,14 +119,14 @@ impl TimelineView {
             icons::MILESTONE,
             tr("Structure##of the plot, such as three acts"),
             label,
-            width,
+            dropdown_width(ui, label, most),
         );
         widgets::menu(&r, 240.0, |ui| {
             for s in templates::structures(|text| tr_in(cx.book.language, text)) {
                 let on = now.as_ref() == Some(&s.name);
                 if widgets::menu_choice(ui, &t, "", &s.name, on).clicked() && !on {
                     let replaced = now.is_some();
-                    cx.edit("structure", |b| b.structure = Some(s));
+                    cx.edit("structure##undo", |b| b.structure = Some(s));
                     if replaced {
                         cx.say(tr("New structure. Undo brings the old beats back."));
                     }
@@ -126,7 +139,7 @@ impl TimelineView {
             if now.is_some() && widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Remove structure")).clicked()
             {
                 cx.edit("remove structure", |b| b.structure = None);
-                cx.say(tr("The beats are gone. You can undo this."));
+                cx.say(tr("Structure removed. Undo brings its beats back."));
             }
         });
     }
@@ -138,9 +151,8 @@ impl TimelineView {
         let column = selected.map_or(grid.column_at(grid.area.center().x), |c| c as f32);
         let at = column / grid.columns.max(1) as f32;
         let i = cx.edit("add beat", |b| {
-            let say = |text| tr_in(b.language, text);
-            let (beat, structure) =
-                (say(msg!("New beat##turning point of a plot")), say(msg!("My structure##of a plot")));
+            let beat = tr_in(b.language, "New beat##turning point of a plot");
+            let structure = tr_in(b.language, "My structure##of a plot");
             edit::add_beat(b, beat, structure, at)
         });
         let x = grid.x(at.min(1.0) * grid.columns as f32).clamp(grid.area.left(), grid.area.right());

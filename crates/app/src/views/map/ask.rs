@@ -47,7 +47,7 @@ impl MapView {
                     ui.add_space(8.0);
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let yes = widgets::primary(ui, &t, "", tr("Rename##verb")).clicked() || enter;
+                        let yes = widgets::primary(ui, &t, "", tr("Rename")).clicked() || enter;
                         let no = widgets::secondary(ui, &t, "", tr("Cancel")).clicked();
                         (yes || no).then_some(yes)
                     })

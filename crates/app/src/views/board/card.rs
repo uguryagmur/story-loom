@@ -147,8 +147,8 @@ fn marks(ui: &Ui, book: &Book, t: &Theme, n: &Node, end: Pos2) -> Rect {
 /// The names behind the marks, for the tooltip.
 pub fn marks_text(book: &Book, n: &Node) -> String {
     let names = |set: Set| {
-        let all: Vec<&str> = set.of(book, n).iter().map(|s| s.0).collect();
-        (!all.is_empty()).then(|| tr!("{label}: {value}", label = set.name(), value = all.join(", ")))
+        let all: Vec<String> = set.of(book, n).iter().map(|s| s.0.to_owned()).collect();
+        (!all.is_empty()).then(|| tr!("{label}: {value}", label = set.name(), value = widgets::list(all)))
     };
     [names(Set::Labels), names(Set::Plotlines)].into_iter().flatten().collect::<Vec<_>>().join("\n")
 }

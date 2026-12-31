@@ -199,8 +199,11 @@ pub fn picker(ui: &mut Ui, t: &Theme, value: &mut RelationKind) -> bool {
                 let y = rect.center().y;
                 example(ui, kind, pos2(rect.left() + 10.0, y), LINE, color(t, kind));
                 let label = widgets::text(name(kind), 12.5, if on { 600.0 } else { 500.0 }, t.text);
-                widgets::paint_line(ui, rect.left() + 44.0, y, widgets::line(ui, label, width - 50.0));
+                let label = widgets::line(ui, label, width - 50.0);
+                let cut = label.elided;
+                widgets::paint_line(ui, rect.left() + 44.0, y, label);
                 r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name(kind)));
+                let r = if cut { r.on_hover_text(name(kind)) } else { r };
                 if r.clicked() && !on {
                     (*value, changed) = (kind, true);
                 }

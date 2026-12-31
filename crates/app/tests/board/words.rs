@@ -2,9 +2,9 @@
 //! Finnish.
 
 use super::{Ui, book, mouse, save, settle};
-use eframe::egui::{Role, Vec2, pos2, vec2};
+use eframe::egui::{Event, Rect, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::{Book, Language, NodeId};
+use loom_core::{Book, Language, NodeId, templates};
 use storyloom::{
     app::App,
     cx::View,
@@ -56,6 +56,16 @@ fn stand_on(h: &mut Ui, at: usize) {
     h.run_steps(40);
 }
 
+/// A plot with a structure, and a link in the wrong order.
+fn with_beats() -> Book {
+    let mut b = sample::book();
+    b.structure = templates::structures(|text| text.split("##").next().unwrap_or_default()).pop();
+    b.structure.as_mut().unwrap().beats[0].name = "My first beat".into();
+    let link = &mut b.links[0];
+    (link.from, link.to) = (link.to, link.from);
+    b
+}
+
 /// Goes through what the screens show, and calls `seen` with a name for each.
 fn walk(language: Language, size: Vec2, theme: ThemeKind, picture: bool, seen: impl Fn(&mut Ui, &str)) {
     let open = |book, view| open(book, view, language, size, theme, picture);
@@ -67,6 +77,11 @@ fn walk(language: Language, size: Vec2, theme: ThemeKind, picture: bool, seen: i
     seen(&mut h, "board-menu");
     let mut h = open(sample::series(), View::Board);
     seen(&mut h, "board-series");
+    h.get_by_label(tr("Search scenes")).click();
+    h.run_steps(3);
+    super::write(&mut h, "Suna");
+    settle(&mut h);
+    seen(&mut h, "board-filtered");
 
     let mut h = open(sample::book(), View::Timeline);
     seen(&mut h, "timeline");
@@ -76,6 +91,10 @@ fn walk(language: Language, size: Vec2, theme: ThemeKind, picture: bool, seen: i
         settle(&mut h);
         seen(&mut h, "timeline-link");
     }
+    let mut h = open(with_beats(), View::Timeline);
+    seen(&mut h, "timeline-beats");
+    press_button(&mut h, "My first beat");
+    seen(&mut h, "timeline-beat");
     let mut h = open(sample::series(), View::Timeline);
     press_button(&mut h, tr("Scene details"));
     seen(&mut h, "timeline-series");
@@ -83,14 +102,14 @@ fn walk(language: Language, size: Vec2, theme: ThemeKind, picture: bool, seen: i
     let mut h = open(sample::book(), View::World);
     seen(&mut h, "world");
     for (tab, name) in [
-        (tr("Places"), "world-places"),
+        (tr("Places##in the story"), "world-places"),
         (tr("Notes"), "world-notes"),
         (tr("Threads##plotlines and labels"), "world-threads"),
     ] {
         press_button(&mut h, tab);
         seen(&mut h, name);
     }
-    press_button(&mut h, tr("Characters"));
+    press_button(&mut h, tr("Characters##people in the story"));
     press_button(&mut h, tr("More##menu"));
     seen(&mut h, "world-menu");
     h.get_all_by_role(Role::MenuItem).last().unwrap().click();
@@ -103,9 +122,29 @@ fn walk(language: Language, size: Vec2, theme: ThemeKind, picture: bool, seen: i
     h.get_by_role_and_label(Role::Figure, "Ela Tuna").click();
     h.run_steps(20);
     seen(&mut h, "relations-person");
-    h.get_all_by_role(Role::Button).find(|b| label(b).ends_with(": sisters")).unwrap().click();
+    h.get_all_by_role(Role::Button).find(|b| label(b).ends_with("sisters")).unwrap().click();
     h.run_steps(20);
     seen(&mut h, "relations-tie");
+    let mut h = open(sample::book(), View::Relations);
+    let portrait = |h: &Ui, name| h.get_by_role_and_label(Role::Figure, name).rect().center();
+    let (from, to) = (portrait(&h, "Ela Tuna"), portrait(&h, "Suna Tuna"));
+    h.hover_at(from);
+    h.run_steps(20);
+    // The small button beside a portrait.
+    let handle = |r: &Rect| r.width() < 25.0 && r.center().distance(from) < 70.0;
+    let handle = h.get_all_by_role(Role::Button).map(|b| b.rect()).find(handle).unwrap();
+    h.hover_at(handle.center());
+    h.run_steps(2);
+    mouse(&mut h, handle.center(), true);
+    // The first step is a small one: the button is there only near the portrait.
+    for at in [handle.center() + vec2(9.0, 0.0), handle.center().lerp(to, 0.5), to] {
+        h.event(Event::PointerMoved(at));
+        h.run_steps(1);
+    }
+    mouse(&mut h, to, false);
+    h.run_steps(20);
+    assert!(h.query_by_label(tr("Add relation")).is_some(), "asks for the kind");
+    seen(&mut h, "relations-new");
     let mut h = open(sample::series(), View::Relations);
     seen(&mut h, "relations-series");
 
@@ -113,6 +152,12 @@ fn walk(language: Language, size: Vec2, theme: ThemeKind, picture: bool, seen: i
     seen(&mut h, "map");
     stand_on(&mut h, 2);
     seen(&mut h, "map-scene");
+    let sea = size.to_pos2() - vec2(size.x * 0.25, 190.0);
+    for pressed in [true, false, true, false] {
+        mouse(&mut h, sea, pressed);
+    }
+    settle(&mut h);
+    seen(&mut h, "map-new-place");
     let mut b = sample::book();
     b.maps[0].pins.clear();
     let mut h = open(b, View::Map);
@@ -183,8 +228,8 @@ fn session_book(h: &mut Ui, change: impl FnOnce(&mut Book)) {
 #[ignore = "writes pictures instead of checking anything"]
 #[cfg(debug_assertions)]
 fn long_words_pictures() {
-    let long = std::env::var("WORDS").is_ok_and(|w| w == "short");
-    let (long, kind) = if long { (false, "short") } else { (true, "long") };
+    let long = !std::env::var("WORDS").is_ok_and(|w| w == "short");
+    let kind = if long { "long" } else { "short" };
     std::thread::scope(|s| {
         for (size, name) in [(vec2(1280.0, 800.0), "wide"), (vec2(820.0, 560.0), "small")] {
             for theme in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment] {

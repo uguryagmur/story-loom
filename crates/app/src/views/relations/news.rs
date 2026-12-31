@@ -66,7 +66,7 @@ pub fn plate(ui: &Ui, cx: &Cx, canvas: Rect, look: &Look, people: &[Person], act
     }
     let more = all.len().saturating_sub(MOST);
     all.truncate(MOST);
-    let room = (canvas.width() * 0.42).min(330.0);
+    let room = (canvas.width() * 0.42).clamp(260.0, 330.0).min(canvas.width() - 2.0 * GAP);
     let head = book.map(|b| (b, widgets::line(ui, widgets::title(&b.name, 14.0, t.text), room - 42.0)));
     let word = |over: bool| {
         let (word, ink) = if over {
@@ -136,12 +136,13 @@ pub fn plate(ui: &Ui, cx: &Cx, canvas: Rect, look: &Look, people: &[Person], act
         painter.galley(pos2(rect.left() + 6.0, y - sign.size().y / 2.0), sign, t.text);
         let at = pos2(rect.left() + column - 14.0, y);
         painter.text(at, Align2::CENTER_CENTER, n.icon, FontId::proportional(12.5), n.color);
-        let size = line.size();
+        let (size, cut) = (line.size(), line.elided);
         painter.galley(pos2(rect.left() + column, y - size.y / 2.0), line, t.text);
         if n.over {
             let x = rect.left() + column;
             painter.hline(x..=x + size.x, y, Stroke::new(1.0, t.muted));
         }
+        let r = if cut { r.on_hover_text(&n.text) } else { r };
         if r.clicked() {
             acts.push(Act::Select(n.select));
         }

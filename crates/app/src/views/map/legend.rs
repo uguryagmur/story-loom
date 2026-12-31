@@ -39,7 +39,7 @@ impl MapView {
             if let Some(who) = cx.nav.playhead.follow.filter(|id| cx.book.sheets.contains_key(id)) {
                 self.legend_row(ui, cx, Some(who), true, false);
                 ui.add_space(4.0);
-                if widgets::quiet(ui, &t, icons::USERS, tr("Show everyone")).clicked() {
+                if widgets::quiet(ui, &t, icons::USERS, tr("Show everybody")).clicked() {
                     cx.nav.playhead.follow = None;
                 }
                 return;

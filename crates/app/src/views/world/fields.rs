@@ -284,7 +284,7 @@ impl Fields {
         if v.gained_focus() {
             v.scroll_to_me(None);
         }
-        typed(cx, &v, "field", |b| {
+        typed(cx, &v, "field##undo", |b| {
             if let Some(f) = field(b, id, i) {
                 f.value = value;
             }

@@ -220,9 +220,9 @@ impl TimelineView {
         self.row_names = [
             (tr("Structure##of the plot, such as three acts"), bar.top() + 14.0, header.beats),
             (tr("Books"), books.center().y, header.books),
-            (tr("Parts"), parts.center().y, header.parts),
+            (tr("Parts##of a book"), parts.center().y, header.parts),
             (tr("Chapters"), chapters.center().y, header.chapters),
-            (tr("Dates"), dates.center().y, header.dates),
+            (tr("Dates##in the story"), dates.center().y, header.dates),
         ]
         .into_iter()
         .filter(|r| r.2 > 0.0)

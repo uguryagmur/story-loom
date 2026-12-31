@@ -19,7 +19,7 @@ mod walk;
 
 use crate::{
     cx::Cx,
-    i18n::{msg, tr, tr_in},
+    i18n::{tr, tr_in, within},
     icons, playback, widgets,
 };
 use ask::Asking;
@@ -280,11 +280,11 @@ fn read(cx: &mut Cx, name: String, bytes: Result<Vec<u8>, String>) -> Option<(St
 fn add_parchment(cx: &mut Cx) {
     // It is written into the book.
     let language = cx.book.language;
-    let mut name = tr_in(language, msg!("My map")).to_owned();
+    let mut name = tr_in(language, "My map").to_owned();
     let mut n = 1;
     while cx.book.maps.iter().any(|m| m.name == name) {
         n += 1;
-        name = tr_in(language, msg!("My map {n}")).replace("{n}", &n.to_string());
+        name = within(language, || tr!("My map {n}", n = n));
     }
     change::add_map(cx, &name, parchment::png());
 }

@@ -58,7 +58,7 @@ impl MapView {
         let scenes = scenes.into_iter().map(|(i, id)| Row::Item(PinTarget::Scene(id), Some(i)));
         let scenes: Vec<Row> = scenes.collect();
         let mut out = vec![];
-        for (name, mut group) in [(tr("Places"), places), (tr("Scenes"), scenes)] {
+        for (name, mut group) in [(tr("Places##in the story"), places), (tr("Scenes"), scenes)] {
             if !group.is_empty() {
                 out.push(Row::Head(name, group.len()));
                 out.append(&mut group);

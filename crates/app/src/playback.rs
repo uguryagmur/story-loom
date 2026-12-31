@@ -305,7 +305,7 @@ pub fn bar(ui: &mut Ui, cx: &mut Cx) -> Moment {
     ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
         ui.set_min_height(row.y);
         let before = Moment::of(ui.ctx(), cx);
-        follow_menu(ui, cx, if wide { 150.0 } else { 124.0 });
+        follow_menu(ui, cx, if wide { 170.0 } else { 140.0 });
         if let Some(order) = order_choice(ui, cx, wide) {
             // Stay on the same scene.
             let at = before.scene().and_then(|s| order.scenes(cx.book).iter().position(|o| *o == s));
@@ -349,7 +349,7 @@ fn controls(ui: &mut Ui, cx: &mut Cx, line: &Line) {
     }
     slider(ui, cx, line);
     let whole = cx.nav.playhead.at.is_none();
-    if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Whole story"), whole).clicked() {
+    if widgets::icon_button(ui, &t, icons::MAXIMIZE, tr("Show the whole story"), whole).clicked() {
         (cx.nav.playhead.at, cx.nav.playhead.playing) = (None, false);
     }
 }
@@ -394,6 +394,9 @@ fn name(ui: &mut Ui, cx: &mut Cx) {
     }
 }
 
+/// What the icon of a dropdown takes.
+const ICON: f32 = 22.0;
+
 /// Story or reading order: both side by side, or a menu when there is little room.
 fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
     let (t, mut order) = (cx.theme, cx.nav.playhead.order);
@@ -409,7 +412,7 @@ fn order_choice(ui: &mut Ui, cx: &Cx, wide: bool) -> Option<Order> {
         return changed.inner.then_some(order);
     }
     let label = orders.iter().find(|o| o.0 == order).map_or("", |o| o.2);
-    let width = dropdown_width(ui, label, 128.0, 190.0);
+    let width = dropdown_width(ui, label, 190.0) - ICON;
     let button = widgets::dropdown(ui, &t, "", tr("Order of the scenes"), label, width);
     let mut picked = None;
     widgets::menu(&button, 160.0, |ui| {
@@ -476,7 +479,7 @@ fn slider(ui: &mut Ui, cx: &mut Cx, line: &Line) {
     });
 }
 
-fn follow_menu(ui: &mut Ui, cx: &mut Cx, width: f32) {
+fn follow_menu(ui: &mut Ui, cx: &mut Cx, most: f32) {
     let t = cx.theme;
     let mut people: Vec<_> = cx
         .book
@@ -487,16 +490,13 @@ fn follow_menu(ui: &mut Ui, cx: &mut Cx, width: f32) {
         .collect();
     people.sort_by(|a, b| lang::compare(cx.book.language, &a.1, &b.1));
     let now = cx.nav.playhead.follow.and_then(|f| people.iter().find(|p| p.0 == f)).map(|p| p.1.clone());
-    let button = widgets::dropdown(
-        ui,
-        &t,
-        icons::ROUTE,
-        tr("Follow a character"),
-        now.as_deref().unwrap_or(tr("Everyone")),
-        width,
-    );
+    let label = now.as_deref().unwrap_or(tr("Everyone##instead of following one character"));
+    let width = dropdown_width(ui, label, most);
+    let button = widgets::dropdown(ui, &t, icons::ROUTE, tr("Follow a character"), label, width);
     widgets::menu(&button, 200.0, |ui| {
-        if widgets::menu_choice(ui, &t, "", tr("Everyone"), now.is_none()).clicked() {
+        if widgets::menu_choice(ui, &t, "", tr("Everyone##instead of following one character"), now.is_none())
+            .clicked()
+        {
             cx.nav.playhead.follow = None;
         }
         for (id, name) in &people {

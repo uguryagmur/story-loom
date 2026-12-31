@@ -255,7 +255,7 @@ impl Canvas {
     pub(super) fn hint(&self, cx: &Cx) -> Option<String> {
         let Some(Drag::Tie { from, held: false }) = self.drag else { return None };
         let name = paint::name_of(cx.book, from);
-        Some(tr!("Click who is tied to {name}. Escape cancels.", name = name))
+        Some(tr!("Click the character {name} is tied to. Escape cancels.", name = name))
     }
 }
 
@@ -289,12 +289,13 @@ fn person_menu(ui: &mut Ui, cx: &Cx, id: SheetId, selected: &Selection, acts: &m
         acts.push(Act::Open(id));
     }
     let on = cx.nav.playhead.follow == Some(id);
-    let label = if on { tr("Stop following") } else { tr("Follow through the story") };
+    let label =
+        if on { tr("Stop following##a character") } else { tr("Follow through the story##a character") };
     if widgets::menu_item(ui, &t, icons::ROUTE, label, None).clicked() {
         acts.push(Act::Follow((!on).then_some(id)));
     }
     widgets::menu_line(ui, &t);
-    if widgets::menu_item(ui, &t, icons::EYE_OFF, tr("Remove from chart"), None).clicked() {
+    if widgets::menu_item(ui, &t, icons::EYE_OFF, tr("Remove from the chart"), None).clicked() {
         let who = match selected {
             Selection::People(all) if all.contains(&id) => all.clone(),
             _ => BTreeSet::from([id]),

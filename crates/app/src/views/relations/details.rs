@@ -42,10 +42,10 @@ fn heading(ui: &mut Ui, cx: &Cx, title: &str, acts: &mut Vec<Act>) {
 fn relation(ui: &mut Ui, cx: &mut Cx, id: RelationId, moment: &Moment, acts: &mut Vec<Act>) {
     let t = cx.theme;
     let Some(r) = cx.book.chart.relations.iter().find(|r| r.id == id).cloned() else { return };
-    heading(ui, cx, tr("Relation"), acts);
+    heading(ui, cx, tr("Relation##between characters"), acts);
     ui.spacing_mut().item_spacing.y = 4.0;
     let mut end = |ui: &mut Ui, cx: &mut Cx, sheet: SheetId, about: &str| {
-        let name = tr!("Select {name}", name = paint::name_of(cx.book, sheet));
+        let name = tr!("Select {name}##a character", name = paint::name_of(cx.book, sheet));
         if ui.push_id(sheet, |ui| people::row(ui, cx, sheet, about, &name, Sense::click())).inner.clicked() {
             acts.push(Act::Select(Selection::one(sheet)));
         }
@@ -116,14 +116,14 @@ fn person(ui: &mut Ui, cx: &mut Cx, id: SheetId, moment: &Moment, acts: &mut Vec
     });
     ui.spacing_mut().item_spacing.y = 4.0;
     let open = ui.scope(|ui| {
-        ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+        ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
         widgets::secondary(ui, &t, icons::USER, tr("Open character page"))
     });
     if open.inner.clicked() {
         acts.push(Act::Open(id));
     }
 
-    widgets::section(ui, &t, tr("Relations"));
+    widgets::section(ui, &t, tr("Relations##between characters"));
     let ties: Vec<_> =
         cx.book.chart.relations.iter().filter(|r| r.from == id || r.to == id).cloned().collect();
     for r in ties {
@@ -162,7 +162,7 @@ fn several(ui: &mut Ui, cx: &mut Cx, who: &BTreeSet<SheetId>, acts: &mut Vec<Act
     ui.label(widgets::text(hint, 12.5, 400.0, cx.theme.muted));
     ui.spacing_mut().item_spacing.y = 4.0;
     for id in who {
-        let name = tr!("Select {name}", name = paint::name_of(cx.book, *id));
+        let name = tr!("Select {name}##a character", name = paint::name_of(cx.book, *id));
         if ui.push_id(id, |ui| people::row(ui, cx, *id, "", &name, Sense::click())).inner.clicked() {
             acts.push(Act::Select(Selection::one(*id)));
         }
@@ -173,7 +173,7 @@ fn several(ui: &mut Ui, cx: &mut Cx, who: &BTreeSet<SheetId>, acts: &mut Vec<Act
 fn remove(ui: &mut Ui, cx: &Cx, who: &BTreeSet<SheetId>, acts: &mut Vec<Act>) {
     let t = cx.theme;
     ui.add_space(14.0);
-    if widgets::menu_item(ui, &t, icons::EYE_OFF, tr("Remove from chart"), None).clicked() {
+    if widgets::menu_item(ui, &t, icons::EYE_OFF, tr("Remove from the chart"), None).clicked() {
         acts.push(Act::Remove(who.clone()));
     }
     let note = tr("Characters and their relations stay in the book.");

@@ -343,6 +343,7 @@ fn several_people_are_framed_and_moved_together() {
     assert!(place(&h, "İlyas").unwrap()[0] < -70.0);
     assert_eq!(place(&h, "Suna Tuna"), suna);
     press(&mut h, Modifiers::NONE, Key::Delete);
+    assert!(h.query_by_label_contains("2 characters are off the chart, but stay in the book").is_some());
     assert_eq!((book(&h).chart.nodes.len(), book(&h).sheets.len()), (2, sample::book().sheets.len()));
     undo(&mut h);
     undo(&mut h);
@@ -387,7 +388,10 @@ fn removing_somebody_keeps_the_character_and_the_ties() {
     h.run_steps(20);
     press(&mut h, Modifiers::NONE, Key::Delete);
     assert!(!here(&h, "Ela Tuna") && !tie(&h, ELA_SUNA));
-    assert!(h.query_by_label_contains("stays in the book").is_some(), "says so");
+    assert!(
+        h.query_by_label_contains("Ela Tuna is off the chart, but stays in the book").is_some(),
+        "says so"
+    );
     assert_eq!(book(&h).chart.relations.len(), 5);
     click(&mut h, "Add Ela Tuna");
     h.run_steps(30);

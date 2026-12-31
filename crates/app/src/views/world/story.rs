@@ -170,16 +170,21 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 26.0;
         let (scenes, words) = (story.seen.len(), story.words);
-        figure(ui, &t, scenes, &count!(scenes, "scene##below its number", "scenes##below their number"));
+        figure(
+            ui,
+            &t,
+            scenes,
+            &count!(scenes, "scene##below a large number", "scenes##below a large number"),
+        );
         if pov > 0 {
             let what = count!(
                 pov,
-                "as point of view##below the number of scenes",
-                "as point of view##below the number of scenes"
+                "as point of view##below a large number of scenes",
+                "as point of view##below a large number of scenes"
             );
             figure(ui, &t, pov, &what);
         }
-        figure(ui, &t, words, &count!(words, "word##below its number", "words##below their number"));
+        figure(ui, &t, words, &count!(words, "word##below a large number", "words##below a large number"));
     });
     ui.add_space(4.0);
     strip(ui, cx, story, color);
@@ -417,7 +422,7 @@ fn bond(b: &Bond) -> (&'static str, &str) {
 pub(super) fn relations(ui: &mut Ui, cx: &mut Cx, story: &Story, pictures: &mut Pictures) -> Option<Act> {
     let t = cx.theme;
     let mut act = None;
-    ui.label(widgets::title(tr("Relations"), 17.0, t.text));
+    ui.label(widgets::title(tr("Relations##between characters"), 17.0, t.text));
     if story.bonds.is_empty() {
         let body = tr("Family, friends and rivals you draw on the relations chart are listed here.");
         ui.label(widgets::text(body, 13.0, 400.0, t.muted));

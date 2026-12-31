@@ -43,7 +43,7 @@ fn row(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter, all: usize, count: impl Fn
             widgets::search(ui, &t, tr("Search scenes"), tr("Search scenes"), &mut filter.text);
         });
         let label = tr("Filter##button that opens a menu of them");
-        let width = dropdown_width(ui, label, 94.0, 180.0);
+        let width = dropdown_width(ui, label, 180.0);
         let add = widgets::dropdown(ui, &t, icons::FILTER, tr("Add a filter"), label, width);
         Popup::menu(&add).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0).show(|ui| {
             ui.set_min_width(180.0);
@@ -134,11 +134,15 @@ fn kinds(ui: &mut Ui, cx: &Cx, f: &mut Filter) {
         let of_kind = b.sheets.iter().filter(|(_, s)| s.kind == kind);
         of_kind.map(|(k, s)| Choice { key: *k, name: s.name.clone(), color: s.color }).collect()
     };
-    kind(ui, cx, icons::CIRCLE_DOT, tr("Status"), &mut f.statuses, statuses);
+    kind(ui, cx, icons::CIRCLE_DOT, tr("Status##of a scene"), &mut f.statuses, statuses);
     kind(ui, cx, icons::ROUTE, tr("Plotlines"), &mut f.plotlines, || named(b.plotlines.iter()));
-    kind(ui, cx, icons::TAG, tr("Labels"), &mut f.labels, || named(b.labels.iter()));
-    kind(ui, cx, icons::USERS, tr("Characters"), &mut f.characters, || sheets(SheetKind::Character));
-    kind(ui, cx, icons::MAP_PIN, tr("Places"), &mut f.places, || sheets(SheetKind::Place));
+    kind(ui, cx, icons::TAG, tr("Labels##coloured marks for scenes"), &mut f.labels, || {
+        named(b.labels.iter())
+    });
+    kind(ui, cx, icons::USERS, tr("Characters##people in the story"), &mut f.characters, || {
+        sheets(SheetKind::Character)
+    });
+    kind(ui, cx, icons::MAP_PIN, tr("Places##in the story"), &mut f.places, || sheets(SheetKind::Place));
     kind(ui, cx, icons::STAR, tr("Keywords"), &mut f.keywords, || {
         let scenes = b.scenes();
         let all: BTreeSet<&String> = scenes.iter().flat_map(|s| &b.node(*s).keywords).collect();
@@ -186,10 +190,10 @@ pub(crate) fn submenu(ui: &mut Ui, t: &Theme, icon: &str, name: &str, add: impl 
     });
 }
 
-/// How wide a [`widgets::dropdown`] has to be to show its label, within limits.
-pub(crate) fn dropdown_width(ui: &Ui, label: &str, least: f32, most: f32) -> f32 {
+/// How wide a [`widgets::dropdown`] with an icon has to be to show its label, but no more than `most`.
+pub(crate) fn dropdown_width(ui: &Ui, label: &str, most: f32) -> f32 {
     let text = widgets::text(label, 13.0, 500.0, Color32::PLACEHOLDER);
-    (widgets::line(ui, text, f32::INFINITY).size().x.ceil() + 60.0).clamp(least, most)
+    (widgets::line(ui, text, f32::INFINITY).size().x.ceil() + 62.0).min(most)
 }
 
 // --- saved filters -------------------------------------------------------------------------
@@ -198,7 +202,7 @@ fn saved(ui: &mut Ui, cx: &mut Cx, filter: &mut Filter) {
     let t = cx.theme;
     let current = cx.book.filters.iter().find(|s| s.filter == *filter && !filter.is_empty());
     let label = current.map_or(tr("Saved##filters").into(), |s| s.name.clone());
-    let width = dropdown_width(ui, &label, 104.0, 170.0);
+    let width = dropdown_width(ui, &label, 170.0);
     let button = widgets::dropdown(ui, &t, icons::BOOKMARK, tr("Saved filters"), &label, width);
     let name_id = button.id.with("name");
     let menu = Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);

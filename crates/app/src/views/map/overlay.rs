@@ -182,7 +182,7 @@ impl Card {
         let facts = [Some(scene.when.as_str()), place];
         let facts: Vec<&str> = facts.into_iter().flatten().filter(|s| !s.is_empty()).collect();
         let people = walk::people(cx.book, scene);
-        let names: Vec<&str> = people.iter().map(|p| sheet_name(cx.book, *p)).collect();
+        let names: Vec<String> = people.iter().map(|p| sheet_name(cx.book, *p).to_owned()).collect();
 
         let mut lines = vec![(0.0, block(scene_name(cx.book, id), FontId::new(17.0, serif()), t.text, 2))];
         if !facts.is_empty() {
@@ -195,7 +195,7 @@ impl Card {
             ));
         }
         if !names.is_empty() {
-            lines.push((8.0, quiet(&names.join(", "))));
+            lines.push((8.0, quiet(&widgets::list(names))));
         }
         let away = look.follow.filter(|f| !people.contains(f));
         let note = match (map.stage.at[i], away) {

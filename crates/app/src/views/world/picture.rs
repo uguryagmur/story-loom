@@ -218,7 +218,7 @@ fn set(cx: &mut Cx, id: SheetId, name: &str, bytes: Vec<u8>) {
     let Some((bytes, mime)) = images::prepare(bytes) else {
         return cx.say(tr("Only PNG and JPEG pictures can be added, and this file is neither or damaged."));
     };
-    cx.edit("picture", |b| {
+    cx.edit("picture##undo", |b| {
         let asset = b.add_asset(name, mime, bytes.into());
         if let Some(s) = b.sheet_mut(id) {
             s.image = Some(asset);

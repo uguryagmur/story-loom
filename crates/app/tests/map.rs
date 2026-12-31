@@ -471,7 +471,7 @@ fn following_a_character() {
     nav(&mut h).playhead.at = Some(1);
     h.run_steps(6);
     assert!(h.query_by_label_contains("İlyas is not in this scene.").is_some());
-    click(&mut h, Role::Button, "Show everyone");
+    click(&mut h, Role::Button, "Show everybody");
     assert_eq!(session(&h).nav.playhead.follow, None);
     assert!(h.query_by_role_and_label(Role::CheckBox, "Ela Tuna").is_some());
 }
@@ -576,6 +576,30 @@ fn many_scenes_at_one_place_can_all_be_reached() {
     click(&mut h, Role::Button, "588 more scenes here");
     click(&mut h, Role::MenuItem, "3  Sahne 1");
     assert_eq!(session(&h).nav.playhead.at, Some(2));
+}
+
+#[test]
+fn one_scene_and_several_are_told_apart() {
+    for (n, scenes, rest) in [(1, "1 scene", None), (14, "14 scenes", Some("2 more scenes here"))] {
+        let mut b = Book::new("Kış", "", Language::Turkish);
+        let village = b.add_sheet(SheetKind::Place, "Köy");
+        let chapter = b.children(b.first())[0];
+        while b.scenes().len() < n {
+            b.add_node(chapter, usize::MAX, NodeKind::Scene, "Kar").unwrap();
+        }
+        for s in b.scenes() {
+            b.node_mut(s).place = Some(village);
+        }
+        add_map(&mut b, "", picture(400), &[(PinTarget::Place(village), [0.5, 0.5])]);
+        let mut h = open(b);
+        assert_eq!(h.query_by_label_contains("here").is_some(), rest.is_some(), "{n}");
+        assert!(rest.is_none_or(|r| h.query_by_label(r).is_some()), "{n}");
+        let journey = h.get_by_role_and_label(Role::CheckBox, "The whole story").rect().center();
+        h.event(Event::PointerMoved(journey));
+        h.run_steps(60);
+        let said = format!("The whole story: {scenes} on this map");
+        assert!(h.query_by_label(&said).is_some(), "{said}");
+    }
 }
 
 #[test]

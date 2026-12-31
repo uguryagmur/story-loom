@@ -35,7 +35,7 @@ pub fn list<K: Clone + PartialEq>(
         let just_opened = kept.is_none();
         query = kept.unwrap_or_default().0;
         let hint = if create { tr("Type to find or create") } else { tr("Type to find") };
-        let r = widgets::search(ui, t, &format!("{}: {name}", tr("Find")), hint, &mut query);
+        let r = widgets::search(ui, t, &tr!("Find: {name}", name = name), hint, &mut query);
         enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if just_opened || enter {
             r.request_focus();
@@ -63,7 +63,7 @@ pub fn list<K: Clone + PartialEq>(
             }
         }
         if new {
-            let label = format!("{} “{}”", tr("Create"), query.trim());
+            let label = tr!("Create “{name}”", name = query.trim());
             let clicked = widgets::menu_item(ui, t, icons::PLUS, &label, None).clicked();
             if clicked || (enter && found.is_empty()) {
                 pick = Some(Pick::Create(query.trim().into()));

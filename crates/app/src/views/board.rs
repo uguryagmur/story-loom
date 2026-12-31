@@ -128,7 +128,7 @@ impl BoardView {
                     if widgets::segmented(ui, &t, &mut self.cards.size, &sizes) {
                         self.desk.reveal = true;
                     }
-                    let wide = |label: &str| filter_bar::dropdown_width(ui, label, 0.0, 290.0);
+                    let wide = |label: &str| filter_bar::dropdown_width(ui, label, 290.0);
                     let room = ui.available_width() - wide(tr("Add##verb")) - 8.0;
                     let all = tr!("Colour by: {what}", what = self.cards.color.name());
                     let label = if wide(&all) > room { self.cards.color.name() } else { &all };

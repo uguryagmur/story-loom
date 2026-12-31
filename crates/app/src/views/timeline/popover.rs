@@ -7,6 +7,7 @@ use super::{
     plan::{Key, Plan, scene_name},
 };
 use crate::{
+    app::sentences,
     cx::{Command, Cx},
     i18n::{count, msg, number, tr},
     icons, widgets,
@@ -65,7 +66,7 @@ impl TimelineView {
         let renamed = r.changed();
         let recoloured = widgets::colors(ui, &t, &mut color);
         if renamed || recoloured {
-            cx.edit_run(if renamed { msg!("rename") } else { msg!("colour") }, None, |b| match key {
+            cx.edit_run(if renamed { msg!("rename") } else { msg!("colour##undo") }, None, |b| match key {
                 Key::Sheet(s) => {
                     if let Some(s) = b.sheet_mut(s) {
                         (s.name, s.color) = (name, color);
@@ -85,13 +86,19 @@ impl TimelineView {
             Key::Sheet(s) => {
                 if kind == Some(SheetKind::Character) {
                     let on = cx.nav.playhead.follow == Some(s);
-                    let label = if on { tr("Stop following") } else { tr("Follow through the story") };
+                    let label = if on {
+                        tr("Stop following##a character")
+                    } else {
+                        tr("Follow through the story##a character")
+                    };
                     if widgets::menu_item(ui, &t, icons::ROUTE, label, None).clicked() {
                         cx.nav.playhead.follow = (!on).then_some(s);
                         return false;
                     }
                 }
-                if widgets::menu_item(ui, &t, icons::EXTERNAL_LINK, tr("Open sheet"), None).clicked() {
+                let place = kind == Some(SheetKind::Place);
+                let page = if place { tr("Open place page") } else { tr("Open character page") };
+                if widgets::menu_item(ui, &t, icons::EXTERNAL_LINK, page, None).clicked() {
                     cx.commands.push(Command::OpenSheet(s));
                     return false;
                 }
@@ -122,7 +129,7 @@ impl TimelineView {
         let used = edit::used(cx.book, Key::Plotline(id));
         let scenes =
             count!(used, "{n} scene belongs to “{name}”.", "{n} scenes belong to “{name}”.", name = name);
-        let body = format!("{scenes} {}", tr("The scenes stay, only the plotline goes. You can undo this."));
+        let body = sentences(&scenes, tr("The scenes stay, only the plotline goes. You can undo this."));
         if let Some(yes) = widgets::confirm(
             ctx,
             &cx.theme,
@@ -165,7 +172,7 @@ impl TimelineView {
             ui.label(widgets::text(help, 12.0, 400.0, t.muted));
         }
         let mut note = link.note.clone();
-        let r = widgets::field(ui, tr("Note"), tr("Why does it lead there?"), &mut note);
+        let r = widgets::field(ui, tr("Note##on a link"), tr("Why does it lead there?"), &mut note);
         if r.changed() {
             cx.edit_run("link note", None, |b| {
                 if let Some(l) = b.links.iter_mut().find(|l| l.id == id) {
@@ -212,7 +219,7 @@ impl TimelineView {
                     if widgets::menu_item(ui, &t, icons::PLUS, tr("New scene"), None).clicked() {
                         self.new_scene(cx);
                     }
-                    if widgets::menu_item(ui, &t, icons::MAXIMIZE, tr("Fit all"), None).clicked() {
+                    if widgets::menu_item(ui, &t, icons::MAXIMIZE, tr("Show everything"), None).clicked() {
                         self.fit();
                     }
                 }
@@ -296,7 +303,7 @@ fn beat(ui: &mut Ui, cx: &mut Cx, i: usize) -> bool {
     let done = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let hinted = widgets::area(ui, tr("What happens here"), tr("What happens here"), &mut hint, 2).changed();
     if r.changed() || hinted {
-        cx.edit_run("beat", None, |b| {
+        cx.edit_run("beat##undo", None, |b| {
             if let Some(b) = b.structure.as_mut().and_then(|s| s.beats.get_mut(i)) {
                 (b.name, b.hint) = (name, hint);
             }

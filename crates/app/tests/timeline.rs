@@ -597,7 +597,7 @@ fn zooming_and_scrolling() {
     h.event(Event::Zoom(1.5));
     settle(&mut h);
     assert!(card(&h, "A key without a door").width() > near.width() * 1.3);
-    click(&mut h, "Fit all");
+    click(&mut h, "Show everything");
     assert!((card(&h, "Fog").width() - wide.width()).abs() < 1.0);
     assert!(card(&h, "The new chart").right() < 1440.0);
 }
@@ -620,7 +620,7 @@ fn playing_goes_along_and_brings_the_scene_into_view() {
     click(&mut h, "A key without a door");
     let p = session(&h).nav.playhead;
     assert_eq!((p.at, p.playing), (Some(2), false));
-    click(&mut h, "Whole story");
+    click(&mut h, "Show the whole story");
     assert_eq!(session(&h).nav.playhead.at, None);
 }
 

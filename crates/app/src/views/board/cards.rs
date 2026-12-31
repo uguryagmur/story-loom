@@ -52,8 +52,8 @@ impl ColorBy {
     pub const ALL: [ColorBy; 4] = [Self::Status, Self::Label, Self::Plotline, Self::Pov];
     pub fn name(self) -> &'static str {
         match self {
-            Self::Status => tr("Status"),
-            Self::Label => tr("Label"),
+            Self::Status => tr("Status##of a scene"),
+            Self::Label => tr("Label##coloured mark for scenes"),
             Self::Plotline => tr("Plotline"),
             Self::Pov => tr("Point of view"),
         }

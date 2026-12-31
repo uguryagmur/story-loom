@@ -32,7 +32,7 @@ pub fn list(
                 true,
             ),
             (
-                tr("Labels"),
+                tr("Labels##coloured marks for scenes"),
                 tr("New label"),
                 tr("Marks for scenes and pages, such as “Clue” or “Check this”."),
                 Act::NewLabel,
@@ -110,7 +110,12 @@ pub fn page(
     let plot = matches!(item, Item::Plotline(_));
     let mut named = item.named_mut(cx.book).cloned()?;
     ui.horizontal(|ui| {
-        ui.label(widgets::text(if plot { tr("Plotline") } else { tr("Label") }, 12.5, 500.0, t.muted));
+        ui.label(widgets::text(
+            if plot { tr("Plotline") } else { tr("Label##coloured mark for scenes") },
+            12.5,
+            500.0,
+            t.muted,
+        ));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let r = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("More##menu"), false);
             widgets::menu(&r, 170.0, |ui| act = list::more(ui, &t, item));
@@ -120,14 +125,14 @@ pub fn page(
     if write_name {
         r.request_focus();
     }
-    typed(cx, &r, "name", |b| {
+    typed(cx, &r, "name##undo", |b| {
         if let Some(n) = item.named_mut(b) {
             n.name = named.name;
         }
     });
     ui.add_space(4.0);
     if widgets::colors(ui, &t, &mut named.color) {
-        cx.edit("colour", |b| {
+        cx.edit("colour##undo", |b| {
             if let Some(n) = item.named_mut(b) {
                 n.color = named.color;
             }

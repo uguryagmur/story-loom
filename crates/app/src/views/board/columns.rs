@@ -22,11 +22,11 @@ pub const TITLE: Column = Column::Text(Field::Title);
 impl Column {
     pub fn name(self) -> &'static str {
         match self {
-            Column::Text(Field::Title) => tr("Title"),
+            Column::Text(Field::Title) => tr("Title##of a book, chapter or scene"),
             Column::Text(Field::Synopsis) => tr("Synopsis"),
             Column::Text(Field::When) => tr("Date in the story"),
             Column::Text(Field::Goal) => tr("Goal##words to reach"),
-            Column::Status => tr("Status"),
+            Column::Status => tr("Status##of a scene"),
             Column::Set(set) => set.name(),
             Column::Words => tr("Words##number of words"),
         }
@@ -113,7 +113,7 @@ impl Columns {
             0 => tr("Columns").into(),
             n => count!(n, "Columns ({n} hidden)", "Columns ({n} hidden)"),
         };
-        let width = dropdown_width(ui, &label, 120.0, 290.0);
+        let width = dropdown_width(ui, &label, 290.0);
         let r = widgets::dropdown(ui, t, icons::COLUMNS_2, tr("Columns"), &label, width);
         let menu = Popup::menu(&r).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);
         menu.show(|ui| self.list(ui, t));

@@ -62,10 +62,10 @@ impl MapView {
         let light = if t.dark() { mix(Color32::WHITE, t.bg, 0.16) } else { Color32::WHITE };
         Image::new(&*picture).corner_radius(6).tint(light).paint_at(ui, rect);
         let stops = [
-            (tr("Where it begins"), [0.2, 0.265], 0),
-            (tr("The harbour"), [0.364, 0.585], 2),
-            (tr("Lost at sea"), [0.61, 0.735], 7),
-            (tr("The last chapter"), [0.705, 0.575], 4),
+            (tr("Where it begins##on an example map"), [0.2, 0.265], 0),
+            (tr("The harbour##on an example map"), [0.364, 0.585], 2),
+            (tr("Lost at sea##on an example map"), [0.61, 0.735], 7),
+            (tr("The last chapter##on an example map"), [0.705, 0.575], 4),
         ];
         let at = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * rect.size();
         let edge = paper.page.gamma_multiply(0.7);
