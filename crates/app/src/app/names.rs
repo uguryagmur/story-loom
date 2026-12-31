@@ -1,6 +1,6 @@
 //! Names and places of book files.
 
-use crate::{i18n::tr, prefs::Recent, session::Session, tree, views::loom::color_of};
+use crate::{i18n::tr, prefs::Recent, session::Session, tree};
 use loom_core::{
     Book,
     store::{BookFile, Key, StoreError},
@@ -89,7 +89,7 @@ pub fn describe(recent: &mut Recent, s: &Session) {
     recent.author.clone_from(&book.volume(book.first()).info.author);
     recent.words = s.words();
     if tree::series(book).is_some() {
-        recent.colors = book.volumes().iter().map(|v| color_of(book, *v)).collect();
+        recent.colors = book.volumes().iter().map(|v| tree::color_of(book, *v)).collect();
     }
 }
 

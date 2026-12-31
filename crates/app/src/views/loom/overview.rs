@@ -1,7 +1,8 @@
 //! Finding one's way along the line: scrolling, zooming, bringing things on screen, and the
 //! strip at the bottom that shows the whole line with the part that is in the window.
 
-use super::{LoomView, axis::Axis, card, layer::Target, layers::color_of};
+use super::{LoomView, axis::Axis, card, layer::Target};
+use crate::tree;
 use crate::{cx::Cx, i18n::tr, theme, widgets};
 use eframe::egui::*;
 use loom_core::{Rgb, story::Story};
@@ -143,7 +144,7 @@ impl LoomView {
         let end = axis.x(axis.len()) - axis.x(0);
         let to = |x: f32| rect.left() + (x - axis.x(0)) / end * rect.width();
         let p = ui.painter().with_clip_rect(rect);
-        let color: Vec<Rgb> = cx.book.volumes().iter().map(|v| color_of(cx.book, *v)).collect();
+        let color: Vec<Rgb> = cx.book.volumes().iter().map(|v| tree::color_of(cx.book, *v)).collect();
         for (i, book) in story.books.iter().enumerate() {
             let cells = axis.cells(&book.scenes);
             let bar = Rect::from_x_y_ranges(to(cells.min)..=to(cells.max), rect.y_range());

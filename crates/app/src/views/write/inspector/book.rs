@@ -5,9 +5,8 @@ use crate::{
     clock,
     cx::Cx,
     i18n::tr,
-    icons,
+    icons, tree,
     views::{
-        loom::color_of,
         progress::date,
         write::volume::{self, Length},
     },
@@ -24,7 +23,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     let words = Length { goal: None, ..Length::of(cx, id) }.spoken();
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
-        volume::spine(ui.painter(), &t, rect, t.tint(color_of(cx.book, id)));
+        volume::spine(ui.painter(), &t, rect, t.tint(tree::color_of(cx.book, id)));
         ui.add(Label::new(widgets::text(format!("{words}  ·  {scenes}"), 13.0, 550.0, t.text)).truncate());
     });
 
@@ -44,7 +43,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, id: NodeId) {
     line(ui, tr("Author"), "author", tr("Your name or pen name"), |i| &mut i.author);
 
     widgets::section(ui, &t, tr("Colour"));
-    let mut color = color_of(cx.book, id);
+    let mut color = tree::color_of(cx.book, id);
     if widgets::colors(ui, &t, &mut color) {
         cx.edit("colour of the book", |b| b.volume_mut(id).color = Some(color));
     }

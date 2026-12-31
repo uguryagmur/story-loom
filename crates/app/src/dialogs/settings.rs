@@ -10,7 +10,7 @@ use crate::{
     prefs::{EditorPrefs, Prefs},
     theme::{Theme, ThemeKind, serif},
     tree,
-    views::{home::logo, loom::color_of, write::volume},
+    views::{home::logo, write::volume},
     widgets,
 };
 use eframe::egui::{text::LayoutJob, *};
@@ -419,7 +419,7 @@ fn books(ui: &mut Ui, cx: &mut Cx, volumes: &[NodeId]) {
         let number = widgets::line(ui, widgets::text((n + 1).to_string(), 12.5, 550.0, t.muted), 16.0);
         widgets::paint_line(ui, row.left(), row.center().y, number);
         let back = Rect::from_center_size(row.left_center() + vec2(21.0, 0.0), vec2(8.0, 24.0));
-        volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, *id)));
+        volume::spine(ui.painter(), &t, back, t.tint(tree::color_of(cx.book, *id)));
 
         let title = Rect::from_min_size(row.min + vec2(SIGN, 0.0), vec2(half, row.height()));
         ui.scope_builder(UiBuilder::new().id_salt(("title", id)).max_rect(title), |ui| {

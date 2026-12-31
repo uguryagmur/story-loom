@@ -6,7 +6,7 @@ use crate::{
     i18n::tr,
     theme::Theme,
     tree,
-    views::loom::{LoomView, card, layer::Target, layers::color_of},
+    views::loom::{LoomView, card, layer::Target},
     widgets,
 };
 use eframe::egui::*;
@@ -46,7 +46,7 @@ impl LoomView {
         self.tally(ui, cx, story, tr("Plotlines"), &facts.plots);
         if kind == NodeKind::Volume {
             section(ui, &t, tr("Colour of the book"));
-            let mut color = color_of(cx.book, id);
+            let mut color = tree::color_of(cx.book, id);
             if widgets::colors(ui, &t, &mut color) {
                 cx.edit("colour", |b| b.volume_mut(id).color = Some(color));
             }

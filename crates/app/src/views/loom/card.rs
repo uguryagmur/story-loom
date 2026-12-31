@@ -1,7 +1,7 @@
 //! The small card beside the mouse: what is there, in a few words. And the small signs that
 //! card, panel and layers share.
 
-use super::{Names, layer::Target, layers::color_of};
+use super::{Names, layer::Target};
 use crate::{cx::Cx, i18n::tr, icons, theme::serif, tree, widgets};
 use eframe::egui::*;
 use loom_core::{
@@ -82,7 +82,7 @@ fn node(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, id: NodeId) {
     path.retain(|p| !p.is_empty());
     path.reverse();
     if !path.is_empty() {
-        let color = t.tint(color_of(cx.book, volume));
+        let color = t.tint(tree::color_of(cx.book, volume));
         ui.label(widgets::text(path.join("  ·  "), 11.5, 600.0, color));
     }
     let title = if n.kind == NodeKind::Volume && name(id).is_empty() { cx.book.name() } else { name(id) };

@@ -1,7 +1,7 @@
 //! The books to show, the layers to show, order and zoom, and the signs on the canvas that
 //! tell when something is switched off or selected.
 
-use super::{LoomView, card, layer::Target, layers::color_of};
+use super::{LoomView, card, layer::Target};
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, tree, widgets};
 use eframe::egui::*;
 use loom_core::{NodeId, moment::Order, story::Story};
@@ -128,7 +128,7 @@ impl LoomView {
             .map(|(i, id)| BookSwitch {
                 id: *id,
                 name: tree::name(cx.book, *id, Some(i + 1)),
-                color: t.tint(color_of(cx.book, *id)),
+                color: t.tint(tree::color_of(cx.book, *id)),
                 on: !self.hidden.contains(id),
             })
             .collect();
@@ -247,7 +247,7 @@ impl LoomView {
         Some(match target {
             Target::Node(id) => {
                 let names = self.names(cx);
-                let color = t.tint(color_of(cx.book, cx.book.volume_of(id)));
+                let color = t.tint(tree::color_of(cx.book, cx.book.volume_of(id)));
                 let name = names.get(&id).map_or(cx.book.name(), |n| &n.name);
                 let label = match story.position(id) {
                     Some(_) => name.to_owned(),

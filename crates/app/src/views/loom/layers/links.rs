@@ -7,11 +7,8 @@ mod paint;
 use crate::{
     cx::Cx,
     i18n::tr,
-    icons,
-    views::loom::{
-        layer::{About, Detail, Layer, Pull, Stage, Target},
-        layers::color_of,
-    },
+    icons, tree,
+    views::loom::layer::{About, Detail, Layer, Pull, Stage, Target},
     widgets,
 };
 use arch::Arch;
@@ -111,7 +108,7 @@ impl Layer for Links {
     }
     fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
         self.pulling = None;
-        self.books = cx.book.volumes().iter().map(|v| color_of(cx.book, *v)).collect();
+        self.books = cx.book.volumes().iter().map(|v| tree::color_of(cx.book, *v)).collect();
         let happens: HashMap<_, _> = cx.book.story_order().iter().enumerate().map(|(i, s)| (*s, i)).collect();
         let color = |scene: usize| self.books.get(story.scenes[scene].book).copied().unwrap_or(Rgb::nth(0));
         let tie = |l: &Link| {

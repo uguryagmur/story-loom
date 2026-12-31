@@ -7,10 +7,7 @@ use super::{
     layout::{BOOK, Block, CHAPTER, PART},
 };
 use crate::tree::{self, Row};
-use crate::views::{
-    loom::color_of,
-    write::volume::{self, Length},
-};
+use crate::views::write::volume::{self, Length};
 use crate::{cx::Cx, i18n::tr, icons, theme::mix, widgets};
 use eframe::egui::*;
 use loom_core::NodeKind;
@@ -109,7 +106,7 @@ impl Cards {
     fn book(&self, ui: &mut Ui, cx: &mut Cx, desk: &mut Desk, rows: &[Row], head: usize, place: Rect) {
         let t = cx.theme;
         let r = &rows[head];
-        let color = color_of(cx.book, r.id);
+        let color = tree::color_of(cx.book, r.id);
         let body = Rect::from_min_max(place.min + vec2(-8.0, 12.0), place.max + vec2(8.0, -6.0));
         let resp = ui.interact(body, Id::unique(("board-card", r.id)), Sense::CLICK | Sense::DRAG);
         let selected = cx.nav.node == Some(r.id);

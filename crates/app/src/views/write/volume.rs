@@ -7,9 +7,7 @@ use crate::{
     i18n::tr,
     icons,
     theme::{Theme, mix},
-    tree,
-    views::loom::color_of,
-    widgets,
+    tree, widgets,
 };
 use eframe::egui::*;
 use loom_core::{Book, NodeId, NodeKind};
@@ -65,7 +63,7 @@ pub fn publish(cx: &mut Cx, volume: NodeId) {
 pub fn menu(ui: &mut Ui, cx: &mut Cx, volume: NodeId) {
     let t = cx.theme;
     submenu(ui, &t, icons::PALETTE, tr("Colour"), |ui| {
-        let mut color = color_of(cx.book, volume);
+        let mut color = tree::color_of(cx.book, volume);
         if widgets::colors(ui, &t, &mut color) {
             cx.edit("colour of the book", |b| b.volume_mut(volume).color = Some(color));
             ui.close();

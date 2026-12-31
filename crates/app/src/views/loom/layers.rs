@@ -8,8 +8,6 @@ mod places;
 mod plotlines;
 mod rhythm;
 
-pub use books::color_of;
-
 use super::layer::Layer;
 
 /// The first one stays in place while the others scroll below it.

@@ -1,11 +1,12 @@
 //! A character, place or plotline and its way through the series.
 
 use super::{TOP, bar_row, facts::Facts, section, title, way_row};
+use crate::tree;
 use crate::{
     cx::Cx,
     i18n::tr,
     icons, theme,
-    views::loom::{LoomView, card, layer::Target, layers::color_of},
+    views::loom::{LoomView, card, layer::Target},
     widgets,
 };
 use eframe::egui::*;
@@ -39,7 +40,7 @@ impl LoomView {
         ui.spacing_mut().item_spacing.y = 0.0;
         if facts.books.len() > 1 {
             for (book, nth, here, all) in &facts.books {
-                let color = t.tint(color_of(cx.book, *book));
+                let color = t.tint(tree::color_of(cx.book, *book));
                 let name = cx.book.title_of(*book).to_owned();
                 let part = *here as f32 / *all as f32;
                 let r = bar_row(ui, &t, color, Some(nth + 1), &name, *here, part);

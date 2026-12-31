@@ -54,12 +54,6 @@ pub struct Books {
     titled: bool,
 }
 
-/// The colour of a book: its own, or the next of the palette.
-pub fn color_of(book: &loom_core::Book, volume: NodeId) -> Rgb {
-    let nth = book.volumes().iter().position(|v| *v == volume).unwrap_or(0);
-    book.get_volume(volume).and_then(|v| v.color).unwrap_or(Rgb::nth(nth + 1))
-}
-
 /// The bars on screen.
 fn seen<'a>(bars: &'a [Bar], stage: &Stage) -> &'a [Bar] {
     let from = bars.partition_point(|b| b.stretch.scenes.end <= stage.shown.start);
@@ -289,7 +283,7 @@ impl Layer for Books {
             .filter(|r| r.kind != NodeKind::Scene)
             .map(|r| (r.id, r.number))
             .collect();
-        let colors: Vec<Rgb> = cx.book.volumes().iter().map(|v| color_of(cx.book, *v)).collect();
+        let colors: Vec<Rgb> = cx.book.volumes().iter().map(|v| tree::color_of(cx.book, *v)).collect();
         let bar = |stretch: &Stretch| {
             let number = numbers.get(&stretch.id).copied().flatten();
             let color = colors[story.scenes[stretch.scenes.start].book];

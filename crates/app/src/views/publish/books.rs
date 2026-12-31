@@ -32,8 +32,7 @@ pub fn shelf(book: &Book) -> Vec<Shelved> {
         id: *id,
         name: tree::name(book, *id, Some(i + 1)),
         number: i + 1,
-        // The same as on the loom.
-        color: book.get_volume(*id).and_then(|v| v.color).unwrap_or(Rgb::nth(i + 1)),
+        color: tree::color_of(book, *id),
     };
     book.volumes().iter().enumerate().map(shelved).collect()
 }

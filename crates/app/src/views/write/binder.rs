@@ -12,7 +12,6 @@ use crate::{
     i18n::tr,
     icons,
     theme::serif,
-    views::loom::color_of,
     widgets,
 };
 use eframe::egui::*;
@@ -249,7 +248,7 @@ impl Binder {
         let volume = r.kind == NodeKind::Volume;
         if volume {
             let back = Rect::from_center_size(pos2(left, y), vec2(7.0, 20.0));
-            volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, r.id)));
+            volume::spine(ui.painter(), &t, back, t.tint(tree::color_of(cx.book, r.id)));
             left = back.right() + 7.0;
         }
         if self.rename.as_ref().is_some_and(|n| n.id == r.id) {

@@ -21,7 +21,7 @@ places=("${STORYLOOM_TOOLS:-/tmp/sl/tools}")
 find_tool() {
     local name=$1 version=${2:-} found
     while read -r found; do
-        [ -n "$found" ] && [ -x "$found" ] || continue
+        if [ ! -x "$found" ]; then continue; fi
         if [ -z "$version" ] || [[ $("$found" --version 2>/dev/null) == *"LLVM version $version."* ]]; then
             echo "$found"
             return

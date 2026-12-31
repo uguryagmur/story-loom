@@ -3,11 +3,10 @@
 use crate::{
     cx::Cx,
     i18n::tr,
-    icons,
+    icons, tree,
     views::loom::{
         card,
         layer::{About, Detail, Layer, Stage, Target},
-        layers::color_of,
     },
     widgets,
 };
@@ -327,7 +326,7 @@ impl Layer for Rhythm {
                 scenes,
             });
         }
-        self.colors = cx.book.volumes().iter().map(|v| color_of(cx.book, *v)).collect();
+        self.colors = cx.book.volumes().iter().map(|v| tree::color_of(cx.book, *v)).collect();
         let written = || story.scenes.iter().map(|s| s.words as f32).filter(|w| *w > 0.0);
         self.mean = written().sum::<f32>() / written().count().max(1) as f32;
         // One very long scene must not press all others to the ground, and scenes that are all

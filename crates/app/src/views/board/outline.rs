@@ -9,10 +9,7 @@ use super::{
     fields::{self, Field, Look},
 };
 use crate::tree::{self, Row};
-use crate::views::{
-    loom::color_of,
-    write::volume::{self, Length},
-};
+use crate::views::write::volume::{self, Length};
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
@@ -174,7 +171,7 @@ impl Outline {
         let hovered = ui.rect_contains_pointer(rect) && desk.drag.is_none();
 
         let mut fill = match r.kind {
-            NodeKind::Volume => t.wash(color_of(cx.book, r.id)),
+            NodeKind::Volume => t.wash(tree::color_of(cx.book, r.id)),
             NodeKind::Part => t.hover,
             NodeKind::Chapter => mix(t.raised, t.hover, 0.6),
             NodeKind::Scene => t.raised,
@@ -333,9 +330,9 @@ impl Outline {
         let bar = Rect::from_min_size(pos2(*x.start(), y + 9.0), vec2(words.size().x, 3.0));
         widgets::paint_line(ui, *x.start(), y, words);
         if let Some(part) = length.part() {
-            let color = t.tint(color_of(cx.book, r.id));
+            let color = t.tint(tree::color_of(cx.book, r.id));
             let done = bar.with_max_x(bar.left() + bar.width() * part.clamp(0.0, 1.0));
-            ui.painter().rect_filled(bar, 1.5, mix(t.wash(color_of(cx.book, r.id)), color, 0.25));
+            ui.painter().rect_filled(bar, 1.5, mix(t.wash(tree::color_of(cx.book, r.id)), color, 0.25));
             ui.painter().rect_filled(done, 1.5, if part >= 1.0 { t.good } else { color });
         }
     }
@@ -358,7 +355,7 @@ impl Outline {
         let name = tree::name(cx.book, r.id, r.number);
         if book {
             let back = Rect::from_center_size(pos2(x - SPINE + 5.0, cell.center().y), vec2(10.0, 40.0));
-            volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, r.id)));
+            volume::spine(ui.painter(), &t, back, t.tint(tree::color_of(cx.book, r.id)));
         }
         if r.kind != NodeKind::Scene {
             let spine = if book { SPINE } else { 0.0 };

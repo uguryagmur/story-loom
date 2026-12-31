@@ -8,7 +8,7 @@ use crate::{
     session::Session,
     theme::{BRAND_GOLD, BRAND_GREEN, BRAND_SAGE, ThemeKind},
     tree,
-    views::{loom::color_of, write::volume},
+    views::write::volume,
     widgets,
 };
 use eframe::egui::*;
@@ -183,7 +183,7 @@ fn title(ui: &mut Ui, cx: &mut Cx) {
     let mut x = widgets::paint_line(ui, rect.left() + 8.0, y, first);
     if let Some(second) = second {
         let back = Rect::from_center_size(pos2(x + 18.0, y), vec2(6.0, 16.0));
-        volume::spine(ui.painter(), &t, back, t.tint(color_of(cx.book, volume)));
+        volume::spine(ui.painter(), &t, back, t.tint(tree::color_of(cx.book, volume)));
         x = widgets::paint_line(ui, x + 28.0, y, second);
     }
     let color = if on { t.text } else { t.faint };
@@ -220,7 +220,7 @@ fn title(ui: &mut Ui, cx: &mut Cx) {
                     if let Some(n) = number.filter(|_| !cx.book.title_of(id).is_empty()) {
                         name = format!("{n}  {name}");
                     }
-                    let color = t.tint(color_of(cx.book, id));
+                    let color = t.tint(tree::color_of(cx.book, id));
                     if widgets::menu_color(ui, &t, color, &name, id == volume).clicked() {
                         go_to(cx, id);
                         ui.close();

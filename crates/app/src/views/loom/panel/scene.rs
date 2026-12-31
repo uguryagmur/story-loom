@@ -7,7 +7,8 @@ use crate::{
     i18n::tr,
     icons,
     theme::Theme,
-    views::loom::{LoomView, card, layer::Target, layers::color_of},
+    tree,
+    views::loom::{LoomView, card, layer::Target},
     widgets::{self, Choice, Pick},
 };
 use eframe::egui::*;
@@ -58,7 +59,7 @@ impl LoomView {
     /// The book and chapter around the scene; a click goes there.
     fn path(&mut self, ui: &mut Ui, cx: &mut Cx, id: NodeId) {
         let (t, names) = (cx.theme, self.names(cx));
-        let color = t.tint(color_of(cx.book, cx.book.volume_of(id)));
+        let color = t.tint(tree::color_of(cx.book, cx.book.volume_of(id)));
         let mut path: Vec<NodeId> =
             std::iter::successors(cx.book.parent(id), |up| cx.book.parent(*up)).collect();
         path.reverse();
