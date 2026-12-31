@@ -110,7 +110,8 @@ fn links_of_books_that_are_switched_off_wait() {
     alone(&mut h);
     let across = book(&mut h).links[1].id;
     let inside = book(&mut h).links[3].id;
-    click(&mut h, "The Last Lamp");
+    click(&mut h, "The Salt Road");
+    click(&mut h, "The Drowned Map");
     assert!(app(&mut h).views.loom.find(Target::Link(across)).is_some());
     click(&mut h, "The Salt Road");
     assert!(app(&mut h).views.loom.find(Target::Link(across)).is_none(), "its cause is not shown");

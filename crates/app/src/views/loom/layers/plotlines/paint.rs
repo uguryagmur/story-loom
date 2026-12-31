@@ -20,7 +20,11 @@ const STEP: f32 = 3.0;
 /// The way on which a thread gets thin beside a knot.
 const THINNING: f32 = 26.0;
 /// Room that the words about a rest need.
-const WORDS: f32 = 150.0;
+const WORDS: f32 = 130.0;
+/// The least room for the number alone.
+const FEW_WORDS: f32 = 78.0;
+/// Height of a scene with its title.
+const TALL: f32 = 20.0;
 /// The narrowest tag that still says something.
 const TAG: f32 = 56.0;
 
@@ -107,6 +111,7 @@ impl Plotlines {
             self.loose_end(&mut yarn, stage, thread, y);
         }
         yarn.paint(p);
+        self.words.borrow_mut().clear();
         for (lane, line, thread) in &lanes {
             let y = self.middle(stage, *lane);
             self.rests(p, stage, thread, y);
@@ -220,19 +225,31 @@ impl Plotlines {
     fn rests(&self, p: &Painter, stage: &Stage, thread: &Thread, y: f32) {
         let view = stage.clip.x_range();
         let say = |text: String, room: Rangef, middle: bool| {
-            let color = stage.of_thread(stage.t.muted, thread.id);
+            let on = stage.hovered == Some(Target::Thread(thread.id));
+            let color = if on { stage.t.text } else { stage.t.muted };
+            let color = stage.of_thread(color, thread.id);
             let words = line(p, widgets::text(text, 11.0, 450.0, color), room.span());
             let x = if middle { room.center() - words.size().x / 2.0 } else { room.min };
-            p.galley(pos2(x, y - 15.0), words, color);
+            let at = pos2(x, y - 14.0);
+            let rect = Rect::from_min_size(at, words.size());
+            self.words.borrow_mut().push((rect.expand2(vec2(3.0, 0.0)), thread.id));
+            p.galley(at, words, color);
         };
         let near = &thread.scenes[around(&thread.scenes, &stage.shown)];
         for pair in near.windows(2) {
             let (from, to) = (pair[0] as usize, pair[1] as usize);
             let away = to - from - 1;
             let room = Rangef::new(stage.axis.x(from + 1).max(view.min), stage.axis.x(to).min(view.max));
-            if away >= self.long && room.span() > WORDS {
-                say(format!("{} {away} {}", tr("rests for"), tr("scenes")), room, true);
+            // In little room only what is really long says so.
+            let least = if room.span() > WORDS { self.long } else { 2 * self.long };
+            if away < least || room.span() <= FEW_WORDS {
+                continue;
             }
+            let mut text = format!("{} {}", tr("rests for"), widgets::number(away));
+            if room.span() > WORDS {
+                text = format!("{text} {}", tr("scenes"));
+            }
+            say(text, room, true);
         }
         if let Some((last, after)) = self.dropped(stage, thread) {
             let room = Rangef::new(stage.axis.x(last + 1).max(view.min) + 14.0, view.max);
@@ -263,7 +280,7 @@ impl Plotlines {
                     Stroke::new(if hovered || selected { 2.0 } else { 1.0 }, stage.dimmed(edge, light));
                 // The thread does not shine through where the scene is dimmed.
                 let fill = mix(t.bg, t.wash(thread.color), light);
-                let place = Rect::from_center_size(at, vec2(room, 22.0));
+                let place = Rect::from_center_size(at, vec2(room, TALL));
                 tag(p, place, title(cx, id), stage.dimmed(t.text, light), fill, edge, true);
                 continue;
             }
@@ -291,7 +308,7 @@ impl Plotlines {
         {
             let room = cell_width(stage, scene) - 8.0;
             if stage.detail == Detail::Titles && room > TAG {
-                let place = Rect::from_center_size(pos2(stage.axis.middle(scene), y), vec2(room, 22.0));
+                let place = Rect::from_center_size(pos2(stage.axis.middle(scene), y), vec2(room, TALL));
                 tag(p, place, title(cx, id), t.muted, t.bg, Stroke::new(1.5, color), false);
             } else {
                 hollow(p, stage, scene, y, color);
@@ -332,13 +349,13 @@ fn tag(p: &Painter, place: Rect, title: &str, ink: Color32, fill: Color32, edge:
     let words = line(p, widgets::text(title, 11.5, 500.0, ink), place.width() - 26.0);
     let rect = Rect::from_center_size(place.center(), vec2(words.size().x + 26.0, place.height()));
     let dot = pos2(rect.left() + 11.0, rect.center().y);
-    p.rect_filled(rect, 11.0, fill);
+    p.rect_filled(rect, TALL / 2.0, fill);
     if tied {
         p.circle_filled(dot, 3.2, edge.color);
     } else {
         p.circle_stroke(dot, 2.8, Stroke::new(1.3, edge.color));
     }
-    p.rect_stroke(rect, 11.0, edge, StrokeKind::Inside);
+    p.rect_stroke(rect, TALL / 2.0, edge, StrokeKind::Inside);
     p.galley(pos2(rect.left() + 18.0, dot.y - words.size().y / 2.0), words, ink);
 }
 

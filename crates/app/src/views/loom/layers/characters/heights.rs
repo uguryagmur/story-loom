@@ -17,7 +17,7 @@ struct Distances {
     /// One of them is about to start, with its name.
     name: f32,
 }
-const ROOMY: Distances = Distances { together: 13.0, apart: 21.0, away: 13.0, name: 21.0 };
+const ROOMY: Distances = Distances { together: 12.0, apart: 18.0, away: 10.0, name: 18.0 };
 const CLOSE: Distances = Distances { together: 10.0, apart: 11.0, away: 5.0, name: 14.0 };
 /// So many characters have a lot of room.
 const FEW: usize = 24;

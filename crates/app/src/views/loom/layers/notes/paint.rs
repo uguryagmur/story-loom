@@ -17,7 +17,7 @@ use eframe::egui::*;
 use loom_core::StoryNoteId;
 use std::ops::Range;
 
-const BAND: f32 = 21.0;
+const BAND: f32 = 20.0;
 const PIN: f32 = 17.0;
 /// The golden end of an important note.
 const CAP: f32 = 19.0;

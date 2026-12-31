@@ -5,7 +5,7 @@
 //! it: its parts and chapters are at the top.
 
 use crate::i18n::tr;
-use loom_core::{Book, CommentId, MoveError, NodeId, NodeKind, Rgb, Text};
+use loom_core::{Book, CommentId, MoveError, Node, NodeId, NodeKind, Rgb, Text};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
@@ -29,32 +29,58 @@ pub struct Row {
     pub folded: bool,
 }
 
+/// Counts books, parts and chapters like the reader does: every book starts from one, and what is
+/// left out of the export has no number.
+#[derive(Default)]
+struct Reader {
+    books: usize,
+    parts: usize,
+    chapters: usize,
+    /// The level of what is left out.
+    excluded: Option<usize>,
+}
+impl Reader {
+    fn number(&mut self, book: &Book, depth: usize, id: NodeId, n: &Node) -> Option<usize> {
+        self.excluded = self.excluded.filter(|d| depth > *d).or(n.exclude.then_some(depth));
+        let counter = match n.kind {
+            NodeKind::Volume => {
+                (self.parts, self.chapters) = (0, 0);
+                &mut self.books
+            }
+            NodeKind::Part => &mut self.parts,
+            NodeKind::Chapter if book.is_numbered(id) => &mut self.chapters,
+            _ => return None,
+        };
+        if self.excluded.is_some() {
+            return None;
+        }
+        *counter += 1;
+        Some(*counter)
+    }
+}
+/// The numbers of books, parts and chapters, given with their levels in [`Book::walk`]. Quicker
+/// than [`rows`] if the scenes do not matter.
+pub fn numbers<'a>(
+    book: &Book,
+    branches: impl Iterator<Item = (usize, NodeId, &'a Node)>,
+) -> HashMap<NodeId, Option<usize>> {
+    let mut reader = Reader::default();
+    let listed = branches.filter(|(_, _, n)| book.is_series() || n.kind != NodeKind::Volume);
+    listed.map(|(depth, id, n)| (id, reader.number(book, depth, id, n))).collect()
+}
+
 /// All books, parts, chapters and scenes in reading order. Every book counts from one.
 pub fn rows(book: &Book) -> Vec<Row> {
     let only = (!book.is_series()).then(|| book.first());
     let mut out: Vec<Row> = vec![];
     let mut path: Vec<usize> = vec![];
     let mut next = vec![0];
-    let (mut books, mut parts, mut chapters) = (0, 0, 0);
-    let mut excluded: Option<usize> = None;
+    let mut reader = Reader::default();
     for (depth, id) in book.outline() {
         let n = book.node(id);
         path.truncate(depth);
         next.resize(depth + 1, 0);
-        excluded = excluded.filter(|d| depth > *d).or(n.exclude.then_some(depth));
-        let counter = match n.kind {
-            NodeKind::Volume => {
-                (parts, chapters) = (0, 0);
-                Some(&mut books)
-            }
-            NodeKind::Part => Some(&mut parts),
-            NodeKind::Chapter if book.is_numbered(id) => Some(&mut chapters),
-            _ => None,
-        };
-        let number = counter.filter(|_| excluded.is_none()).map(|c| {
-            *c += 1;
-            *c
-        });
+        let number = reader.number(book, depth, id, n);
         let (up, index) = (path.last().copied(), next[depth]);
         let parent = up.map(|u| out[u].id).or(only);
         next[depth] += 1;

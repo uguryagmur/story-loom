@@ -10,7 +10,11 @@ use crate::{
     cx::Cx,
     i18n::tr,
     icons,
-    views::loom::layer::{About, Detail, Layer, Pull, Stage, Target},
+    views::loom::{
+        brief::Mark,
+        layer::{About, Detail, Layer, Pull, Stage, Target},
+        line::Line,
+    },
     widgets,
 };
 use eframe::egui::*;
@@ -18,13 +22,13 @@ use loom_core::{
     NodeId, PlotlineId,
     story::{Story, Thread, ThreadId},
 };
-use std::{cmp::Reverse, rc::Rc};
+use std::{cell::RefCell, cmp::Reverse, rc::Rc};
 
-const LANE: f32 = 34.0;
+const LANE: f32 = 25.0;
 /// Room for the invitation while there is no plotline.
 const EMPTY: f32 = 44.0;
 /// So many lanes are shown at first.
-const FIRST: usize = 12;
+const FIRST: usize = 6;
 
 #[derive(Default)]
 pub struct Plotlines {
@@ -41,6 +45,8 @@ pub struct Plotlines {
     /// Waits for the answer whether it may be deleted.
     asking: Option<PlotlineId>,
     tying: Option<Tying>,
+    /// Where it says that a plot rests, as it was drawn last.
+    words: RefCell<Vec<(Rect, ThreadId)>>,
     picked: Option<Target>,
 }
 
@@ -152,11 +158,15 @@ impl Layer for Plotlines {
             hint: tr("The plots as threads through all books"),
         }
     }
-    fn prepare(&mut self, story: &Rc<Story>, _: &Cx) {
-        self.story = story.clone();
-        self.long = long_rest(story);
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
+        self.story = line.story.clone();
+        self.all = cx.prefs.loom.all.contains(self.about().id);
+        self.long = long_rest(&self.story);
         self.tying = None;
         self.choose();
+    }
+    fn brief(&self, story: &Story, _: &Cx) -> Vec<Mark> {
+        Mark::crowd(story.scenes.len(), story.plotlines.iter().map(|t| &t.scenes[..]))
     }
     fn height(&self) -> f32 {
         match self.lanes.len() + self.above() {
@@ -188,6 +198,7 @@ impl Layer for Plotlines {
             };
             if widgets::quiet(ui, &t, icon, &label).clicked() {
                 self.all = !self.all;
+                cx.prefs.loom.set_all(self.about().id, self.all);
                 self.choose();
             }
         }
@@ -198,6 +209,9 @@ impl Layer for Plotlines {
     }
 
     fn hit(&self, _: &Cx, stage: &Stage, at: Pos2) -> Option<Target> {
+        if let Some((_, id)) = self.words.borrow().iter().find(|(r, _)| r.contains(at)) {
+            return Some(Target::Thread(*id));
+        }
         let (lane, line, thread) = self.lane_at(stage, at.y)?;
         if let Some(scene) = Self::knot_at(stage, thread, self.middle(stage, lane), at) {
             let id = stage.story.scenes[scene].id;

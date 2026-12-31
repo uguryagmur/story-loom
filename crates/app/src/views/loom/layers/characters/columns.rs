@@ -12,6 +12,7 @@ const LEAD: usize = 5;
 const SHORT: usize = 4;
 
 /// Who is in every scene, by position in the list of shown characters.
+#[derive(Default, PartialEq)]
 pub struct Casts {
     ends: Vec<usize>,
     who: Vec<u16>,

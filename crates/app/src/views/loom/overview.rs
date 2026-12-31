@@ -69,15 +69,15 @@ impl LoomView {
         }
     }
     fn selected_scene(&self) -> Option<usize> {
-        match (self.selected, &self.story) {
-            (Some(Target::Node(id)), Some((_, story))) => story.position(id),
+        match (self.selected, self.told()) {
+            (Some(Target::Node(id)), Some(story)) => story.position(id),
             _ => None,
         }
     }
 
     /// Fills the window with a book, part or chapter, or with the scenes of anything else.
     pub(super) fn close_up(&mut self, cx: &Cx, target: Target) {
-        let range = self.story.as_ref().and_then(|(_, story)| range_of(cx, story, target));
+        let range = self.told().and_then(|story| range_of(cx, story, target));
         if let Some(range) = range {
             self.close_up_on(&range);
         }
@@ -275,7 +275,7 @@ fn grip_at(x: f32, window: Rect, strip: Rect) -> Grip {
 }
 
 /// The scenes of a book, part, chapter or note, from the first to the last.
-fn range_of(cx: &Cx, story: &Story, target: Target) -> Option<Range<usize>> {
+pub(super) fn range_of(cx: &Cx, story: &Story, target: Target) -> Option<Range<usize>> {
     match target {
         Target::Node(id) => {
             let lists = [&story.books, &story.parts, &story.chapters];

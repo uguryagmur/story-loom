@@ -7,7 +7,11 @@ use crate::{
     cx::{Command, Cx},
     i18n::tr,
     icons, tree,
-    views::loom::layer::{About, Detail, Layer, Pull, Stage, Target},
+    views::loom::{
+        brief::{Ink, Mark},
+        layer::{About, Detail, Layer, Pull, Stage, Target},
+        line::Line,
+    },
     widgets,
 };
 use eframe::egui::*;
@@ -17,7 +21,7 @@ use loom_core::{
     story::{Story, ThreadId},
 };
 pub(super) use paint::line;
-use std::{ops::Range, rc::Rc};
+use std::ops::Range;
 
 const LANE: f32 = 26.0;
 
@@ -121,10 +125,20 @@ impl Layer for Places {
     fn about(&self) -> About {
         About { id: "places", icon: icons::MAP_PIN, name: tr("Places"), hint: tr("What happens where") }
     }
-    fn prepare(&mut self, story: &Rc<Story>, _: &Cx) {
-        self.lanes = lanes::lanes(story);
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
+        self.lanes = lanes::lanes(&line.story);
+        self.all = cx.prefs.loom.all.contains(self.about().id);
         self.drag = None;
         self.arrange();
+    }
+    /// Where the scenes are, in the colours of the places.
+    fn brief(&self, story: &Story, _: &Cx) -> Vec<Mark> {
+        let mut out = vec![Mark::NONE; story.scenes.len()];
+        for place in &story.places {
+            let mark = Mark { ink: Ink::Of(place.color), high: 0.7 };
+            place.scenes.iter().for_each(|s| out[*s as usize] = mark);
+        }
+        out
     }
     fn height(&self) -> f32 {
         self.rows.len() as f32 * LANE
@@ -160,6 +174,7 @@ impl Layer for Places {
         let r = widgets::quiet(ui, &cx.theme, icon, &label);
         if r.on_hover_text(tr("Places with the most scenes are shown first")).clicked() {
             self.all = !self.all;
+            cx.prefs.loom.set_all(self.about().id, self.all);
             self.arrange();
             ui.ctx().request_repaint();
         }

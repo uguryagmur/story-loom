@@ -2,9 +2,10 @@
 //! offers, then what fits everything of a kind.
 
 use super::{
-    Drag, FrameData, LoomView, STRIP,
+    Drag, FrameData, LoomView,
     axis::Axis,
     layer::{Pull, Target},
+    overview::range_of,
 };
 use crate::{
     cx::{Command, Cx, View},
@@ -13,13 +14,14 @@ use crate::{
 };
 use eframe::egui::*;
 use loom_core::story::{Story, ThreadId};
+use std::ops::Range;
 
 /// Where the context menu was opened.
 #[derive(Clone, Copy)]
-pub enum Spot {
-    Body(usize, Option<Target>, Pos2),
-    /// The strip with the name of a layer.
-    Strip(usize),
+pub struct Spot {
+    layer: usize,
+    target: Option<Target>,
+    at: Pos2,
 }
 
 impl LoomView {
@@ -93,6 +95,9 @@ impl LoomView {
                     self.opens = ui.input(|i| i.time) + pause;
                 }
                 self.select(cx, target.filter(|_| !again));
+                if let (Some((layer, _)), Some(Target::Thread(_))) = (over, target) {
+                    self.see_whole(layer);
+                }
             }
         }
     }
@@ -207,48 +212,48 @@ impl LoomView {
     ) {
         if canvas.secondary_clicked() {
             let at = canvas.interact_pointer_pos().unwrap_or_default();
-            let strip = frame.layout.rows.iter().find(|p| {
-                p.layer > 0 && frame.layout.low.contains(at.y) && (p.top..p.top + STRIP).contains(&at.y)
-            });
-            self.menu = match (over, strip) {
-                (Some((layer, target)), _) => Some(Spot::Body(layer, target, at)),
-                (None, strip) => strip.map(|p| Spot::Strip(p.layer)),
-            };
+            self.menu = over.map(|(layer, target)| Spot { layer, target, at });
         }
         let Some(spot) = self.menu else { return };
         let t = cx.theme;
+        let Spot { layer, target, at } = spot;
         Popup::context_menu(canvas).show(|ui| {
             ui.set_min_width(200.0);
             ui.spacing_mut().item_spacing.y = 1.0;
-            match spot {
-                Spot::Strip(layer) => {
-                    if widgets::menu_item(ui, &t, icons::EYE_OFF, tr("Hide this layer"), None).clicked() {
-                        self.switch_layer(cx, layer, false);
-                    }
-                    if widgets::menu_item(ui, &t, icons::EYE, tr("Show only this layer"), None).clicked() {
-                        self.only_layer(cx, layer);
-                    }
-                    let all = cx.prefs.loom.hidden.is_empty();
-                    if !all
-                        && widgets::menu_item(ui, &t, icons::LAYERS, tr("Show all layers"), None).clicked()
-                    {
-                        cx.prefs.loom.hidden.clear();
-                    }
-                }
-                Spot::Body(layer, target, at) => {
-                    if let Some(stage) = frame.stage(layer, &self.rows) {
-                        self.rows[layer].layer.menu(ui, cx, &stage, target, at);
-                    }
-                    if let Some(target) = target {
-                        self.common(ui, cx, frame, target);
-                    } else if widgets::menu_item(ui, &t, icons::MAXIMIZE, tr("Show everything"), None)
-                        .clicked()
-                    {
-                        self.show_all();
-                    }
-                }
+            if let Some(stage) = frame.stage(layer, &self.rows) {
+                self.rows[layer].layer.menu(ui, cx, &stage, target, at);
+            }
+            self.note_here(ui, cx, frame, &spot);
+            if let Some(target) = target {
+                self.common(ui, cx, frame, target);
+            } else if widgets::menu_item(ui, &t, icons::MAXIMIZE, tr("Show everything"), None).clicked() {
+                self.show_all();
             }
         });
+    }
+
+    /// Wherever she is: a note about what is under the mouse, in the layer for notes.
+    fn note_here(&mut self, ui: &mut Ui, cx: &mut Cx, frame: &FrameData, spot: &Spot) {
+        if self.rows[spot.layer].layer.takes_notes() {
+            return;
+        }
+        let stretch = match spot.target {
+            Some(target @ Target::Node(_)) => range_of(cx, frame.story, target),
+            _ => None,
+        };
+        let here = || frame.axis.at(spot.at.x).map(|at| at..at + 1);
+        let Some(scenes) = stretch.or_else(here) else { return };
+        let label = tr("New note here");
+        if widgets::menu_item(ui, &cx.theme, icons::STICKY_NOTE, label, None).clicked() {
+            self.new_note(cx, scenes);
+        }
+    }
+    pub(super) fn new_note(&mut self, cx: &mut Cx, scenes: Range<usize>) {
+        if let Some(notes) = self.rows.iter().position(|r| r.layer.takes_notes()) {
+            self.switch_layer(cx, notes, true);
+            self.fold(cx, notes, false);
+            self.rows[notes].layer.note_on(scenes);
+        }
     }
 
     fn common(&mut self, ui: &mut Ui, cx: &mut Cx, frame: &FrameData, target: Target) {

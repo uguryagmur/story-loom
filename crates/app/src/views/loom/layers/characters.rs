@@ -15,7 +15,11 @@ use crate::{
     cx::Cx,
     i18n::tr,
     icons, tree,
-    views::loom::layer::{About, Layer, Stage, Target},
+    views::loom::{
+        brief::Mark,
+        layer::{About, Layer, Stage, Target},
+        line::Line,
+    },
     widgets,
 };
 use eframe::egui::*;
@@ -80,12 +84,9 @@ impl Characters {
             shown.extend(guest);
         }
         shown.sort_by_key(|i| people[*i].scenes.first().map_or(u32::MAX, |s| *s));
-        self.weave = if self.rows || shown.is_empty() {
-            Weave::default()
-        } else {
-            let threads: Vec<_> = shown.iter().map(|i| &people[*i].scenes[..]).collect();
-            Weave::new(&self.story, &threads)
-        };
+        let threads: Vec<_> = shown.iter().map(|i| &people[*i].scenes[..]).collect();
+        let threads = if self.rows { vec![] } else { threads };
+        self.weave.follow(&self.story, &threads);
         self.shown = shown;
     }
 
@@ -122,14 +123,19 @@ impl Layer for Characters {
         }
     }
 
-    fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
-        self.story = story.clone();
-        self.tellers = story.scenes.iter().map(|s| cx.book.node(s.id).pov.map(ThreadId::Character)).collect();
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
+        self.story = line.story.clone();
+        self.tellers = line.nodes.iter().map(|n| n.pov.map(ThreadId::Character)).collect();
+        (self.rows, self.all) = (cx.prefs.loom.rows, cx.prefs.loom.all.contains(self.about().id));
         self.arrange();
     }
 
+    fn brief(&self, story: &Story, _: &Cx) -> Vec<Mark> {
+        Mark::crowd(story.scenes.len(), story.characters.iter().map(|t| &t.scenes[..]))
+    }
+
     fn height(&self) -> f32 {
-        if self.rows { self.shown.len() as f32 * rows::ROW } else { self.weave.height }
+        if self.rows { self.shown.len() as f32 * rows::ROW } else { self.weave.height() }
     }
 
     fn empty(&self) -> &'static str {
@@ -138,6 +144,9 @@ impl Layer for Characters {
 
     fn head(&mut self, ui: &mut Ui, cx: &mut Cx, stage: &Stage) {
         let before = self.pointed.take();
+        if self.weave.go_on() {
+            ui.ctx().request_repaint();
+        }
         if self.rows {
             self.head_of_rows(ui, cx, stage);
         } else {
@@ -181,6 +190,8 @@ impl Layer for Characters {
             }
         }
         if changed {
+            cx.prefs.loom.rows = self.rows;
+            cx.prefs.loom.set_all(self.about().id, self.all);
             self.arrange();
             ui.ctx().request_repaint();
         }

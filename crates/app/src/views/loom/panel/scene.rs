@@ -58,7 +58,7 @@ impl LoomView {
 
     /// The book and chapter around the scene; a click goes there.
     fn path(&mut self, ui: &mut Ui, cx: &mut Cx, id: NodeId) {
-        let (t, names) = (cx.theme, self.names(cx));
+        let (t, names) = (cx.theme, self.names());
         let color = t.tint(tree::color_of(cx.book, cx.book.volume_of(id)));
         let mut path: Vec<NodeId> =
             std::iter::successors(cx.book.parent(id), |up| cx.book.parent(*up)).collect();
@@ -69,7 +69,7 @@ impl LoomView {
             ui.spacing_mut().item_spacing = vec2(5.0, 1.0);
             ui.horizontal_wrapped(|ui| {
                 for (nth, up) in path.into_iter().enumerate() {
-                    let Some(name) = names.get(&up).map(|n| n.name.clone()) else { continue };
+                    let Some(name) = names.name(cx.book, up) else { continue };
                     let line = widgets::line(ui, widgets::text(&name, 12.0, 600.0, color), 230.0);
                     // The arrow belongs to the name after it, so that no line ends with one.
                     let indent = if nth > 0 { 14.0 } else { 0.0 };
@@ -157,9 +157,6 @@ impl LoomView {
                 Some((range.len(), *id, n.clone()))
             })
             .collect();
-        if notes.is_empty() {
-            return;
-        }
         notes.sort_by_key(|n| n.0);
         section(ui, &t, tr("Notes"));
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -170,6 +167,9 @@ impl LoomView {
             if way_row(ui, &t, sign, 24.0, title, &n.text.replace('\n', " ")).clicked() {
                 self.select(cx, Some(Target::Note(id)));
             }
+        }
+        if widgets::quiet(ui, &t, icons::PLUS, tr("New note here")).clicked() {
+            self.new_note(cx, at..at + 1);
         }
         ui.spacing_mut().item_spacing.y = 5.0;
     }

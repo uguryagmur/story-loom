@@ -10,7 +10,7 @@ use super::{
 use crate::views::loom::layer::Stage;
 use eframe::egui::*;
 use loom_core::story::Story;
-use std::{cell::Cell, ops::Range};
+use std::{cell::Cell, ops::Range, rc::Rc};
 
 /// Scenes per column, from near to far.
 const SIZES: [usize; 4] = [1, 4, 16, 64];
@@ -32,6 +32,27 @@ pub struct Level {
     /// Where everybody goes up or down.
     bends: Vec<Vec<Bend>>,
     size: usize,
+    /// The height it needs, and how much it is spread beyond that.
+    need: f32,
+    wider: f32,
+}
+
+impl Level {
+    fn new(story: &Story, casts: &Casts, people: usize, size: usize) -> Self {
+        let columns = Columns::new(bins(story, size), casts, people);
+        let order = Order::new(&columns);
+        let need = needed(&columns, &order);
+        let y = heights(&columns, &order, need);
+        Self { bends: bends(&columns, &y), columns, y, size, need, wider: 1.0 }
+    }
+    fn spread(&mut self, most: f32) {
+        let wider = (most / self.need.max(1.0)).min(WIDER);
+        let by = wider / std::mem::replace(&mut self.wider, wider);
+        if by != 1.0 {
+            self.y.iter_mut().for_each(|y| *y *= by);
+            self.bends.iter_mut().flatten().for_each(|b| (b.from, b.to) = (b.from * by, b.to * by));
+        }
+    }
 }
 
 /// A thread changes its height between a column and the next.
@@ -90,48 +111,96 @@ fn bends(columns: &Columns, y: &[f32]) -> Vec<Vec<Bend>> {
 
 #[derive(Default)]
 pub struct Weave {
-    levels: Vec<Level>,
-    pub height: f32,
+    story: Rc<Story>,
+    casts: Casts,
+    people: usize,
+    /// From near to far. After a change the one on screen is woven at once, and the others
+    /// follow, one in every frame.
+    levels: Vec<Option<Level>>,
+    /// Woven in this frame: that is enough work for one.
+    fresh: bool,
+    /// What the highest level needs.
+    most: f32,
     /// The level on screen; between two of them while the threads glide.
     seen: Cell<f32>,
 }
 
 impl Weave {
-    /// `threads` holds the scenes of everybody who is shown.
-    pub fn new(story: &Story, threads: &[&[u32]]) -> Self {
+    /// Weaves what has changed. `threads` holds the scenes of everybody who is shown.
+    pub fn follow(&mut self, story: &Rc<Story>, threads: &[&[u32]]) {
         let scenes = story.scenes.len();
         let casts = Casts::new(threads, scenes);
-        let sizes = SIZES.into_iter().filter(|s| *s == 1 || scenes / s >= 8);
-        let woven = sizes.map(|size| {
-            let columns = Columns::new(bins(story, size), &casts, threads.len());
-            let order = Order::new(&columns);
-            let height = needed(&columns, &order);
-            (size, columns, order, height)
-        });
-        let woven: Vec<_> = woven.collect();
-        // The same height at every zoom, so that nothing below it moves.
-        let most = woven.iter().map(|w| w.3).fold(0.0, f32::max);
-        let levels = woven.into_iter().map(|(size, columns, order, height)| {
-            let mut y = heights(&columns, &order, height);
-            let wider = (most / height.max(1.0)).min(WIDER);
-            y.iter_mut().for_each(|y| *y *= wider);
-            let bends = bends(&columns, &y);
-            Level { columns, y, bends, size }
-        });
-        Self { levels: levels.collect(), height: most + 2.0 * EDGE, seen: Cell::new(0.0) }
+        let old = std::mem::replace(&mut self.story, story.clone());
+        let same = (&old.books, &old.chapters) == (&story.books, &story.chapters);
+        if same && self.casts == casts && self.people == threads.len() {
+            return;
+        }
+        let first = self.levels.is_empty();
+        self.fresh = true;
+        let fits = |size: &usize| *size == 1 || scenes / size >= 8;
+        let count = if threads.is_empty() { 0 } else { SIZES.into_iter().filter(fits).count() };
+        (self.casts, self.people) = (casts, threads.len());
+        self.levels = (0..count).map(|_| None).collect();
+        if first {
+            self.most = 0.0;
+        }
+        let seen = self.seen.get().min(count.saturating_sub(1) as f32);
+        self.seen.set(seen);
+        for level in 0..count {
+            if first || (seen.floor()..=seen.ceil()).contains(&(level as f32)) {
+                self.weave(level);
+            }
+        }
+    }
+    /// Weaves one of the levels that still wait. Returns whether there was one.
+    pub fn go_on(&mut self) -> bool {
+        let next = self.levels.iter().position(Option::is_none);
+        if let Some(level) = next.filter(|_| !std::mem::take(&mut self.fresh)) {
+            self.weave(level);
+        }
+        next.is_some()
+    }
+    fn weave(&mut self, level: usize) {
+        self.levels[level] = Some(Level::new(&self.story, &self.casts, self.people, SIZES[level]));
+        // The same height at every zoom, so that nothing below it moves. As long as some wait,
+        // they will need what they needed before.
+        let known = self.levels.iter().flatten().map(|l| l.need).fold(0.0, f32::max);
+        let done = self.levels.iter().all(Option::is_some);
+        self.most = if done { known } else { known.max(self.most) };
+        self.levels.iter_mut().flatten().for_each(|l| l.spread(self.most));
+    }
+    pub fn height(&self) -> f32 {
+        if self.levels.is_empty() { 0.0 } else { self.most + 2.0 * EDGE }
     }
 
     /// Goes on towards the level that fits the zoom.
     pub fn glide(&self, ctx: &Context, scale: f32) {
+        if self.levels.iter().any(Option::is_none) {
+            return;
+        }
         let fits = |l: &Level| scale * l.size as f32 >= LEAST;
-        let level = self.levels.iter().position(fits).unwrap_or(self.levels.len().saturating_sub(1));
+        let level = self.levels.iter().flatten().position(fits);
+        let level = level.unwrap_or(self.levels.len().saturating_sub(1));
         self.seen.set(ctx.animate_value_with_time(Id::unique("weave-level"), level as f32, GLIDE));
     }
     pub fn at<'a>(&'a self, stage: &'a Stage<'a>) -> Option<Lines<'a>> {
         let seen = self.seen.get();
-        let level = self.levels.get(seen as usize).or(self.levels.last())?;
-        let far = self.levels.get(seen as usize + 1).map(|l| (l, seen.fract()));
+        let level = |at: usize| self.levels.get(at).and_then(Option::as_ref);
+        let far = level(seen as usize + 1).map(|l| (l, seen.fract()));
+        let level = level(seen as usize).or(self.levels.iter().flatten().next_back())?;
         Some(Lines { stage, level, far: far.filter(|f| f.1 > 0.0) })
+    }
+}
+
+#[cfg(test)]
+impl PartialEq for Weave {
+    fn eq(&self, other: &Self) -> bool {
+        let same = |(a, b): (&Option<Level>, &Option<Level>)| {
+            let (Some(a), Some(b)) = (a, b) else { return false };
+            a.columns.scenes == b.columns.scenes
+                && a.y.iter().zip(&b.y).all(|(a, b)| a.is_nan() && b.is_nan() || (a - b).abs() < 0.01)
+        };
+        self.levels.len() == other.levels.len() && self.levels.iter().zip(&other.levels).all(same)
     }
 }
 

@@ -17,6 +17,7 @@ struct BookSwitch {
 }
 
 /// What a click on one of several switches asks for.
+#[derive(Clone, Copy)]
 enum Wish {
     Switch(bool),
     Only,
@@ -74,7 +75,7 @@ impl LoomView {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (i, row) in self.rows.iter().enumerate().skip(1) {
                 let about = row.layer.about();
-                let on = Self::shows(cx, &*row.layer);
+                let on = Self::shows(cx.prefs, &*row.layer);
                 let r = layer_switch(ui, &t, about.icon, about.name, on, names);
                 let hint = tr("Click to show or hide. Double-click to see only this layer.");
                 let r = r.on_hover_ui(|ui| {
@@ -105,7 +106,7 @@ impl LoomView {
         let id = self.rows[layer].layer.about().id;
         if on {
             cx.prefs.loom.hidden.remove(id);
-            self.unfold = Some(layer);
+            self.seek = Some(layer);
         } else {
             cx.prefs.loom.hidden.insert(id.into());
         }
@@ -143,7 +144,13 @@ impl LoomView {
                 let r = book_switch(ui, &t, i + 1, b, most);
                 let r = r.on_hover_ui(|ui| {
                     ui.label(widgets::text(&b.name, 13.0, 600.0, t.text));
-                    let hint = tr("Click to show or hide. Double-click to see only this book.");
+                    let others = switches.iter().filter(|b| b.on).count();
+                    let hint = match (b.on, others) {
+                        (true, 1) => tr("Click to see all books again."),
+                        (true, n) if n < switches.len() => tr("Click to hide this book."),
+                        (true, _) => tr("Click to see only this book. Then click others to add them."),
+                        _ => tr("Click to add this book."),
+                    };
                     ui.label(widgets::text(hint, 11.5, 400.0, t.faint));
                 });
                 if let Some(wish) = wish(ui, &r, b.on) {
@@ -176,10 +183,14 @@ impl LoomView {
                 },
             );
         }
+        // Whoever clicks a book while all are there wants to see that one. The last one never
+        // goes: then all come back.
         match wished {
-            Some((id, Wish::Switch(true))) => _ = self.hidden.remove(&id),
-            Some((id, Wish::Switch(false))) => _ = self.hidden.insert(id),
             Some((id, Wish::Only)) => self.only_book(cx, id),
+            Some((id, Wish::Switch(true))) => _ = self.hidden.remove(&id),
+            Some((id, Wish::Switch(false))) if self.hidden.is_empty() => self.only_book(cx, id),
+            Some((_, Wish::Switch(false))) if self.hidden.len() + 1 == switches.len() => self.hidden.clear(),
+            Some((id, Wish::Switch(false))) => _ = self.hidden.insert(id),
             None => {}
         }
     }
@@ -228,7 +239,7 @@ impl LoomView {
                 self.hidden.clear();
             }
         }
-        let layers = self.rows.iter().skip(1).filter(|r| !Self::shows(cx, &*r.layer)).count();
+        let layers = self.rows.iter().skip(1).filter(|r| !Self::shows(cx.prefs, &*r.layer)).count();
         if layers > 0 {
             let label = count(layers, tr("layer hidden"), tr("layers hidden"));
             if pill(&mut ui, &t, off, &label, tr("Show all layers")).clicked() {
@@ -246,12 +257,11 @@ impl LoomView {
         };
         Some(match target {
             Target::Node(id) => {
-                let names = self.names(cx);
                 let color = t.tint(tree::color_of(cx.book, cx.book.volume_of(id)));
-                let name = names.get(&id).map_or(cx.book.name(), |n| &n.name);
+                let name = self.names().name(cx.book, id).unwrap_or_else(|| cx.book.name().to_owned());
                 let label = match story.position(id) {
-                    Some(_) => name.to_owned(),
-                    None => scenes(name, cx.book.scenes_in(id).len()),
+                    Some(_) => name,
+                    None => scenes(&name, cx.book.scenes_in(id).len()),
                 };
                 (label, Some(color))
             }
