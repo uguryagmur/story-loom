@@ -1,0 +1,467 @@
+//! What keys do to a text. Plain functions on [`Text`], without cursor or window.
+
+use loom_core::{Align, Format, Para, ParaKind, Pos, Text};
+use std::{ops::Range, sync::Arc};
+
+fn insert_para(t: &mut Text, at: usize, para: Para) {
+    let mut paras = t.paras().to_vec();
+    paras.insert(at, Arc::new(para));
+    *t = paras.into();
+}
+fn remove_para(t: &mut Text, at: usize) {
+    let mut paras = t.paras().to_vec();
+    paras.remove(at);
+    *t = paras.into();
+}
+fn is_image(p: &Para) -> bool {
+    matches!(p.kind, ParaKind::Image(_))
+}
+fn set_shape(t: &mut Text, para: usize, kind: ParaKind, align: Align) {
+    let p = t.para(para);
+    if (p.kind, p.align) != (kind, align) {
+        let p = t.para_mut(para);
+        (p.kind, p.align) = (kind, align);
+    }
+}
+fn end_of(t: &Text, para: usize) -> Pos {
+    Pos::new(para, t.para(para).text.len())
+}
+
+/// [`Text::replace`] puts new text below an image; this puts it into the caption.
+fn caption(t: &mut Text, para: usize, bytes: Range<usize>, s: &str, format: Format) -> Pos {
+    let old = t.para(para);
+    let mut new = Para { kind: old.kind, align: old.align, ..Para::default() };
+    new.push_from(old, 0..bytes.start);
+    new.push(&s.replace('\n', " "), format);
+    let end = new.text.len();
+    new.push_from(old, bytes.end..old.text.len());
+    *t.para_mut(para) = new;
+    Pos::new(para, end)
+}
+
+/// Deletes a selection. `range` is in order.
+pub fn delete(t: &mut Text, range: Range<Pos>) -> Pos {
+    let (a, mut b) = (t.clamp(range.start), t.clamp(range.end));
+    if a == t.start() && b == t.end() && (a.para != b.para || !is_image(t.para(0))) {
+        let align = t.para(0).align;
+        *t = Text::default();
+        set_shape(t, 0, ParaKind::Body, align);
+        return a;
+    }
+    if a.para == b.para {
+        return if is_image(t.para(a.para)) {
+            caption(t, a.para, a.byte..b.byte, "", Format::default())
+        } else {
+            t.delete(a..b)
+        };
+    }
+    // A selection that only reaches the front of an image or break does not include it.
+    if b.byte == 0 && t.para(b.para).is_block() {
+        b = end_of(t, b.para - 1);
+        if a.para == b.para {
+            return delete(t, a..b);
+        }
+    }
+    if a.byte == 0 && t.para(a.para).is_block() {
+        delete(t, Pos::new(a.para + 1, 0)..b);
+        remove_para(t, a.para);
+        return a;
+    }
+    t.delete(a..b)
+}
+
+/// Replaces a range with plain text; line breaks start new paragraphs.
+pub fn insert(t: &mut Text, range: Range<Pos>, s: &str, format: Format) -> Pos {
+    let at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
+    let p = t.para(at.para);
+    if is_image(p) {
+        return caption(t, at.para, at.byte..at.byte, s, format);
+    }
+    let (kind, align, block) = (p.kind, p.align, p.is_block());
+    let end = t.insert(at..at, s, format);
+    if !block {
+        // Text typed into an empty heading stays a heading.
+        set_shape(t, at.para, kind, align);
+    }
+    end
+}
+
+/// Replaces a range with formatted text.
+pub fn paste(t: &mut Text, range: Range<Pos>, with: &Text) -> Pos {
+    let mut at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
+    let p = t.para(at.para);
+    let words_only = with.paras().len() == 1 && !with.para(0).is_block();
+    if is_image(p) {
+        if words_only {
+            return caption(t, at.para, at.byte..at.byte, &with.plain(), Format::default());
+        }
+        at = end_of(t, at.para);
+    }
+    let (kind, align) = (p.kind, p.align);
+    let end = t.replace(at..at, with);
+    if words_only && !matches!(kind, ParaKind::Body | ParaKind::SceneBreak | ParaKind::Image(_)) {
+        set_shape(t, at.para, kind, align);
+    }
+    end
+}
+
+pub fn enter(t: &mut Text, range: Range<Pos>) -> Pos {
+    let at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
+    let p = t.para(at.para);
+    let (kind, len) = (p.kind, p.text.len());
+    match kind {
+        ParaKind::Image(_) | ParaKind::SceneBreak => {
+            // Otherwise nothing could be written above a picture that starts the text.
+            let above = at.para == 0 && t.paras().len() > 1;
+            let new = if above { 0 } else { at.para + 1 };
+            insert_para(t, new, Para::default());
+            Pos::new(new, 0)
+        }
+        ParaKind::Body if p.text.trim() == "***" => {
+            *t.para_mut(at.para) = Para::of(ParaKind::SceneBreak, "");
+            open_after(t, at.para)
+        }
+        ParaKind::Quote | ParaKind::Bullet | ParaKind::Numbered if len == 0 => {
+            t.para_mut(at.para).kind = ParaKind::Body;
+            at
+        }
+        ParaKind::Heading(_) if at.byte == 0 => {
+            insert_para(t, at.para, Para::default());
+            Pos::new(at.para + 1, 0)
+        }
+        _ => {
+            let end = t.insert(at..at, "\n", Format::default());
+            if matches!(kind, ParaKind::Heading(_)) && at.byte == len {
+                set_shape(t, end.para, ParaKind::Body, Align::Auto);
+            }
+            end
+        }
+    }
+}
+
+/// The start of the paragraph after this one, which is added at the end of the text.
+fn open_after(t: &mut Text, para: usize) -> Pos {
+    if para + 1 == t.paras().len() {
+        insert_para(t, para + 1, Para::default());
+    }
+    Pos::new(para + 1, 0)
+}
+
+/// Puts an image or a break at the cursor.
+pub fn insert_block(t: &mut Text, range: Range<Pos>, block: ParaKind) -> Pos {
+    let at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
+    let p = t.para(at.para);
+    let block = Para::of(block, "");
+    let place = if p.is_block() {
+        at.para + 1
+    } else if p.text.is_empty() {
+        *t.para_mut(at.para) = block;
+        return open_after(t, at.para);
+    } else if at.byte == 0 {
+        at.para
+    } else {
+        if at.byte < p.text.len() {
+            t.insert(at..at, "\n", Format::default());
+        }
+        at.para + 1
+    };
+    insert_para(t, place, block);
+    open_after(t, place)
+}
+
+pub fn backspace(t: &mut Text, at: Pos) -> Pos {
+    let at = t.clamp(at);
+    let p = t.para(at.para);
+    if at.byte > 0 {
+        return delete(t, t.prev(at)..at);
+    }
+    match p.kind {
+        ParaKind::Heading(_) | ParaKind::Quote | ParaKind::Bullet | ParaKind::Numbered => {
+            t.para_mut(at.para).kind = ParaKind::Body;
+            return at;
+        }
+        ParaKind::SceneBreak | ParaKind::Image(_) if p.text.is_empty() => {
+            remove_para(t, at.para);
+            return if at.para > 0 { end_of(t, at.para - 1) } else { at };
+        }
+        _ if at.para == 0 => return at,
+        _ => {}
+    }
+    let before = t.para(at.para - 1);
+    if before.kind == ParaKind::SceneBreak || (before.text.is_empty() && !before.is_block()) {
+        remove_para(t, at.para - 1);
+        return Pos::new(at.para - 1, 0);
+    }
+    if before.is_block() {
+        // A picture is not deleted by accident: first the cursor goes into its caption.
+        if p.text.is_empty() {
+            remove_para(t, at.para);
+        }
+        return end_of(t, at.para - 1);
+    }
+    if p.is_block() { end_of(t, at.para - 1) } else { t.delete(t.prev(at)..at) }
+}
+
+pub fn delete_forward(t: &mut Text, at: Pos) -> Pos {
+    let at = t.clamp(at);
+    let p = t.para(at.para);
+    if at.byte < p.text.len() {
+        return delete(t, at..t.next(at));
+    }
+    let next = t.paras().get(at.para + 1).map(|p| p.kind);
+    if p.kind == ParaKind::SceneBreak || (p.text.is_empty() && !p.is_block() && next.is_some()) {
+        remove_para(t, at.para);
+        return t.clamp(at);
+    }
+    match next {
+        Some(ParaKind::SceneBreak) => remove_para(t, at.para + 1),
+        Some(ParaKind::Image(_)) | None => {}
+        Some(_) if p.is_block() => {}
+        Some(_) => _ = t.delete(at..t.next(at)),
+    }
+    at
+}
+
+/// Gives paragraphs a kind. Quotes and lists that already have it become body text.
+pub fn set_kind(t: &mut Text, paras: Range<usize>, kind: ParaKind) {
+    let list = matches!(kind, ParaKind::Quote | ParaKind::Bullet | ParaKind::Numbered);
+    let off = list && paras.clone().all(|i| t.para(i).is_block() || t.para(i).kind == kind);
+    for i in paras {
+        let p = t.para(i);
+        if !p.is_block() {
+            set_shape(t, i, if off { ParaKind::Body } else { kind }, p.align);
+        }
+    }
+}
+
+/// Aligns paragraphs, or resets them if they already are aligned like that.
+pub fn set_align(t: &mut Text, paras: Range<usize>, align: Align) {
+    let off = paras.clone().all(|i| t.para(i).align == align);
+    for i in paras {
+        let kind = t.para(i).kind;
+        set_shape(t, i, kind, if off { Align::Auto } else { align });
+    }
+}
+
+/// What a character just typed in front of `at` turns into. Turkish and English use the
+/// same quotes, dashes and apostrophe, so this does not depend on the language.
+pub fn smart(text: &str, at: usize) -> Option<(Range<usize>, &'static str)> {
+    let typed = text.get(..at)?;
+    if typed.ends_with("...") && !typed.ends_with("....") {
+        return Some((at - 3..at, "…"));
+    }
+    if typed.ends_with("--") && !typed.ends_with("---") {
+        return Some((at - 2..at, "—"));
+    }
+    let (i, c) = typed.char_indices().next_back()?;
+    if !matches!(c, '"' | '\'') {
+        return None;
+    }
+    let before = &typed[..i];
+    let open = match before.chars().next_back() {
+        None | Some('(' | '[' | '{' | '“' | '‘' | '/' | '«') => true,
+        // “He was—” ends a speech that was cut off; other dashes come before one.
+        Some('—' | '–') => before.matches('“').count() <= before.matches('”').count(),
+        Some(b) => b.is_whitespace(),
+    };
+    Some((
+        i..at,
+        if c == '"' {
+            if open { "“" } else { "”" }
+        } else if open {
+            "‘"
+        } else {
+            "’"
+        },
+    ))
+}
+
+/// Text from another program with one line per paragraph and nothing invisible.
+pub fn clean(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace(['\r', '\u{B}', '\u{C}', '\u{2028}', '\u{2029}'], "\n")
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .filter(|c| !matches!(c, '\u{FEFF}' | '\u{AD}'))
+        .collect()
+}
+
+/// Where a word to the right goes: macOS stops behind a word, other systems before the next.
+pub fn word_right(t: &Text, at: Pos, mac: bool) -> Pos {
+    let end = t.next_word(at);
+    if mac || end.para != at.para {
+        return end;
+    }
+    let rest = &t.para(end.para).text[end.byte..];
+    Pos::new(end.para, end.byte + rest.find(char::is_alphanumeric).unwrap_or(rest.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ParaKind::*;
+    use loom_core::{AssetId, Style};
+
+    fn p(para: usize, byte: usize) -> Pos {
+        Pos::new(para, byte)
+    }
+    fn text(paras: &[(ParaKind, &str)]) -> Text {
+        paras.iter().map(|(k, s)| Para::of(*k, *s)).collect::<Vec<_>>().into()
+    }
+    fn kinds(t: &Text) -> Vec<ParaKind> {
+        t.check();
+        t.paras().iter().map(|p| p.kind).collect()
+    }
+    const PIC: ParaKind = Image(AssetId(7));
+
+    #[test]
+    fn typing_keeps_the_kind_of_the_paragraph() {
+        for kind in [Heading(2), Quote, Bullet, Numbered] {
+            let mut t = text(&[(kind, "")]);
+            assert_eq!(insert(&mut t, p(0, 0)..p(0, 0), "ağ", Format::default()), p(0, 3));
+            assert_eq!(kinds(&t), [kind]);
+        }
+        let mut t = text(&[(PIC, "old")]);
+        assert_eq!(insert(&mut t, p(0, 0)..p(0, 3), "a\nb", Format::default()), p(0, 3));
+        assert_eq!((t.plain().as_str(), kinds(&t)), ("a b", vec![PIC]));
+    }
+
+    #[test]
+    fn enter() {
+        let go = |paras: &[(ParaKind, &str)], at| {
+            let mut t = text(paras);
+            let end = super::enter(&mut t, at..at);
+            (kinds(&t), t.plain(), end)
+        };
+        assert_eq!(go(&[(Heading(1), "One")], p(0, 3)), (vec![Heading(1), Body], "One\n".into(), p(1, 0)));
+        assert_eq!(go(&[(Heading(1), "One")], p(0, 0)), (vec![Body, Heading(1)], "\nOne".into(), p(1, 0)));
+        assert_eq!(go(&[(Bullet, "One")], p(0, 3)), (vec![Bullet, Bullet], "One\n".into(), p(1, 0)));
+        assert_eq!(go(&[(Bullet, "")], p(0, 0)), (vec![Body], String::new(), p(0, 0)));
+        assert_eq!(go(&[(Body, "***")], p(0, 3)), (vec![SceneBreak, Body], "\n".into(), p(1, 0)));
+        assert_eq!(go(&[(Body, "***"), (Body, "x")], p(0, 3)).2, p(1, 0));
+        assert_eq!(go(&[(PIC, "cap")], p(0, 1)), (vec![PIC, Body], "cap\n".into(), p(1, 0)));
+        assert_eq!(go(&[(PIC, ""), (Body, "x")], p(0, 0)), (vec![Body, PIC, Body], "\n\nx".into(), p(0, 0)));
+    }
+
+    #[test]
+    fn backspace_at_the_start() {
+        let go = |paras: &[(ParaKind, &str)], at| {
+            let mut t = text(paras);
+            let end = backspace(&mut t, at);
+            (kinds(&t), t.plain(), end)
+        };
+        assert_eq!(go(&[(Body, "a"), (Quote, "b")], p(1, 0)), (vec![Body, Body], "a\nb".into(), p(1, 0)));
+        assert_eq!(go(&[(Body, "a"), (Body, "b")], p(1, 0)), (vec![Body], "ab".into(), p(0, 1)));
+        assert_eq!(go(&[(Body, "b")], p(0, 0)), (vec![Body], "b".into(), p(0, 0)));
+        assert_eq!(go(&[(SceneBreak, ""), (Body, "b")], p(1, 0)), (vec![Body], "b".into(), p(0, 0)));
+        assert_eq!(go(&[(SceneBreak, "")], p(0, 0)), (vec![Body], String::new(), p(0, 0)));
+        assert_eq!(go(&[(PIC, "cap"), (Body, "b")], p(1, 0)), (vec![PIC, Body], "cap\nb".into(), p(0, 3)));
+        assert_eq!(go(&[(PIC, "cap"), (Body, "")], p(1, 0)), (vec![PIC], "cap".into(), p(0, 3)));
+        assert_eq!(go(&[(Body, "a"), (PIC, "cap")], p(1, 0)), (vec![Body, PIC], "a\ncap".into(), p(0, 1)));
+    }
+
+    #[test]
+    fn deleting_across_pictures_and_breaks() {
+        let all = [(Body, "one"), (PIC, "cap"), (Body, "two")];
+        let mut t = text(&all);
+        assert_eq!(delete(&mut t, p(0, 1)..p(1, 0)), p(0, 1));
+        assert_eq!((t.plain().as_str(), kinds(&t)), ("o\ncap\ntwo", vec![Body, PIC, Body]));
+        let mut t = text(&all);
+        assert_eq!(delete(&mut t, p(1, 0)..p(2, 1)), p(1, 0));
+        assert_eq!((t.plain().as_str(), kinds(&t)), ("one\nwo", vec![Body, Body]));
+        let mut t = text(&[(SceneBreak, ""), (PIC, "cap")]);
+        delete(&mut t, p(0, 0)..p(1, 3));
+        assert!(t.is_empty());
+        let mut t = text(&all);
+        assert_eq!(delete_forward(&mut t, p(0, 3)), p(0, 3));
+        assert_eq!(t, text(&all));
+        let mut t = text(&[(Body, "a"), (SceneBreak, ""), (Body, "b")]);
+        delete_forward(&mut t, p(0, 1));
+        delete_forward(&mut t, p(0, 1));
+        assert_eq!(t.plain(), "ab");
+    }
+
+    #[test]
+    fn blocks_go_between_words() {
+        let go = |s: &str, at| {
+            let mut t = Text::from(s);
+            let end = insert_block(&mut t, at..at, SceneBreak);
+            (kinds(&t), t.plain(), end)
+        };
+        assert_eq!(go("", p(0, 0)), (vec![SceneBreak, Body], "\n".into(), p(1, 0)));
+        assert_eq!(go("ab", p(0, 0)), (vec![SceneBreak, Body], "\nab".into(), p(1, 0)));
+        assert_eq!(go("ab", p(0, 1)), (vec![Body, SceneBreak, Body], "a\n\nb".into(), p(2, 0)));
+        assert_eq!(go("ab\nc", p(0, 2)), (vec![Body, SceneBreak, Body], "ab\n\nc".into(), p(2, 0)));
+    }
+
+    #[test]
+    fn smart_characters() {
+        let go = |s: &str| {
+            let (range, new) = smart(s, s.len())?;
+            Some(format!("{}{new}", &s[..range.start]))
+        };
+        for (typed, becomes) in [
+            ("\"", "“"),
+            ("dedi \"", "dedi “"),
+            ("“Geldim.\"", "“Geldim.”"),
+            ("(\"", "(“"),
+            ("“'", "“‘"),
+            ("İstanbul'", "İstanbul’"),
+            ("“He was—\"", "“He was—”"),
+            ("Then—\"", "Then—“"),
+            ("a--", "a—"),
+            ("a...", "a…"),
+        ] {
+            assert_eq!(go(typed).as_deref(), Some(becomes), "{typed}");
+        }
+        for typed in ["", "a", "a-", "---", "a..", "....", "ğ"] {
+            assert_eq!(go(typed), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn rich_words_do_not_change_a_heading() {
+        let mut t = text(&[(Heading(1), "")]);
+        let mut with = Text::from("bold");
+        with.format(p(0, 0)..p(0, 4), |f| f.style = Style::BOLD);
+        paste(&mut t, p(0, 0)..p(0, 0), &with);
+        assert_eq!((kinds(&t), t.para(0).marks.len()), (vec![Heading(1)], 1));
+    }
+
+    #[test]
+    fn cleaning() {
+        assert_eq!(clean("a\r\nb\rc\u{B}d\0\u{FEFF}\te"), "a\nb\nc\nd\te");
+    }
+
+    #[test]
+    fn any_series_of_keys_keeps_the_text_valid() {
+        let mut seed = 7u64;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        let start =
+            [(Body, "ağ é"), (PIC, "👩‍🚀 x"), (Heading(1), "İı"), (SceneBreak, ""), (Bullet, ""), (Quote, "q")];
+        for _ in 0..300 {
+            let mut t = text(&start);
+            for _ in 0..25 {
+                let mut at = || t.clamp(p(next(t.paras().len()), next(12)));
+                let (a, b) = (at(), at());
+                let (a, b) = (a.min(b), a.max(b));
+                let end = match next(9) {
+                    0 => insert(&mut t, a..b, "ş", Format::default()),
+                    1 => insert(&mut t, a..a, "x\ny", Format::default()),
+                    2 => super::enter(&mut t, a..a),
+                    3 => super::enter(&mut t, a..b),
+                    4 => backspace(&mut t, a),
+                    5 => delete_forward(&mut t, a),
+                    6 => insert_block(&mut t, a..a, PIC),
+                    7 => paste(&mut t, a..b, &text(&start)),
+                    _ => delete(&mut t, a..b),
+                };
+                t.check();
+                assert_eq!(t.clamp(end), end);
+            }
+        }
+    }
+}
