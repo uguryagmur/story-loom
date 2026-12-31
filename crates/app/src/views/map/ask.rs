@@ -1,0 +1,160 @@
+//! The small questions of this screen: names, and whether to delete a map.
+
+use super::{
+    MapView,
+    camera::{Share, on_screen},
+    change, sheet_name,
+};
+use crate::{cx::Cx, i18n::tr, icons, widgets};
+use eframe::egui::*;
+use loom_core::{PinTarget, SheetId, SheetKind, StoryMap, lang};
+
+/// Places offered while a name is typed.
+const OFFERED: usize = 6;
+
+pub enum Asking {
+    MapName(String),
+    DeleteMap,
+    NewPlace { at: Share, name: String },
+    PlaceName { id: SheetId, at: Share, name: String },
+}
+
+/// A field that is ready to type in, with everything selected, when it appears.
+fn input(ui: &mut Ui, name: &str, value: &mut String, started: &mut bool) {
+    let r = widgets::field(ui, name, name, value);
+    if !std::mem::replace(started, true) {
+        r.request_focus();
+        let ends = [0, value.chars().count()].map(text::CCursor::new);
+        let mut state = TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(text::CCursorRange::two(ends[0], ends[1])));
+        state.store(ui.ctx(), r.id);
+    }
+}
+
+impl MapView {
+    /// Questions in the middle of the window.
+    pub(super) fn ask(&mut self, ui: &Ui, cx: &mut Cx, map: &StoryMap) {
+        let t = cx.theme;
+        if self.asking.is_none() {
+            self.started = false;
+        }
+        let started = &mut self.started;
+        match self.asking.take() {
+            Some(Asking::MapName(mut name)) => {
+                let done = widgets::dialog(ui.ctx(), "map-name", 380.0, |ui| {
+                    ui.label(widgets::title(tr("Rename map"), 20.0, t.text));
+                    input(ui, tr("Name of the map"), &mut name, started);
+                    ui.add_space(8.0);
+                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let yes = widgets::primary(ui, &t, "", tr("Rename")).clicked() || enter;
+                        let no = widgets::secondary(ui, &t, "", tr("Cancel")).clicked();
+                        (yes || no).then_some(yes)
+                    })
+                    .inner
+                });
+                match done {
+                    Some(None) => self.asking = Some(Asking::MapName(name)),
+                    Some(Some(true)) if name.trim() != map.name => {
+                        change::rename_map(cx, map.id, name.trim());
+                    }
+                    _ => {}
+                }
+            }
+            Some(Asking::DeleteMap) => {
+                let body = tr("Its picture and pins go with it. Your scenes and places stay as they are.");
+                let head = tr("Delete this map?");
+                match widgets::confirm(ui.ctx(), &t, "delete-map", head, body, tr("Delete map")) {
+                    None => self.asking = Some(Asking::DeleteMap),
+                    Some(true) => change::delete_map(cx, map.id),
+                    Some(false) => {}
+                }
+            }
+            other => self.asking = other,
+        }
+    }
+
+    /// Questions beside the spot of the map they are about.
+    pub(super) fn popover(&mut self, ui: &Ui, cx: &mut Cx, map: &StoryMap, picture: Rect) {
+        let at = match &self.asking {
+            Some(Asking::NewPlace { at, .. } | Asking::PlaceName { at, .. }) => *at,
+            _ => return,
+        };
+        let Some(mut asking) = self.asking.take() else { return };
+        let started = &mut self.started;
+        let mut open = true;
+        let tip = on_screen(picture, at) + vec2(0.0, 14.0);
+        let popup = Popup::new(Id::unique("map-ask"), ui.ctx().clone(), tip, ui.layer_id())
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .open_bool(&mut open)
+            .width(250.0);
+        let done = popup.show(|ui| {
+            ui.set_width(250.0);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            match &mut asking {
+                Asking::NewPlace { name, .. } => new_place(ui, cx, map, name, at, started),
+                Asking::PlaceName { id, name, .. } => {
+                    input(ui, tr("Name of the place"), name, started);
+                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                    if enter && !name.trim().is_empty() && name.trim() != sheet_name(cx.book, *id) {
+                        change::rename_place(cx, *id, name.trim());
+                    }
+                    enter
+                }
+                _ => true,
+            }
+        });
+        if open && !done.is_some_and(|d| d.inner) {
+            self.asking = Some(asking);
+        }
+    }
+}
+
+/// Asks for the name of a new place or offers those there are. Returns whether it is done.
+fn new_place(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    map: &StoryMap,
+    name: &mut String,
+    at: Share,
+    started: &mut bool,
+) -> bool {
+    let t = cx.theme;
+    input(ui, tr("Name of the place"), name, started);
+    let language = cx.book.language;
+    let wanted = lang::lower(language, name.trim());
+    let pinned = |id: SheetId| map.pins.iter().any(|p| p.target == PinTarget::Place(id));
+    let places = cx.book.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place);
+    let mut found: Vec<(SheetId, String, bool)> = places
+        .map(|(id, s)| (*id, lang::lower(language, &s.name) == wanted))
+        .filter(|(id, same)| *same || !pinned(*id))
+        .map(|(id, same)| (id, sheet_name(cx.book, id).to_owned(), same))
+        .filter(|(_, n, _)| lang::lower(language, n).contains(&wanted))
+        .collect();
+    found.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| lang::compare(language, &a.1, &b.1)));
+    let same = found.first().filter(|f| f.2 && !wanted.is_empty()).map(|f| f.0);
+    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+
+    ui.spacing_mut().item_spacing.y = 1.0;
+    let mut chosen = same.filter(|_| enter);
+    let mut create = enter && same.is_none();
+    if !wanted.is_empty() && same.is_none() {
+        let label = format!("{} “{}”", tr("Create"), name.trim());
+        create |= widgets::menu_item(ui, &t, icons::PLUS, &label, None).clicked();
+    }
+    for (id, name, _) in found.iter().take(OFFERED) {
+        let label = if pinned(*id) { format!("{} “{name}”", tr("Move here:")) } else { name.clone() };
+        if widgets::menu_item(ui, &t, icons::MAP_PIN, &label, None).clicked() {
+            chosen = Some(*id);
+        }
+    }
+    if let Some(id) = chosen {
+        change::pin(cx, map.id, PinTarget::Place(id), at);
+        return true;
+    }
+    if create && !wanted.is_empty() {
+        change::new_place(cx, map.id, name.trim(), at);
+        return true;
+    }
+    false
+}

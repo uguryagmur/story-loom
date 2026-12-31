@@ -1,20 +1,291 @@
-//! The author's own map with scenes pinned to it.
+//! The author's own map with scenes pinned to it, and the story moving across it.
 
-use crate::{cx::Cx, i18n::tr, icons, widgets};
-use eframe::egui::Ui;
+mod ask;
+mod camera;
+mod canvas;
+mod change;
+mod legend;
+mod overlay;
+mod parchment;
+mod path;
+mod pins;
+mod side;
+mod spots;
+mod stage;
+mod walk;
 
-#[derive(Default)]
-pub struct MapView {}
+use crate::{cx::Cx, i18n::tr, icons, playback, widgets};
+use ask::Asking;
+use camera::Camera;
+use eframe::egui::*;
+use loom_core::{Book, MapId, NodeId, PinTarget, SheetId, moment};
+use stage::Stage;
+use std::{collections::BTreeSet, path::Path};
+
+/// Below this width the panel on the left starts closed.
+const NARROW: f32 = 880.0;
+
+/// A file the author chose: its name, and what is in it or why it cannot be read.
+pub type Picked = (String, Result<Vec<u8>, String>);
+
+fn choose_file() -> Option<Picked> {
+    let dialog = rfd::FileDialog::new().add_filter(tr("Images"), &["png", "jpg", "jpeg"]);
+    let path = dialog.set_title(tr("Choose a picture for the map")).pick_file()?;
+    Some((stem(&path), std::fs::read(&path).map_err(|e| e.to_string())))
+}
+/// The name of a file without its ending.
+fn stem(path: &Path) -> String {
+    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// What the mouse is carrying to the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hand {
+    /// Goes where the author clicks next.
+    Click(PinTarget),
+    /// Goes where she lets go. `grab` leads from the mouse to the middle of the pin.
+    Drag { target: PinTarget, grab: Vec2, pinned: bool },
+}
+
+/// When the stage was worked out: revision, map, order.
+type Key = (u64, MapId, moment::Order);
+
+pub struct MapView {
+    /// Asks for a picture; tests answer themselves.
+    pub choose: fn() -> Option<Picked>,
+    camera: Camera,
+    /// Where the camera is softly moving to.
+    goal: Option<Camera>,
+    /// Longest side of the picture as a texture.
+    detail: u32,
+    stage: Stage,
+    key: Option<Key>,
+    /// The last frame in which this screen was shown.
+    frame: u64,
+    shown: Option<MapId>,
+    hand: Option<Hand>,
+    asking: Option<Asking>,
+    /// Whether the field of the question already has the cursor.
+    started: bool,
+    /// The journeys the author switched on, once she did.
+    paths: Option<BTreeSet<Option<SheetId>>>,
+    /// The panel on the left, open or closed by the author; before that the width decides.
+    side: Option<bool>,
+    query: String,
+    /// The scene shown last and when it came on.
+    now: (Option<usize>, f64),
+    /// The stop the camera looked for last.
+    looked: Option<camera::Share>,
+    /// The open book, to start afresh with another one.
+    book: String,
+}
+
+impl Default for MapView {
+    fn default() -> Self {
+        Self {
+            choose: choose_file,
+            camera: Camera::default(),
+            goal: None,
+            detail: 0,
+            stage: Stage::default(),
+            key: None,
+            frame: 0,
+            shown: None,
+            hand: None,
+            asking: None,
+            started: false,
+            paths: None,
+            side: None,
+            query: String::new(),
+            now: (None, 0.0),
+            looked: None,
+            book: String::new(),
+        }
+    }
+}
+
+fn scene_name(book: &Book, id: NodeId) -> &str {
+    let title = book.get(id).map_or("", |n| &n.title);
+    if title.is_empty() { tr("Untitled scene") } else { title }
+}
+fn sheet_name(book: &Book, id: SheetId) -> &str {
+    let name = book.sheets.get(&id).map_or("", |s| &s.name);
+    if name.is_empty() { tr("Without a name") } else { name }
+}
+fn target_name(book: &Book, target: PinTarget) -> &str {
+    match target {
+        PinTarget::Scene(id) => scene_name(book, id),
+        PinTarget::Place(id) => sheet_name(book, id),
+    }
+}
 
 impl MapView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        widgets::empty(
-            ui,
-            &cx.theme,
-            icons::MAP,
-            tr("No map yet"),
-            tr("Add a picture of your world: a drawn kingdom, a city plan or the floor of one house."),
-            None,
-        );
+        if self.book != cx.book.uid {
+            *self =
+                Self { choose: self.choose, side: self.side, book: cx.book.uid.clone(), ..Self::default() };
+        }
+        self.dropped(ui, cx);
+        let maps = &cx.book.maps;
+        let Some(map) = maps.iter().find(|m| Some(m.id) == cx.nav.map).or(maps.first()).cloned() else {
+            cx.nav.map = None;
+            return self.empty(ui, cx);
+        };
+        cx.nav.map = Some(map.id);
+        if self.shown.replace(map.id) != Some(map.id) {
+            (self.camera, self.goal, self.detail) = (Camera::default(), None, 0);
+            (self.hand, self.asking, self.looked) = (None, None, None);
+        }
+
+        let t = cx.theme;
+        let mut side = self.side.unwrap_or(ui.available_width() >= NARROW);
+        let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(8, 6));
+        Panel::top("map-tools").resizable(false).frame(bar).show(ui, |ui| {
+            if self.tools(ui, cx, &map, side) {
+                side = !side;
+                self.side = Some(side);
+            }
+        });
+        let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(14, 8));
+        let moment = Panel::bottom("map-playback")
+            .resizable(false)
+            .frame(bar)
+            .show(ui, |ui| playback::bar(ui, cx, true))
+            .inner;
+        // The map may have changed above; what is new shows in the next frame.
+        if cx.nav.map != Some(map.id) || !cx.book.maps.contains(&map) {
+            ui.ctx().request_repaint();
+        }
+        self.refresh(ui, cx, &map);
+        widgets::side(&t, Panel::left("map-side"), 232.0).show_collapsible(ui, &mut side, |ui| {
+            self.legend(ui, cx);
+            self.side_list(ui, cx);
+        });
+        CentralPanel::no_frame()
+            .frame(Frame::new().fill(t.bg))
+            .show(ui, |ui| self.canvas(ui, cx, &map, &moment));
+        self.ask(ui, cx, &map);
     }
+
+    fn refresh(&mut self, ui: &Ui, cx: &Cx, map: &loom_core::StoryMap) {
+        let key = Some((*cx.revision, map.id, cx.nav.playhead.order));
+        let frame = ui.ctx().cumulative_frame_nr();
+        // After another screen or book, the same revision may mean something else.
+        if self.key != key || frame > self.frame + 1 {
+            self.stage = Stage::new(cx.book, map, cx.nav.playhead.order);
+            self.key = key;
+        }
+        self.frame = frame;
+    }
+
+    fn empty(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let t = cx.theme;
+        let body = tr("Add a picture of your world to see where each scene happens and who travels where: \
+             a drawn kingdom, a city plan or the floor of one house.");
+        let action = Some((icons::IMAGE_PLUS, tr("Add a picture…")));
+        if widgets::empty(ui, &t, icons::MAP, tr("No map yet"), body, action) {
+            self.add_from_file(cx);
+        }
+        ui.vertical_centered(|ui| {
+            if widgets::quiet(ui, &t, icons::SCROLL, tr("Start with a blank parchment")).clicked() {
+                add_parchment(cx);
+            }
+        });
+        self.drop_hint(ui, cx, ui.max_rect());
+    }
+
+    // --- pictures --------------------------------------------------------------------------
+
+    fn pick(&self, cx: &mut Cx) -> Option<(String, Vec<u8>)> {
+        let (name, bytes) = (self.choose)()?;
+        read(cx, name, bytes)
+    }
+    fn add_from_file(&self, cx: &mut Cx) {
+        if let Some((name, bytes)) = self.pick(cx) {
+            change::add_map(cx, &name, bytes);
+        }
+    }
+    /// Pictures dropped on the window become maps.
+    fn dropped(&self, ui: &Ui, cx: &mut Cx) {
+        for file in ui.input(|i| i.raw.dropped_files.clone()) {
+            if let Some((name, bytes)) = read(cx, stem(file.path()), file.bytes()) {
+                change::add_map(cx, &name, bytes);
+            }
+        }
+    }
+
+    // --- the bar at the top ----------------------------------------------------------------
+
+    /// Returns whether the panel on the left is to be opened or closed.
+    fn tools(&mut self, ui: &mut Ui, cx: &mut Cx, map: &loom_core::StoryMap, side: bool) -> bool {
+        let t = cx.theme;
+        let mut toggled = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let name = tr("Pins and journeys");
+            toggled = widgets::icon_button(ui, &t, icons::PANEL_LEFT, name, side).clicked();
+            let maps: Vec<_> = cx.book.maps.iter().map(|m| (m.id, m.name.clone())).collect();
+            let named =
+                |name: &str| if name.is_empty() { tr("Untitled map").into() } else { name.to_owned() };
+            let r = widgets::dropdown(ui, &t, icons::MAP, tr("Maps"), &named(&map.name), 220.0);
+            widgets::menu(&r, 240.0, |ui| {
+                for (id, name) in &maps {
+                    if widgets::menu_choice(ui, &t, icons::MAP, &named(name), *id == map.id).clicked() {
+                        cx.nav.map = Some(*id);
+                    }
+                }
+                widgets::menu_line(ui, &t);
+                self.add_items(ui, cx);
+            });
+            let r = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("Change this map"), false);
+            widgets::menu(&r, 220.0, |ui| {
+                if widgets::menu_item(ui, &t, icons::PENCIL, tr("Rename map…"), None).clicked() {
+                    self.asking = Some(Asking::MapName(map.name.clone()));
+                }
+                if widgets::menu_item(ui, &t, icons::IMAGE, tr("Replace the picture…"), None).clicked()
+                    && let Some((name, bytes)) = self.pick(cx)
+                {
+                    change::replace_picture(cx, map.id, &name, bytes);
+                }
+                widgets::menu_line(ui, &t);
+                if widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Delete map…")).clicked() {
+                    self.asking = Some(Asking::DeleteMap);
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let r = widgets::quiet(ui, &t, icons::PLUS, tr("Add a map"));
+                widgets::menu(&r, 240.0, |ui| self.add_items(ui, cx));
+            });
+        });
+        toggled
+    }
+    fn add_items(&self, ui: &mut Ui, cx: &mut Cx) {
+        let t = cx.theme;
+        if widgets::menu_item(ui, &t, icons::IMAGE_PLUS, tr("Add a picture…"), None).clicked() {
+            self.add_from_file(cx);
+        }
+        if widgets::menu_item(ui, &t, icons::SCROLL, tr("Start with a blank parchment"), None).clicked() {
+            add_parchment(cx);
+        }
+    }
+}
+
+fn read(cx: &mut Cx, name: String, bytes: Result<Vec<u8>, String>) -> Option<(String, Vec<u8>)> {
+    match bytes {
+        Ok(bytes) => Some((name, bytes)),
+        Err(e) => {
+            cx.say(format!("{} {e}", tr("The image could not be read:")));
+            None
+        }
+    }
+}
+
+fn add_parchment(cx: &mut Cx) {
+    let mut name = tr("My map").to_owned();
+    let mut n = 1;
+    while cx.book.maps.iter().any(|m| m.name == name) {
+        n += 1;
+        name = format!("{} {n}", tr("My map"));
+    }
+    change::add_map(cx, &name, parchment::png());
 }
