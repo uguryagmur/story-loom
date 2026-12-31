@@ -134,12 +134,12 @@ fn card(ui: &mut Ui, t: &Theme, book: &Recent, width: f32, gone: bool, action: &
 
 /// Words, last opened, and what is out of the ordinary.
 fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
+    // The cards are narrow: a date is long in most languages and needs a second line.
     let quiet = |ui: &mut Ui, s: String, color| {
-        ui.add(Label::new(widgets::text(s, 12.5, 450.0, color)).truncate());
+        ui.add(Label::new(widgets::text(s, 12.5, 450.0, color)).wrap());
     };
     if gone {
-        let label = format!("{}  {}", icons::TRIANGLE_ALERT, tr("The file is missing"));
-        ui.add(Label::new(widgets::text(label, 12.5, 450.0, t.danger)).wrap());
+        quiet(ui, format!("{}  {}", icons::TRIANGLE_ALERT, tr("The file is missing")), t.danger);
         return;
     }
     if book.locked {
@@ -157,8 +157,7 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
     quiet(ui, when(&book.opened), t.muted);
     if book.rescued {
         let label = format!("{}  {}", icons::HISTORY, tr("Newer changes in earlier versions"));
-        // Important enough for a second line.
-        ui.add(Label::new(widgets::text(label, 12.5, 450.0, t.accent)).wrap());
+        quiet(ui, label, t.accent);
     }
 }
 
