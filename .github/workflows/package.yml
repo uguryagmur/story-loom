@@ -62,6 +62,11 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - run: packaging\windows\package.ps1 packages
         shell: pwsh
+      - name: Double click on a book, with the program from the zip
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item packages\*.zip) "$env:RUNNER_TEMP\unpacked"
+          packaging\windows\smoke.ps1 (Get-ChildItem -Recurse "$env:RUNNER_TEMP\unpacked" StoryLoom.exe).FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows

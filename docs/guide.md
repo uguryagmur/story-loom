@@ -12,7 +12,7 @@ StoryLoom asks where to keep the file. From then on it saves by itself, after ev
 
 ## 2. Bring your manuscript
 
-**Start from a Word file…** brings you here by itself. In a book that is open already, press Cmd+K, type *import* and choose **Import…**. Then drop your Word document onto the window, or choose it with **Choose a file…**. StoryLoom reads it and shows **This is what was found**: parts, chapters and scenes with their first words. Before anything is added you can
+**Start from a Word file…** brings you here by itself. In a book that is open already, choose the arrow beside **Scene** and **Chapter** above the list on the left (**Import a manuscript or table…**). Then drop your Word document onto the window, or choose it with **Choose a file…**. StoryLoom reads it and shows **This is what was found**: parts, chapters and scenes with their first words. Before anything is added you can
 
 - rename a chapter,
 - join it with the chapter before,
@@ -54,7 +54,11 @@ You see what each table will become and can correct it first. If the result is n
 | Cause and effect | Which scene leads to which |
 | Rhythm | How long the scenes are, and who tells them |
 
-Zoom with a pinch or with Cmd and the wheel. Double-click a scene to write in it.
+- **One book only**: click it above the line. Click another one to add it.
+- **One person only**: click a name or a thread; everything else steps back.
+- **A layer in one line**: click its heading. Drag the heading to move the layer up or down.
+- **A note at a place**: right-click there and choose **New note here**. The star makes it important.
+- **Find your way**: zoom with a pinch or with Cmd and the wheel; the strip at the bottom always shows the whole series. Double-click a scene to write in it.
 
 ## 6. Plan
 
@@ -62,7 +66,8 @@ Zoom with a pinch or with Cmd and the wheel. Double-click a scene to write in it
 - **Timeline** (Cmd+4): lanes for characters, plotlines or places. **Reading order** is how the reader meets the scenes, **Story order** is how they happened. Link a cause to its effect; if the effect happens first, StoryLoom tells you.
 - **World** (Cmd+5): a page for every character and place, your research notes and your plotlines.
 - **Relations** (Cmd+6): who loves, leads or betrays whom. Press play and watch it change from scene to scene.
-- **Map** (Cmd+7): add a picture of your map, or start with a blank parchment. Double-click to add a place, and follow a character across it.
+- **Map** (Cmd+7): add a picture of your map, or start with a blank parchment. Double-click to add a place, and follow a character across it. The sample book has a map to try this with.
+- On timeline, relations and map, the space bar plays the story and the arrow keys go from scene to scene.
 - **Progress** (Cmd+8): a goal for the day and a deadline, if you like them.
 
 Cmd+K finds every scene, person, place and command by name.

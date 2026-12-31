@@ -79,3 +79,11 @@ if [ "$(pgrep -f "$app/Contents/MacOS/storyloom" | wc -l)" -ne 1 ]; then
     echo "smoke: the second book started a second StoryLoom" >&2
     exit 1
 fi
+
+# A long novel: how much memory it takes, as the activity monitor counts it.
+"$(dirname "$0")/../long-book.py" "$work/Uzun Roman.loom"
+open -a "$app" "$work/Uzun Roman.loom"
+opened "Uzun Roman"
+process=$(pgrep -f "$app/Contents/MacOS/storyloom")
+footprint "$process" | grep -iE "footprint" || true
+echo "resident: $(($(ps -o rss= -p "$process") / 1024)) MB"

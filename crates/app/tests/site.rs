@@ -86,13 +86,11 @@ const BORDER: f32 = 8.0;
 fn shoot(view: View, theme: ThemeKind, to: &Path) {
     let prefs = Prefs { theme, ..Prefs::default() };
     let book = series();
-    let (first, ela) = (book.scenes()[0], sheet(&book, "Ela Tuna"));
+    let first = book.scenes()[0];
     let mut session = Session::new(book, None, None);
     session.nav.view = view;
-    match view {
-        View::Write => session.nav.node = Some(first),
-        View::World => session.nav.sheet = Some(ela),
-        _ => {}
+    if view == View::Write {
+        session.nav.node = Some(first);
     }
     let mut session = Some(session);
     let mut app = None;
@@ -120,7 +118,7 @@ fn pictures_of_the_website() {
         ("loom", View::Loom),
         ("board", View::Board),
         ("timeline", View::Timeline),
-        ("world", View::World),
+        ("map", View::Map),
         ("relations", View::Relations),
         ("publish", View::Publish),
     ];

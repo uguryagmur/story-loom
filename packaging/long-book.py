@@ -8,7 +8,7 @@ import zipfile
 SENTENCE = "Deniz çekildi ve ıslak kumda eski bir anahtar parladı, but nobody in Kızılada looked at it. "
 CHAPTERS, SCENES, PARAGRAPHS = 40, 4, 12
 
-nodes, chapters = {}, []
+nodes, chapters, story = {}, [], []
 number = 2
 for chapter in range(CHAPTERS):
     here, number = number, number + 1
@@ -17,6 +17,7 @@ for chapter in range(CHAPTERS):
         text = [{"text": (SENTENCE * 5).strip()} for _ in range(PARAGRAPHS)]
         nodes[str(number)] = {"kind": "Scene", "title": f"Sahne {scene + 1}", "text": text}
         scenes.append(number)
+        story.append(number)
         number += 1
     nodes[str(here)] = {"kind": "Chapter", "title": f"Bölüm {chapter + 1}", "children": scenes}
     chapters.append(here)
@@ -25,6 +26,7 @@ book = {
     "next_id": number,
     "nodes": nodes,
     "shelf": [1],
+    "story": story,
     "volumes": {"1": {"info": {"title": "Uzun Roman"}}},
 }
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as file:

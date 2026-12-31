@@ -69,6 +69,14 @@ fn crates_depend_downwards_only() {
     }
 }
 
+/// Cargo.toml chooses the features of wgpu for the one that egui uses. With another version the
+/// program would have no graphics on macOS and Windows and end at the start; tests do not notice.
+#[test]
+fn there_is_only_one_wgpu() {
+    let lock = fs::read_to_string(root().join("Cargo.lock")).unwrap();
+    assert_eq!(lock.matches("name = \"wgpu\"\n").count(), 1, "Cargo.toml must name the version egui uses");
+}
+
 #[test]
 fn colours_come_from_the_theme() {
     let words = ["Color32::from_rgb(0x", "Color32::from_rgba", "from_hex(", "Color32::RED", "Color32::GRAY"];

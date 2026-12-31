@@ -21,10 +21,10 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "w
 # The graphics interface each system supports best.
 [target.'cfg(target_os = "macos")'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features"] }
-wgpu = { version = "31", default-features = false, features = ["metal", "wgsl"] }
+wgpu = { version = "30", default-features = false, features = ["metal", "wgsl"] }
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features"] }
-wgpu = { version = "31", default-features = false, features = ["dx12", "wgsl"] }
+wgpu = { version = "30", default-features = false, features = ["dx12", "wgsl"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow"] }
 libc = "0.2"

@@ -10,6 +10,7 @@ use std::{
 
 /// Journeys that are shown before the author chooses.
 const AT_FIRST: usize = 3;
+const STOPS_AT_FIRST: usize = 30;
 
 pub struct Journey {
     /// `None` is the story itself, scene after scene.
@@ -112,14 +113,21 @@ impl Stage {
     pub fn journey(&self, who: Option<SheetId>) -> Option<&Journey> {
         self.journeys.iter().find(|j| j.who == who)
     }
-    /// The few journeys that say the most, or the story if nobody travels.
+    /// The few journeys that say the most, or the story if nobody travels. In a long series
+    /// one alone fills the map; more of them would be a tangle.
     pub fn first_choice(&self) -> Vec<Option<SheetId>> {
         let travels = |j: &&Journey| {
             let mut spots = j.stops.iter().filter_map(|i| self.at[*i]);
             let first = spots.next();
             spots.any(|s| Some(s) != first)
         };
-        let some: Vec<_> = self.journeys[1..].iter().filter(travels).take(AT_FIRST).map(|j| j.who).collect();
+        let mut stops = 0;
+        let few = |j: &&Journey| {
+            stops += j.stops.len();
+            stops <= STOPS_AT_FIRST || stops == j.stops.len()
+        };
+        let some = self.journeys[1..].iter().filter(travels).take(AT_FIRST).take_while(few);
+        let some: Vec<_> = some.map(|j| j.who).collect();
         if some.is_empty() { vec![None] } else { some }
     }
 }
@@ -138,6 +146,12 @@ mod tests {
         let pins = pins.map(|(i, (target, pos))| Pin { id: PinId(i as u64), target: *target, pos: *pos });
         assert!(b.maps.is_empty());
         StoryMap { id: MapId(1), name: String::new(), image: AssetId(1), pins: pins.collect() }
+    }
+
+    #[test]
+    fn a_long_series_starts_with_one_journey() {
+        let shown = |b: &Book| stage(b, &b.maps[0], Order::Story).first_choice().len();
+        assert_eq!((shown(&crate::sample::series()), shown(&crate::sample::book())), (1, AT_FIRST));
     }
 
     #[test]
