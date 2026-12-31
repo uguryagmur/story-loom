@@ -1,6 +1,6 @@
 # StoryLoom
 
-Offline desktop studio for authors (macOS, Windows, Linux) in native Rust with egui. It is made for one author who writes a series of novels in Turkish and English on a MacBook M1 and comes from Word and Excel; other authors follow. Design for her: calm, elegant, obvious, quick.
+Offline desktop studio for authors (macOS, Windows, Linux) in native Rust with egui. It is made for one author who writes a series of novels in Turkish and English on a MacBook M1 and comes from Word and Excel; other authors follow, in 24 languages for the book and, separately, for the menus. Design for her: calm, elegant, obvious, quick.
 
 This file is the architecture and style guide. `crates/app/tests/rules.rs` checks the rules marked ✓.
 
@@ -16,7 +16,7 @@ This file is the architecture and style guide. `crates/app/tests/rules.rs` check
 ```
 app    window, screens, dialogs      knows all others, and is the only one with egui ✓
  ├ io     import and export             bytes in, bytes out; no files, no dialogs
- ├ spell  spelling                      own dictionaries for Turkish and English
+ ├ spell  spelling                      Turkish and English in the program, 20 languages in files beside it
  └ core   the project and its rules     no screen, no clock, no files except in store/
 ```
 
@@ -52,13 +52,17 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 
 **a screen**: a variant of `cx::View`, a module in `views/` with a struct that has `ui(&mut self, &mut Ui, &mut Cx)`, a line in `Views`, in `app/bars.rs::VIEWS`, in `keys.rs` and in `dialogs/palette.rs`, and `tests/<view>.rs` or `tests/<view>/` ✓.
 
-**a dialog**: a module in `dialogs/` that implements `Dialog`, and a `Command` that opens it.
+**a dialog**: a module in `dialogs/` with a struct whose `ui` returns `false` when it wants to close, a variant of `dialogs::Dialog`, and a `Command` that opens it.
 
 **an action**: a `Command` handled in `app.rs`, a line in the palette, a button or menu entry where one would look for it. A shortcut alone is not enough.
 
 **something new in the book**: a field with `#[serde(default)]` in `model.rs`, so that older files open; its rules and clean-up in `book.rs` (what happens when the thing it points to is deleted?); `Book::check`; a test that an old file still opens. Never rename or reuse a stored name.
 
 **an import or export format**: a module in `io/src/import` or `export` that works on bytes; for a manuscript it fills `Manuscript` or reads `Edition` and nothing else. Then the list in `dialogs/import.rs` or `views/publish/formats.rs`.
+
+**a text of the menus**: write it in English in `tr`, `tr!`, `count!` or, in a table, `msg!`; `##` after it explains it to translators. `UPDATE=1 cargo test -p storyloom --test languages` brings `crates/app/lang/messages.json` up to date, then the test names what is missing in `lang/<code>.json`. All 23 translations belong to the same commit.
+
+**a language or a work of others**: `Language` in `core/src/language.rs`; the compiler and the tests show most places. Its dictionary: `tools/dict/README.md`. Its hyphenation: a feature of `hypher` in `io/Cargo.toml`, with its authors and licence in `assets/LICENSE-Hyphenation.txt`. Every work of others (font, dictionary, patterns) stands in `assets/LICENSES.md`, in `packaging/licences.py` and in `LICENCES` of `dialogs/settings.rs`.
 
 **an icon**: its Lucide name in `tools/icons.txt`, then `tools/icons.py`.
 

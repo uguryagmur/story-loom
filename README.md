@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/brand/logo.svg" width="420" alt="StoryLoom"></p>
 
-StoryLoom is a quiet desktop studio for novelists, for macOS, Windows and Linux. Write your books, plan them, and see a whole series at once: every character, plotline and place as a thread on one line. It works without internet, keeps each project in one file on your own disk, and is made for books in Turkish and English.
+StoryLoom is a quiet desktop studio for novelists, for macOS, Windows and Linux. Write your books, plan them, and see a whole series at once: every character, plotline and place as a thread on one line. It works without internet, keeps each project in one file on your own disk, and is made for books in 24 languages, with menus in the same 24.
 
 ![The timeline of StoryLoom with the scenes of a trilogy, one lane for each character](site/images/timeline-light.webp)
 
@@ -38,4 +38,4 @@ tools/check-site.py                                # links, HTML, sizes, nothing
 
 ## Licence
 
-[MIT](LICENSE). The fonts in `assets/fonts` and `site/fonts` have their own open licences, which lie next to them.
+[MIT](LICENSE). The fonts, dictionaries and hyphenation patterns have open licences of their own: [assets/LICENSES.md](assets/LICENSES.md) lists them. The dictionaries of some languages are under the GPL; `StoryLoom-source.tar.gz` of each release has their source.

@@ -45,6 +45,8 @@ done
 # date: a run that failed after its upload left them behind.
 [ "${#new[@]}" -gt 0 ] || echo "no new files for $tag"
 compgen -G "$work/StoryLoom-*" >/dev/null || { echo "there are no files for $tag" >&2; exit 1; }
+[ -e "$work/StoryLoom-source.tar.gz" ] ||
+    { echo "the source is missing: source.sh makes it, and the licences of the dictionaries ask for it" >&2; exit 1; }
 (cd "$work" && sha256sum StoryLoom-* >SHA256SUMS)
 
 # The website links to releases/latest/download/NAME. So a release becomes the

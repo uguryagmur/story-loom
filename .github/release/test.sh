@@ -5,6 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# For the repositories made below: nothing of the one who runs this.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir "$work/bin" "$work/files"
 printf '## 1.1.0\n\n- Something new.\n' >"$work/CHANGELOG.md"
 cat >"$work/bin/gh" <<'END'
@@ -28,6 +30,7 @@ cd "$work"
 failed=0
 publish() { # files...: what a dry run says
     rm -f files/*
+    [ -n "${NO_SOURCE:-}" ] || echo x >files/StoryLoom-source.tar.gz
     for f in "$@"; do echo x >"files/StoryLoom-$f"; done
     PATH="$work/bin:$PATH" DRY_RUN=1 "$here/publish.sh" 1.1.0 abc files 2>&1
 }
@@ -42,6 +45,9 @@ check "the first release waits for every system" "1 the first release needs ever
 out=$(publish windows-x64.zip linux-x86_64.deb macos-arm64.dmg)
 check "and is the latest with them" "(latest: true)" "$out"
 check "its notes say which file is for whom" "**Which file?**" "$out"
+check "the checksums have the source, too" "  StoryLoom-source.tar.gz" "$out"
+if out=$(NO_SOURCE=1 publish windows-x64.zip linux-x86_64.deb macos-arm64.dmg); then code=0; else code=$?; fi
+check "without the source nothing is published" "1 the source is missing" "$code $out"
 out=$(LATEST=$all publish windows-x64.zip linux-x86_64.deb)
 check "the notes of a later one name what is missing" "Not in this release (yet): Mac." "$out"
 check "a release that lacks a system does not take the links" "(latest: false)" "$out"
@@ -59,9 +65,14 @@ check "a failed download stops, before SHA256SUMS forgets a file" "1" "$code"
 # What a failed run left as a draft; these runs are real ones.
 really() {
     rm -f files/* calls
+    echo x >files/StoryLoom-source.tar.gz
     for f in "$@"; do echo x >"files/StoryLoom-$f"; done
     PATH="$work/bin:$PATH" "$here/publish.sh" 1.1.0 abc files 2>&1 && cat calls
 }
+out=$(really windows-x64.zip linux-x86_64.deb macos-arm64.dmg)
+check "the first release begins as a draft" "gh release create v1.1.0 --draft --target abc" "$out"
+check "gets its files, the source among them" "/StoryLoom-source.tar.gz" "$(grep "release upload" <<<"$out")"
+check "and is published as the latest" "gh release edit v1.1.0 --draft=false --latest=true" "$(tail -n 1 <<<"$out")"
 draft="StoryLoom-linux-x86_64.deb SHA256SUMS"
 export LATEST="v1.0.0 StoryLoom-linux-x86_64.deb"
 out=$(DRAFT=true THERE=$draft really linux-x86_64.deb)
@@ -83,7 +94,6 @@ unset LATEST
 
 # Two months of notes, in a repository of its own.
 months() (
-    export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
     git init -q -b main --bare origin
     git clone -q origin clone 2>/dev/null
     cd clone
@@ -126,7 +136,6 @@ check "its own crates have the new number in Cargo.lock, no others" 'lock: "1.0.
 
 # Two months with headings; then a release that published nothing, and a repair.
 headed() (
-    export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
     git init -q -b main --bare origin2
     git clone -q origin2 clone2 2>/dev/null
     cd clone2
@@ -249,6 +258,36 @@ check "a whole release is left alone" "any=false" \
 check "a rehearsal builds everything" "macos=true windows=true linux=true any=true" \
     "$(DRY_RUN=1 THERE="StoryLoom-windows-x64.zip" plan)"
 
+# The source: the commit, and the originals of the dictionaries that are under the GPL alone.
+git init -q source
+mkdir -p source/tools/dict source/assets/dictionaries
+cat >source/assets/dictionaries/LICENSES.md <<'END'
+| `cs` | Somebody | GPL 2 |
+| `ko` | Somebody | GPL 3, the nouns Apache 2.0 |
+| `ar` | Somebody | MPL 1.1 (also GPL 2) |
+| `nl` | Somebody | BSD, below |
+END
+cat >source/tools/dict/sources.sh <<'END'
+#!/bin/sh
+mkdir -p "$1" && cd "$1" && shift
+for l in "$@"; do echo "$l" >"$l.aff"; echo "${BROKEN:-$l}" >"$l.dic"; done
+echo nouns >ko-nouns.txt
+END
+chmod +x source/tools/dict/sources.sh
+for word in cs ko nouns; do echo $word | sha256sum; done >source/tools/dict/main.rs
+git -C source add . && git -C source commit -qm source
+echo later >source/later && git -C source add . && git -C source commit -qm later
+source_of() { (cd source && "$here/source.sh" 1.1.0 HEAD~1 ../packed 2>&1); }
+source_of
+want="cs.aff cs.dic ko-nouns.txt ko.aff ko.dic"
+packed=$(tar -tzf packed/StoryLoom-source.tar.gz)
+check "the source has the originals of the GPL dictionaries" "is $want." \
+    "is $(sed -n 's|^StoryLoom-1.1.0/tools/dict/originals/||p' <<<"$packed" | LC_ALL=C sort | paste -sd " ")."
+check "and the program" "StoryLoom-1.1.0/tools/dict/main.rs" "$packed"
+check "as it was at the commit" "0" "$(grep -c later <<<"$packed" || true)"
+if out=$(BROKEN="not found" source_of); then code=0; else code=$?; fi
+check "a damaged original stops it" "1 cs.dic is not the one" "$code $out"
+
 # Whether a commit has passed.
 green() { if PATH="$work/bin:$PATH" "$here/green.sh" abc 2>&1; then echo "go"; else echo "stop"; fi; }
 check "a commit that passed may be proposed" "go" "$(PASSED=1 green)"
@@ -266,7 +305,9 @@ made=$({
 linked=$(grep -o 'releases/latest/download/StoryLoom-[^"]*' site/index.html | sed 's|.*/||' | sort -u)
 check "the packages have seven files" "7" "$(wc -l <<<"$made")"
 check "the website links to each and to nothing else" "same" "$(diff <(echo "$made") <(echo "$linked") && echo same)"
+made+=$'\n'$(grep -oh 'StoryLoom-source[a-z.]*' .github/release/source.sh | sort -u)
 while read -r name; do
     check "$name is made" "$name" "$made"
-done < <(grep -oh 'StoryLoom-[a-z][A-Za-z0-9_-]*\.[a-zA-Z.]*[a-zA-Z]' .github/release/downloads.md README.md docs/releasing.md | sort -u)
+done < <(grep -oh 'StoryLoom-[a-z][A-Za-z0-9_-]*\.[a-zA-Z.]*[a-zA-Z]' .github/release/downloads.md README.md docs/releasing.md \
+    crates/spell/data/LICENSES.md assets/LICENSES.md assets/dictionaries/LICENSES.md | sort -u)
 exit "$failed"

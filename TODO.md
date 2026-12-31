@@ -13,18 +13,12 @@ A new module in `io/src/import` that fills `Manuscript`, like the one for Word. 
 - Labels, status and keywords are lists in the `.scrivx` with ids; they map to labels, status and keywords here.
 - It must only read. A project that is open in the other program has a lock file; ask her to close it first.
 
-## Turkish interface
+## Languages
 
-Every text goes through `tr("…")` already. Missing: the table of Turkish texts, plural and suffix forms where a number or name is put into a sentence, a switch in Settings, and a look at every screen, since Turkish words are longer. Then the website and the guide in Turkish.
-
-## Text
-
-- **Footnotes and tables** in the editor and in all exports. Today an import turns them into text and says so.
-- **Reading Word comments** and tracked changes of an editor, as comments in the text. Today tracked changes are accepted on import.
-- **Screenplay**: paragraph styles for scene heading, action, character and dialogue, and a page layout for them.
-
-- **"Bölüm 3 Deniz"** without a mark between number and title keeps all its words as the title on import, so the printed chapter may say "Chapter 3: Bölüm 3 Deniz".
-- **Two comments on one heading** of a Word file: only the first stays attached to the text.
+- **Native readers for the translations.** The menus are in 24 languages, but nobody who grew up with them has read the 23 translations in `crates/app/lang`. What sounds wrong is changed in `<code>.json` there, nowhere else.
+- **The website and the guide in Turkish.**
+- **Hyphenation for Romanian and Indonesian.** `hypher` has no patterns for them. Those of hyph-utf8 cannot simply be taken: the Romanian ones have no licence, the Indonesian ones are under the GPL 2.
+- **Spelling for Japanese and Chinese.** They write no spaces between words, and a wrong character is a right one in the wrong place, so a list of words finds nothing. It needs a way to divide a sentence into words, and a free dictionary for that.
 
 ## The series
 

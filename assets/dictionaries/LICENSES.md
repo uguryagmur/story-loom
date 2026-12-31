@@ -9,6 +9,12 @@ how common a word is. The source of a file is the original below, these lists an
 the Finnish one and the Korean nouns, are in https://github.com/LibreOffice/dictionaries at the commit
 79195b017e6d70151337856c59e7d13d311d6630; `tools/dict/sources.sh` fetches them.
 
+StoryLoom's part of the source, `tools/dict` with its lists, is in the source of StoryLoom: at
+https://github.com/uguryagmur/story-loom, for version X.Y.Z under the tag `vX.Y.Z`, and as the file
+`StoryLoom-source.tar.gz` at https://github.com/uguryagmur/story-loom/releases/tag/vX.Y.Z (the version is in the
+settings, under About). That file also has the originals of all dictionaries that are under the GPL or
+LGPL alone (`cs`, `de`, `hi`, `id`, `it`, `ko`, `sv`, `vi`), in `tools/dict/originals`.
+
 | File | By | Licence |
 |---|---|---|
 | `ar` | Ayaspell, © Mohamed Kebdani, Taha Zerrouki | MPL 1.1 (also GPL 2, LGPL 2.1) |

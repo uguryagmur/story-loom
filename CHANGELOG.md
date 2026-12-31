@@ -20,6 +20,7 @@ The first release. StoryLoom is a quiet studio for novelists, on your own comput
 **What it does not do yet**
 
 - It does not open Scrivener projects.
+- It does not divide words at the end of a line in Romanian and Indonesian.
 - It does not write your characters, places and notes into one document (a series bible).
 - It does not sync between computers, does not run on phones or tablets, and two people cannot write in one book at the same time.
 - The translations of the menus are new, and no professional translator has read them. Tell us what sounds wrong: <https://github.com/uguryagmur/story-loom/issues>

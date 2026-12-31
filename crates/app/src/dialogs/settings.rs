@@ -72,7 +72,7 @@ const DICTIONARIES: &str = msg!("Dictionaries");
 fn licence(name: &'static str) -> &'static str {
     if name == DICTIONARIES { tr(DICTIONARIES) } else { name }
 }
-const LICENCES: [(&str, &str); 10] = [
+const LICENCES: [(&str, &str); 11] = [
     ("StoryLoom", include_str!("../../../../LICENSE")),
     (
         DICTIONARIES,
@@ -90,7 +90,9 @@ const LICENCES: [(&str, &str); 10] = [
     ("Noto Devanagari", include_str!("../../../../assets/fonts/OFL-NotoDevanagari.txt")),
     ("Noto CJK", include_str!("../../../../assets/fonts/OFL-NotoCJK.txt")),
     ("Lucide icons", include_str!("../../../../assets/fonts/LICENSE-Lucide.txt")),
+    ("TeX hyphenation", HYPHENATION),
 ];
+const HYPHENATION: &str = include_str!("../../../../assets/LICENSE-Hyphenation.txt");
 
 /// Whether spelling is checked in the language of the book.
 fn spelling(cx: &Cx) -> &'static str {
@@ -586,5 +588,21 @@ mod tests {
         assert_eq!(press(&mut h, Key::ArrowDown), Page::Writing as u8);
         assert_eq!(press(&mut h, Key::ArrowDown), Page::Safety as u8, "there is no book");
         assert!(h.get_by_label("Safety").is_focused());
+    }
+
+    #[test]
+    fn every_hyphenation_has_its_licence() {
+        let manifest = include_str!("../../../io/Cargo.toml");
+        let features = manifest.split("hypher = {").nth(1).unwrap().split_once("features = [").unwrap().1;
+        let features = features.split(']').next().unwrap().split(',').map(|f| f.trim().trim_matches('"'));
+        let mut on: Vec<_> = features.filter(|f| !["", "alloc"].contains(f)).collect();
+        on.sort_unstable();
+        // "Czech", an empty line, and where the patterns are from.
+        let has =
+            HYPHENATION.split("\n\nFile: ").map(|part| part.lines().last().unwrap().to_ascii_lowercase());
+        let mut has: Vec<_> = has.collect();
+        has.pop();
+        assert!(on.len() > 1);
+        assert_eq!(on, has, "a language of hypher, and its notice in assets/LICENSE-Hyphenation.txt");
     }
 }

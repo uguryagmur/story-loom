@@ -202,6 +202,7 @@ jobs:
           [ "$MACOS" = success ] || rm -f packages/StoryLoom-macos-*
           [ "$WINDOWS" = success ] || rm -f packages/StoryLoom-windows-*
           [ "$LINUX" = success ] || rm -f packages/StoryLoom-linux-*
+          .github/release/source.sh "$VERSION" "$COMMIT" packages
           .github/release/publish.sh "$VERSION" "$COMMIT" packages
       # Says which run built a file. Never in the way of a release.
       - name: Attest

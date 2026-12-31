@@ -42,6 +42,7 @@ def main(folder, target):
         "StoryLoom.txt": os.path.join(ROOT, "LICENSE"),
         "Overview.md": os.path.join(ROOT, "assets", "LICENSES.md"),
         "Dictionaries.md": os.path.join(ROOT, "crates", "spell", "data", "LICENSES.md"),
+        "LICENSE-Hyphenation.txt": os.path.join(ROOT, "assets", "LICENSE-Hyphenation.txt"),
     }
     files.update({name: os.path.join(fonts, name) for name in os.listdir(fonts) if name.endswith(".txt")})
     for name, source in files.items():
