@@ -1,0 +1,129 @@
+//! Where something is used, and the question before it is deleted.
+
+use super::{Item, count};
+use crate::{cx::Cx, i18n::tr, widgets};
+use eframe::egui::Context;
+use loom_core::{Book, Node, NodeKind, PinTarget};
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Uses {
+    scenes: usize,
+    /// Labels can also be on chapters and parts.
+    chapters: usize,
+    trashed: usize,
+    /// Characters, places and notes that carry a label.
+    sheets: usize,
+    chart: bool,
+    relations: usize,
+    maps: usize,
+}
+
+/// Whether a scene, chapter or part mentions it.
+fn mentions(n: &Node, item: Item) -> bool {
+    match item {
+        Item::Sheet(id) => n.pov == Some(id) || n.place == Some(id) || n.characters.contains(&id),
+        Item::Plotline(id) => n.plotlines.contains(&id),
+        Item::Label(id) => n.labels.contains(&id),
+    }
+}
+
+pub fn uses(book: &Book, item: Item) -> Uses {
+    let mut uses = Uses::default();
+    for (_, id) in book.walk() {
+        let n = book.node(id);
+        if mentions(n, item) {
+            *(if n.kind == NodeKind::Scene { &mut uses.scenes } else { &mut uses.chapters }) += 1;
+        }
+    }
+    let trashed = book.trash().iter().flat_map(|id| book.scenes_in(*id));
+    uses.trashed = trashed.filter(|id| mentions(book.node(*id), item)).count();
+    match item {
+        Item::Sheet(id) => {
+            uses.chart = book.chart.nodes.iter().any(|n| n.sheet == id);
+            uses.relations = book.chart.relations.iter().filter(|r| r.from == id || r.to == id).count();
+            let on_map = |m: &&loom_core::StoryMap| m.pins.iter().any(|p| p.target == PinTarget::Place(id));
+            uses.maps = book.maps.iter().filter(on_map).count();
+        }
+        Item::Label(id) => uses.sheets = book.sheets.values().filter(|s| s.labels.contains(&id)).count(),
+        Item::Plotline(_) => {}
+    }
+    uses
+}
+
+impl Uses {
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+    /// "in 5 scenes, on the chart with 3 relations and on 1 map"
+    fn places(&self) -> String {
+        let mut parts = vec![];
+        if self.scenes > 0 {
+            parts.push(format!("{} {}", tr("in"), count(self.scenes, tr("scene"), tr("scenes"))));
+        }
+        if self.chapters > 0 {
+            parts.push(format!("{} {}", tr("in"), count(self.chapters, tr("chapter"), tr("chapters"))));
+        }
+        if self.trashed > 0 {
+            let n = count(self.trashed, tr("scene"), tr("scenes"));
+            parts.push(format!("{} {n} {}", tr("in"), tr("in the trash")));
+        }
+        if self.sheets > 0 {
+            parts.push(format!("{} {}", tr("on"), count(self.sheets, tr("page"), tr("pages"))));
+        }
+        if self.relations > 0 {
+            let n = count(self.relations, tr("relation"), tr("relations"));
+            parts.push(format!("{} {n}", tr("on the chart with")));
+        } else if self.chart {
+            parts.push(tr("on the chart").into());
+        }
+        if self.maps > 0 {
+            parts.push(format!("{} {}", tr("on"), count(self.maps, tr("map"), tr("maps"))));
+        }
+        match parts.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} {} {last}", rest.join(", "), tr("and")),
+            _ => parts.concat(),
+        }
+    }
+}
+
+/// `None` while the question is open.
+pub fn ask(ctx: &Context, cx: &Cx, item: Item) -> Option<bool> {
+    let places = uses(cx.book, item).places();
+    let head = format!("{} “{}”?", tr("Delete"), item.name(cx.book));
+    let used = if places.is_empty() { String::new() } else { format!("{} {places}. ", tr("It is used")) };
+    let body = match item {
+        Item::Sheet(_) => tr("Your scenes stay, only the mention is taken out. Undo brings everything back."),
+        Item::Plotline(_) => tr("Your scenes stay, only the plotline goes. Undo brings everything back."),
+        Item::Label(_) => tr("What it is on stays, only the label goes. Undo brings everything back."),
+    };
+    widgets::confirm(ctx, &cx.theme, "delete-world", &head, &format!("{used}{body}"), tr("Delete"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::{LabelId, Language, NodeKind, Pin, SheetKind, StoryMap};
+
+    #[test]
+    fn every_kind_of_use_is_named() {
+        let mut b = Book::new("", "", Language::Turkish);
+        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
+        let place = b.add_sheet(SheetKind::Place, "Liman");
+        assert!(!uses(&b, Item::Sheet(place)).any());
+        b.node_mut(scene).place = Some(place);
+        let gone = b.add_node(Some(chapter), 1, NodeKind::Scene, "").unwrap();
+        b.node_mut(gone).place = Some(place);
+        b.trash_node(gone);
+        let pin = Pin { id: b.new_id(), target: PinTarget::Place(place), pos: [0.5, 0.5] };
+        let (id, image) = (b.new_id(), b.new_id());
+        b.maps.push(StoryMap { id, name: String::new(), image, pins: vec![pin] });
+        let item = Item::Sheet(place);
+        assert_eq!(uses(&b, item).places(), "in 1 scene, in 1 scene in the trash and on 1 map");
+
+        let label: LabelId = b.new_id();
+        b.node_mut(chapter).labels.insert(label);
+        b.sheet_mut(place).unwrap().labels.insert(label);
+        let item = Item::Label(label);
+        assert_eq!(uses(&b, item).places(), "in 1 chapter and on 1 page");
+    }
+}
