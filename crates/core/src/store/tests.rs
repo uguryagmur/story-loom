@@ -832,6 +832,40 @@ fn a_uid_cannot_lead_out_of_the_backup_folder() {
 }
 
 #[test]
+fn a_backup_that_is_read_at_the_same_time_is_encrypted_too() {
+    // They meet in about one of twelve rounds.
+    for _ in 0..60 {
+        encrypt_while_reading();
+    }
+}
+fn encrypt_while_reading() {
+    let (dir, path, mut file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    let now = jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0);
+    for minute in 0..60 {
+        file.save(&retitled(&minute.to_string())).unwrap();
+        store.add(&uid, &path, now + jiff::Span::new().minutes(minute)).unwrap();
+    }
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    // In the order of the encryption, to meet it often.
+                    store.list(&uid).iter().rev().for_each(|b| _ = BookFile::open(&b.path, None));
+                }
+            });
+        }
+        let result = store.encrypt_all(&uid, &Key::cheap("p"));
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        result.unwrap();
+    });
+    for backup in store.list(&uid) {
+        assert!(matches!(BookFile::open(&backup.path, None), Err(StoreError::NeedsPassword)));
+    }
+}
+
+#[test]
 fn readable_backups_can_be_encrypted_later() {
     let (dir, path, mut file) = new_file(None);
     let (store, uid) = backups(&dir);

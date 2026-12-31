@@ -1,12 +1,19 @@
 //! Dated copies of a book file.
 
-use super::{StoreError, crypto, disk::Temp, is_safe_uid};
+use super::{
+    StoreError, crypto,
+    disk::{Lock, Temp},
+    is_safe_uid,
+};
 use crate::store::Key;
 use jiff::{ToSpan, civil::DateTime};
 use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
+    thread,
+    time::{Duration, Instant},
 };
 
 const STAMP: &str = "%Y-%m-%dT%H-%M";
@@ -44,11 +51,12 @@ impl Backups {
     /// they were made with.
     pub fn encrypt_all(&self, book_uid: &str, key: &Key) -> Result<(), StoreError> {
         let folder = self.folder(book_uid)?;
-        let mut result = remove_leftovers(&folder);
+        let _alone = alone();
+        let mut result = remove_leftovers(&folder).map_err(StoreError::from);
         for (_, path) in self.copies(book_uid) {
             result = result.and(encrypt(&path, key));
         }
-        Ok(result?)
+        result
     }
 
     fn folder(&self, uid: &str) -> io::Result<PathBuf> {
@@ -75,6 +83,7 @@ impl Backups {
     /// Copies the file, unless the newest backup is the same, and removes what is too old.
     pub(super) fn add(&self, uid: &str, file: &Path, now: DateTime) -> io::Result<()> {
         let folder = self.folder(uid)?;
+        let _alone = alone();
         fs::create_dir_all(&folder)?;
         remove_leftovers(&folder)?;
         let bytes = fs::read(file)?;
@@ -124,13 +133,34 @@ fn remove_leftovers(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn encrypt(path: &Path, key: &Key) -> io::Result<()> {
+/// Adding and encrypting take each other's unfinished files for leftovers of a crash.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Waits for a backup that is being read: opening it removes unfinished files beside it.
+fn hold(path: &Path) -> Result<Option<Lock>, StoreError> {
+    let path = fs::canonicalize(path)?;
+    let start = Instant::now();
+    loop {
+        match Lock::take(&path) {
+            Err(StoreError::AlreadyOpen) if start.elapsed() < Duration::from_secs(10) => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            lock => return lock,
+        }
+    }
+}
+
+fn encrypt(path: &Path, key: &Key) -> Result<(), StoreError> {
+    let _lock = hold(path)?;
     let mut bytes = zeroize::Zeroizing::new(fs::read(path)?);
     if crypto::is_encrypted(&bytes) {
         return Ok(());
     }
     let header = crypto::seal(key, &mut bytes)?;
-    Temp::write(path, Some(fs::metadata(path)?.permissions()), &[&header, &bytes])?.replace(path)
+    Ok(Temp::write(path, Some(fs::metadata(path)?.permissions()), &[&header, &bytes])?.replace(path)?)
 }
 
 /// Which backups can go. Stay: all of the last 24 hours, the last of each day for 14 days, of
