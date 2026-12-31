@@ -3,7 +3,7 @@
 use super::{LANE, Places, cell, place_of};
 use crate::{
     cx::Cx,
-    i18n::tr,
+    i18n::count,
     icons, theme, tree,
     views::loom::layer::{Detail, Stage, Target},
     widgets,
@@ -122,7 +122,7 @@ impl Places {
             if run.len() > 1 && seen.width() > 22.0 && whole {
                 let light = run.clone().map(|i| stage.focus.scene(i)).fold(0.0, f32::max);
                 let count = if seen.width() > 74.0 {
-                    format!("{} {}", run.len(), tr("scenes"))
+                    count!(run.len(), "{n} scene", "{n} scenes")
                 } else {
                     run.len().to_string()
                 };

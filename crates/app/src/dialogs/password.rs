@@ -145,8 +145,8 @@ fn strength_line(ui: &mut Ui, t: &Theme, strength: usize) {
     let (word, color) = [
         (tr("Easy to guess. Three or four unusual words are better."), t.danger),
         (tr("Not bad. Longer is better."), t.accent),
-        (tr("Good"), t.good),
-        (tr("Very good"), t.good),
+        (tr("Good##password"), t.good),
+        (tr("Very good##password"), t.good),
     ][strength];
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -263,9 +263,9 @@ impl Password {
 
     fn fields(&mut self, ui: &mut Ui, t: &Theme) {
         if self.locked {
-            let choices = [(false, "", tr("Change")), (true, "", tr("Remove"))];
+            let choices = [(false, "", tr("Change##verb")), (true, "", tr("Remove##verb"))];
             widgets::segmented(ui, t, &mut self.remove, &choices);
-            widgets::section(ui, t, tr("The password now"));
+            widgets::section(ui, t, tr("Password until now"));
             let r = secret_field(ui, t, tr("Old password"), "", &mut self.old, &mut self.show_old);
             if !std::mem::replace(&mut self.opened, true) {
                 r.request_focus();

@@ -113,8 +113,8 @@ fn choices_of_the_layers_are_remembered() {
     let prefs = app(&mut h).prefs.clone();
     assert!(prefs.loom.rows && prefs.loom.all.len() == 2);
     let mut later = open_with(prefs, huge(), vec2(1280.0, 800.0));
-    assert!(sees(&later, "Show the most present"));
-    click(&mut later, "Show the most present");
+    assert!(sees(&later, "Show fewer people"));
+    click(&mut later, "Show fewer people");
     assert!(!app(&mut later).prefs.loom.all.contains("characters"));
 
     let mut prefs = only(&["rhythm"]);

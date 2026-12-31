@@ -459,15 +459,17 @@ fn the_meaning_of_columns_and_sheets_can_be_changed() {
     h.run_steps(12);
     assert!(h.state().dialog.is_some(), "Escape closes only the menu");
     click(&mut h, "Meaning: Yaş");
-    click(&mut h, "Leave out");
+    // The first one is for the whole table.
+    h.get_all_by_label("Leave out").last().unwrap().click();
+    h.run_steps(12);
     wait_for(&mut h, "3 characters");
     h.get_all_by_role(Role::Tab).nth(1).unwrap().click();
     h.run_steps(8);
-    h.get_by_role_and_label(Role::RadioButton, "left out").click();
+    h.get_by_role_and_label(Role::RadioButton, "Leave out").click();
     h.run_steps(8);
     wait_for(&mut h, "2 characters");
     assert!(h.query_by_label_contains("for the plot").is_none());
-    h.get_by_role_and_label(Role::RadioButton, "a note").click();
+    h.get_by_role_and_label(Role::RadioButton, "Notes").click();
     h.run_steps(8);
     wait_for(&mut h, "2 characters, 3 notes");
     import(&mut h);

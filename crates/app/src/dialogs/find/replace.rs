@@ -4,8 +4,8 @@ use super::{Find, enter};
 use crate::{
     cx::{Cx, View},
     editor::Editor,
-    i18n::tr,
-    widgets::{self, number},
+    i18n::{count, tr},
+    widgets,
 };
 use eframe::egui::*;
 use loom_core::{NodeId, TextRef, find};
@@ -17,24 +17,31 @@ impl Find {
         let field = widgets::field(ui, tr("Replace with"), tr("Replace with"), &mut self.with).id;
         self.with_field = Some(field);
         let scene = self.scene(cx, editor);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+        // Side by side, or one below the other where the words are too long for that.
+        let labels = [tr("Replace##verb"), tr("In this scene"), tr("All…##replace every match")];
+        let width =
+            |l: &str| widgets::line(ui, widgets::text(l, 13.5, 500.0, t.text), f32::INFINITY).size().x;
+        let padding = 2.0 * ui.spacing().button_padding.x + 8.0;
+        let fits = labels.iter().map(|l| width(l) + padding).sum::<f32>() <= ui.available_width();
+        let row = if fits { Layout::left_to_right(Align::Center) } else { Layout::top_down(Align::Min) };
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), row, |ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
             ui.add_enabled_ui(self.results.count > 0, |ui| {
-                let this = widgets::secondary(ui, &t, "", tr("Replace"));
+                let this = widgets::secondary(ui, &t, "", labels[0]);
                 if this.on_hover_text(tr("Replace this match and go to the next one")).clicked() || enter {
                     self.replace_this(ui, cx, editor);
                     self.keep_keyboard(ui, enter.then_some(field));
                 }
             });
             ui.add_enabled_ui(scene.is_some(), |ui| {
-                let here = widgets::secondary(ui, &t, "", tr("In this scene"));
+                let here = widgets::secondary(ui, &t, "", labels[1]);
                 let here = here.on_hover_text(tr("Replace every match in this scene"));
                 if let Some(id) = scene.filter(|_| here.clicked()) {
                     self.replace_in(cx, &[id]);
                 }
             });
             ui.add_enabled_ui(self.results.in_scenes().1 > 0, |ui| {
-                if widgets::secondary(ui, &t, "", tr("All…")).clicked() {
+                if widgets::secondary(ui, &t, "", labels[2]).clicked() {
                     self.refresh(cx, editor);
                     self.ask = true;
                 }
@@ -71,32 +78,40 @@ impl Find {
 
     fn replace_in(&mut self, cx: &mut Cx, scenes: &[NodeId]) {
         let count = cx.edit("replace", |b| find::replace_all(b, scenes, &self.query, &self.with));
-        cx.say(match count {
-            1 => tr("Replaced 1 match.").to_owned(),
-            n => format!("{} {} {}", tr("Replaced"), number(n), tr("matches.")),
-        });
+        cx.say(count!(count, "Replaced {n} match.", "Replaced {n} matches."));
     }
 
     pub(super) fn confirm(&mut self, ctx: &Context, cx: &mut Cx) {
         let (scenes, count) = self.results.in_scenes();
-        let places = if count == 1 { tr("match") } else { tr("matches") };
-        let inside = if scenes.len() == 1 { tr("scene") } else { tr("scenes") };
-        // So that a word is not changed in another book by mistake.
-        let of = match self.results.books().as_slice() {
-            [] => String::new(),
-            [one] => format!(" {} “{}”", tr("of"), one.name),
-            all => format!(" {} {} {}", tr("in"), all.len(), tr("books")),
-        };
-        let (verb, action, what) = if self.with.is_empty() {
-            let what = format!("“{}” {}", self.query.text, tr("will be taken out of"));
-            (tr("Remove"), tr("Remove all"), what)
+        let (n, word) = (scenes.len(), &self.query.text);
+        let (action, head, what) = if self.with.is_empty() {
+            let what = count!(
+                n,
+                "“{word}” will be taken out of {n} scene.",
+                "“{word}” will be taken out of {n} scenes.",
+                word = word
+            );
+            (tr("Remove all"), count!(count, "Remove {n} match?", "Remove {n} matches?"), what)
         } else {
-            let what = format!("“{}” {} “{}” {}", self.query.text, tr("becomes"), self.with, tr("in"));
-            (tr("Replace"), tr("Replace all"), what)
+            let what = count!(
+                n,
+                "“{word}” becomes “{new}” in {n} scene.",
+                "“{word}” becomes “{new}” in {n} scenes.",
+                word = word,
+                new = self.with
+            );
+            (tr("Replace all"), count!(count, "Replace {n} match?", "Replace {n} matches?"), what)
         };
-        let head = format!("{verb} {} {places}?", number(count));
-        let undo = tr("You can undo this in one step.");
-        let body = format!("{what} {} {inside}{of}. {undo}", number(scenes.len()));
+        // So that a word is not changed in another book by mistake.
+        let place = match self.results.books().as_slice() {
+            [] => None,
+            [one] => Some(tr!("All of it is in “{book}”.", book = one.name)),
+            all => {
+                Some(count!(all.len(), "All of it is in {n} book.", "This is in {n} books of the series."))
+            }
+        };
+        let undo = tr("You can undo this in one step.").to_owned();
+        let body = [Some(what), place, Some(undo)].into_iter().flatten().collect::<Vec<_>>().join(" ");
         let answer = widgets::confirm(ctx, &cx.theme, "replace all", &head, &body, action);
         if answer == Some(true) {
             self.replace_in(cx, &scenes);

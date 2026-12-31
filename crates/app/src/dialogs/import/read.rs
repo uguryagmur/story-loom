@@ -1,7 +1,7 @@
 //! From a file to its content, with messages the author understands.
 
 use super::{manuscript::Plan, table::Tables};
-use crate::i18n::tr;
+use crate::i18n::{number, tr};
 use loom_core::lang;
 use loom_io::{IoError, import};
 use std::{fs, io::ErrorKind, path::Path};
@@ -27,8 +27,8 @@ pub fn read(path: &Path) -> Result<Found, String> {
     }
     let size = fs::metadata(path).map_err(|e| reason(&e))?.len();
     if size > MAX_BYTES {
-        let size = format!("{} MB", size >> 20);
-        return Err(format!("{} {size}. {}", tr("The file is far too big:"), tr("Please divide it first.")));
+        let size = number((size >> 20) as usize);
+        return Err(tr!("The file is far too big: {size} MB. Please divide it first.", size = size));
     }
     let bytes = fs::read(path).map_err(|e| reason(&e))?;
     let manuscript = match ending.as_str() {
@@ -76,22 +76,33 @@ fn reason(e: &std::io::Error) -> String {
         ErrorKind::PermissionDenied => {
             tr("The file may not be read. If it is open in another program, close it there first.").into()
         }
-        _ => format!("{} {e}", tr("The computer says:")),
+        _ => tr!("The computer says: {reason}", reason = e),
     }
 }
 
-/// The reason as a sentence, without what only a programmer needs.
+/// The reason as a sentence, without what only a programmer needs. `loom_io` says it in English.
 fn explain(e: &IoError) -> String {
     let (IoError::Unreadable(why) | IoError::Failed(why)) = e;
+    let word = why.contains("Word");
     if why.starts_with("it is damaged") {
-        return tr(
-            "The file is damaged. Try to open it in Word or Excel and save it again under a new name.",
-        )
-        .into();
+        tr("The file is damaged. Try to open it in Word or Excel and save it again under a new name.").into()
+    } else if why.starts_with("it has a password") {
+        match word {
+            true => tr("The file has a password or was saved by a very old version of Word. Please save it again as a Word document (.docx) without a password."),
+            false => tr("The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password."),
+        }
+        .into()
+    } else if why.starts_with("it is not a") {
+        match word {
+            true => tr("It is not a Word (.docx) file."),
+            false => tr("It is not an Excel (.xlsx) file."),
+        }
+        .into()
+    } else if why.starts_with("it is far too big") {
+        tr("The file is far too big. Please divide it first.").into()
+    } else {
+        tr!("The file could not be read: {reason}", reason = why)
     }
-    let mut letters = why.chars();
-    let first = letters.next().map(|c| c.to_ascii_uppercase());
-    format!("{}{}.", first.map_or(String::new(), String::from), letters.as_str())
 }
 
 #[cfg(test)]

@@ -5,9 +5,17 @@
 
 use loom_core::Language;
 use serde::Deserialize;
-use std::{cell::Cell, collections::HashMap, fmt::Display, sync::OnceLock};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    fmt::Display,
+    sync::OnceLock,
+};
 
-thread_local!(static LANGUAGE: Cell<Language> = const { Cell::new(Language::EnglishUs) });
+thread_local! {
+    static LANGUAGE: Cell<Language> = const { Cell::new(Language::EnglishUs) };
+    static STRETCH: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Chooses the language of the menus for this thread. A new thread starts in English.
 pub fn set(language: Language) {
@@ -16,6 +24,23 @@ pub fn set(language: Language) {
 pub fn language() -> Language {
     LANGUAGE.get()
 }
+/// Runs `say` in another language than that of the menus: for words that go into the book or its
+/// files, `within(book.language, || tr!(…))`.
+pub fn within<R>(language: Language, say: impl FnOnce() -> R) -> R {
+    let menus = LANGUAGE.replace(language);
+    let said = say();
+    LANGUAGE.set(menus);
+    said
+}
+/// The text in the language of a book.
+pub fn tr_in(language: Language, text: &'static str) -> &'static str {
+    within(language, || tr(text))
+}
+/// Gives each text 40 % more letters, as other languages have them, to see what does not fit.
+/// For this thread, and only in debug builds.
+pub fn stretch(on: bool) {
+    STRETCH.set(on && cfg!(debug_assertions));
+}
 
 /// The text in the language of the menus. What follows `##` only tells the translator which
 /// meaning it is: `tr("Open##verb")`. A text that is not written right here needs [`msg!`] where
@@ -23,10 +48,15 @@ pub fn language() -> Language {
 pub fn tr(text: &'static str) -> &'static str {
     #[cfg(debug_assertions)]
     known(text);
-    match table(language()).and_then(|t| t.get(text)) {
+    shown(match table(language()).and_then(|t| t.get(text)) {
         Some(Entry::Text(s)) => s,
-        _ => text.split_once("##").map_or(text, |(t, _)| t),
-    }
+        _ => text,
+    })
+}
+/// Without the note for the translator.
+fn shown(text: &'static str) -> &'static str {
+    let text = text.split_once("##").map_or(text, |(t, _)| t);
+    if STRETCH.get() { stretched(text) } else { text }
 }
 
 /// A whole sentence with something in it: `tr!("Move “{name}” to the trash", name = title)`.
@@ -87,7 +117,7 @@ pub fn counted(n: usize, one: &'static str, many: &'static str, with: &[(&str, &
     let text = text.unwrap_or(if n == 1 { one } else { many });
     let n = number(n);
     let all: Vec<_> = with.iter().copied().chain([("n", &n as &dyn Display)]).collect();
-    fill(text.split_once("##").map_or(text, |(t, _)| t), &all)
+    fill(shown(text), &all)
 }
 
 /// The forms a word has after a number, in the order the tables have them (names of the CLDR).
@@ -142,7 +172,8 @@ pub fn number(n: usize) -> String {
     let mut out = String::new();
     for (i, d) in digits.chars().enumerate() {
         let left = digits.len() - i;
-        let here = if language() == Hindi { left == 3 || left > 3 && left % 2 == 1 } else { left % 3 == 0 };
+        let here =
+            if language() == Hindi { left == 3 || left > 3 && left % 2 == 1 } else { left.is_multiple_of(3) };
         if i > 0 && here && !whole {
             out += gap;
         }
@@ -193,6 +224,27 @@ fn table(language: Language) -> Option<&'static Table> {
     })
 }
 
+/// The same text with every second or third letter doubled, but not those of a `{name}`.
+fn stretched(text: &'static str) -> &'static str {
+    thread_local!(static MADE: RefCell<HashMap<&'static str, &'static str>> = RefCell::default());
+    let make = || {
+        let (mut out, mut owed, mut inside) = (String::new(), 0.5, false);
+        for c in text.chars() {
+            out.push(c);
+            inside = (inside || c == '{') && c != '}';
+            if c.is_alphabetic() && !inside {
+                owed += 0.4;
+                if owed >= 1.0 {
+                    out.push(c);
+                    owed -= 1.0;
+                }
+            }
+        }
+        &*out.leak()
+    };
+    MADE.with_borrow_mut(|made| *made.entry(text).or_insert_with(make))
+}
+
 /// Stops a text that no translator would ever see.
 #[cfg(debug_assertions)]
 #[track_caller]
@@ -219,6 +271,26 @@ mod tests {
         let name = "a {n} b";
         assert_eq!(fill("“{name}”: {n}, {what}", &[("n", &3), ("name", &name)]), "“a {n} b”: 3, {what}");
         assert_eq!(fill("{", &[]), "{");
+    }
+
+    #[test]
+    fn a_book_speaks_its_own_language() {
+        set(Language::German);
+        assert_eq!(within(Language::Turkish, || number(1234567)), "1.234.567");
+        assert_eq!(tr_in(Language::Turkish, "Hook##start that catches the reader"), "Kanca");
+        assert_eq!(tr_in(Language::EnglishUk, "Hook##start that catches the reader"), "Hook");
+        assert_eq!(language(), Language::German, "the menus stay as they are");
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn stretched_texts_are_longer_and_keep_their_places() {
+        stretch(true);
+        let long = tr("In the new world");
+        assert!(long.chars().count() > "In the new world".len() * 13 / 10, "{long}");
+        assert_eq!(fill(stretched("{name} at {n}"), &[("name", &"x"), ("n", &1)]), "x att 1");
+        stretch(false);
+        assert_eq!(tr("In the new world"), "In the new world");
     }
 
     #[test]
