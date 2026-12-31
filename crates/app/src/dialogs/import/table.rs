@@ -32,6 +32,8 @@ const TARGETS: [(Target, &str); 4] = [
 pub struct Tables {
     book: Arc<Workbook>,
     mappings: Vec<Mapping>,
+    /// For each sheet whether the lines above its column names are among the rows after all.
+    kept: Vec<bool>,
     /// Width of every column, for each sheet.
     widths: Vec<Vec<f32>>,
     /// The open tab.
@@ -66,6 +68,7 @@ impl Tables {
         let at = book.sheets.iter().position(|s| !s.rows.is_empty()).unwrap_or(0);
         Self {
             mappings: book.sheets.iter().map(guess_mapping).collect(),
+            kept: vec![false; book.sheets.len()],
             widths,
             at,
             book: Arc::new(book),
@@ -138,6 +141,25 @@ impl Tables {
         self.version += 1;
     }
 
+    /// Puts the lines above the column names into the rows, or takes them out again.
+    fn keep_or_leave_titles(&mut self) {
+        let book = Arc::make_mut(&mut self.book);
+        let (sheet, titles, kept) =
+            (&mut book.sheets[self.at], &book.left_out[self.at], &mut self.kept[self.at]);
+        if *kept {
+            sheet.rows.drain(..titles.len());
+        } else {
+            let row = |title: &String| {
+                let rest = sheet.header.iter().skip(1).map(|_| String::new());
+                [title.clone()].into_iter().chain(rest).collect()
+            };
+            let rows: Vec<Vec<String>> = titles.iter().map(row).collect();
+            sheet.rows.splice(0..0, rows);
+        }
+        *kept = !*kept;
+        self.version += 1;
+    }
+
     /// Returns whether she wants to import, or to go back.
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, height: f32) -> Option<bool> {
         let t = cx.theme;
@@ -148,6 +170,7 @@ impl Tables {
                 widgets::tabs(ui, &t, &mut self.at, &names);
             });
         }
+        let mut change_titles = false;
         let book = self.book.clone();
         let sheet = &book.sheets[self.at];
         if sheet.rows.is_empty() {
@@ -156,8 +179,13 @@ impl Tables {
             ui.add_space((bottom - ui.cursor().top() - super::FOOTER - 40.0).max(0.0));
         } else {
             self.targets(ui, &t, sheet);
+            change_titles = self.titles(ui, &t);
             let room = (bottom - ui.cursor().top() - super::FOOTER - 40.0).max(110.0);
             self.table(ui, &t, sheet, room);
+        }
+        drop(book);
+        if change_titles {
+            self.keep_or_leave_titles();
         }
         self.summary(ui, cx);
         let ready = self.result(cx).is_some_and(|t| t.added != Added::default());
@@ -192,6 +220,33 @@ impl Tables {
                 self.set_target(target);
             }
         });
+    }
+
+    /// Says what stood above the column names. Returns whether she wants the other way round.
+    fn titles(&self, ui: &mut Ui, t: &Theme) -> bool {
+        let titles = &self.book.left_out[self.at];
+        if titles.is_empty() || self.mappings[self.at].target == Target::Skip {
+            return false;
+        }
+        let (words, other) = if self.kept[self.at] {
+            (tr("Kept as rows:"), tr("Leave them out"))
+        } else {
+            (tr("Left out above the column names:"), tr("Keep them as rows"))
+        };
+        let mut change = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 7.0;
+            ui.label(widgets::text(icons::INFO, 13.0, 400.0, t.accent));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                change = widgets::quiet(ui, t, "", other).clicked();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let line = format!("{words} {}", titles.join(" · ").replace('\n', " "));
+                    let label = Label::new(widgets::text(line, 12.5, 400.0, t.muted)).truncate();
+                    ui.add(label).on_hover_text(titles.join("\n"));
+                });
+            });
+        });
+        change
     }
 
     /// The table as she knows it, with the meaning of every column above it.

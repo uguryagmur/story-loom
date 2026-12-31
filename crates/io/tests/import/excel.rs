@@ -1,0 +1,157 @@
+//! Excel workbooks that once lost rows or were too much for the memory.
+
+use super::*;
+
+const TITLE: &[u8] = include_bytes!("title.xlsx");
+
+/// A workbook with one sheet, given as its shared texts, the XML of its rows and merged cells.
+fn xlsx(strings: &[&str], rows: &str, merged: &str) -> Vec<u8> {
+    let strings: String = strings.iter().map(|s| format!("<si><t>{s}</t></si>")).collect();
+    let sheet =
+        format!("<worksheet><sheetData>{rows}</sheetData><mergeCells>{merged}</mergeCells></worksheet>");
+    workbook(&format!("<sst>{strings}</sst>"), &sheet)
+}
+fn workbook(strings: &str, sheet: &str) -> Vec<u8> {
+    const KIND: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let link = |kind: &str, to: &str| {
+        format!("<Relationships><Relationship Id='r1' Type='{KIND}/{kind}' Target='{to}'/></Relationships>")
+    };
+    let book = format!(
+        "<workbook xmlns:r='{KIND}'><sheets><sheet name='Sayfa1' sheetId='1' r:id='r1'/></sheets></workbook>"
+    );
+    zip(&[
+        ("_rels/.rels", link("officeDocument", "xl/workbook.xml").as_bytes()),
+        ("xl/workbook.xml", book.as_bytes()),
+        ("xl/_rels/workbook.xml.rels", link("worksheet", "worksheets/sheet1.xml").as_bytes()),
+        ("xl/sharedStrings.xml", strings.as_bytes()),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ])
+}
+fn cell(at: &str, text: &str) -> String {
+    format!("<c r='{at}' t='inlineStr'><is><t>{text}</t></is></c>")
+}
+/// Rows with these cells from A on; an empty text is no cell.
+fn rows(rows: &[&[&str]]) -> String {
+    let line = |(i, r): (usize, &&[&str])| {
+        let cells = r.iter().zip('A'..).filter(|c| !c.0.is_empty());
+        let cells: String = cells.map(|(t, c)| cell(&format!("{c}{}", i + 1), t)).collect();
+        format!("<row r='{}'>{cells}</row>", i + 1)
+    };
+    rows.iter().enumerate().map(line).collect()
+}
+fn table(lines: &[&[&str]]) -> (Sheet, Vec<String>) {
+    let mut book = read_xlsx(&xlsx(&[], &rows(lines), "")).unwrap();
+    (book.sheets.remove(0), book.left_out.remove(0))
+}
+fn too_big(bytes: &[u8]) -> bool {
+    read_xlsx(bytes).is_err_and(|e| e.to_string().contains("too big"))
+}
+/// "XFD" for 16383.
+fn letters(mut n: usize) -> String {
+    let mut out = String::new();
+    loop {
+        out.insert(0, char::from(b'A' + (n % 26) as u8));
+        if n < 26 {
+            return out;
+        }
+        n = n / 26 - 1;
+    }
+}
+
+#[test]
+fn names_above_the_first_wide_row_are_kept() {
+    let (sheet, left_out) = table(&[&["Ayşe"], &["Mehmet"], &["Zeynep", "doktor"]]);
+    assert_eq!(sheet.header, ["Column A", "Column B"]);
+    assert_eq!(sheet.rows, [["Ayşe", ""], ["Mehmet", ""], ["Zeynep", "doktor"]]);
+    assert!(left_out.is_empty());
+    // Many notes in one column, and names of columns only far below.
+    let mut notes = vec![["Bir not.", ""]; 149];
+    notes.push(["Ad", "Yaş"]);
+    let notes: Vec<&[&str]> = notes.iter().map(|r| &r[..]).collect();
+    let (sheet, left_out) = table(&notes);
+    assert_eq!((sheet.rows.len(), left_out.len()), (150, 0));
+}
+
+#[test]
+fn a_first_row_that_may_be_a_person_is_kept() {
+    let (sheet, _) = table(&[&["Ayşe", "ressam"], &["Mehmet", "doktor"]]);
+    assert_eq!(sheet.header, ["Column A", "Column B"]);
+    assert_eq!(sheet.rows, [["Ayşe", "ressam"], ["Mehmet", "doktor"]]);
+}
+
+#[test]
+fn a_title_above_the_column_names_is_left_out_and_said() {
+    let (sheet, left_out) = table(&[&[], &["Tuz Yolu – Karakterler"], &[], &["Ad", "Yaş"], &["Işıl", "42"]]);
+    assert_eq!(
+        (sheet.header, sheet.rows),
+        (vec!["Ad".into(), "Yaş".into()], vec![vec!["Işıl".into(), "42".into()]])
+    );
+    assert_eq!(left_out, ["Tuz Yolu – Karakterler"]);
+    let book = read_xlsx(TITLE).unwrap();
+    assert_eq!(
+        (&book.sheets[0].header[..], book.sheets[0].rows.len()),
+        (&["Ad", "Yaş", "Meslek"].map(String::from)[..], 2)
+    );
+    assert!(book.left_out[0].len() == 1 && book.left_out[0][0].starts_with("Tuz Yolu – Karakterler ve"));
+    let (sheet, left_out) = table(&[&["Kahraman", "Meslek", "Göz rengi"], &["Işıl", "ressam", "ela"]]);
+    assert_eq!((sheet.header[0].as_str(), sheet.rows.len(), left_out.len()), ("Kahraman", 1, 0));
+}
+
+#[test]
+fn a_sheet_with_hundreds_of_merged_cells_is_read() {
+    let mut lines = vec![vec!["Bölüm".to_owned(), "Sahne".into()]];
+    let mut merged = String::new();
+    for i in 0..200 {
+        let row = 2 + i * 3;
+        lines.push(vec![format!("Bölüm {i}"), "a".into()]);
+        lines.extend([vec![String::new(), "b".into()], vec![String::new(), "c".into()]]);
+        merged += &format!("<mergeCell ref='A{row}:A{}'/>", row + 2);
+    }
+    let lines: Vec<Vec<&str>> = lines.iter().map(|r| r.iter().map(String::as_str).collect()).collect();
+    let lines: Vec<&[&str]> = lines.iter().map(|r| &r[..]).collect();
+    let sheet = read_xlsx(&xlsx(&[], &rows(&lines), &merged)).unwrap().sheets.remove(0);
+    assert_eq!(sheet.rows.len(), 600);
+    for (i, r) in sheet.rows.iter().enumerate() {
+        assert_eq!(r[0], format!("Bölüm {}", i / 3));
+    }
+}
+
+#[test]
+fn text_that_many_cells_share_does_not_fill_the_memory() {
+    let long = "x".repeat(1 << 20);
+    let cells: String =
+        (1..=150).map(|r| format!("<row r='{r}'><c r='A{r}' t='s'><v>0</v></c></row>")).collect();
+    assert!(too_big(&xlsx(&[&long], &cells, "")));
+    let below: String =
+        (2..=150).map(|r| format!("<row r='{r}'>{}</row>", cell(&format!("B{r}"), "b"))).collect();
+    let first = format!("<row r='1'>{}</row>", cell("A1", &long));
+    assert!(too_big(&xlsx(&[], &(first + &below), "<mergeCell ref='A1:A1048576'/>")));
+}
+
+#[test]
+fn endless_merged_cells_do_not_hang() {
+    let lines: String =
+        (1..=3000).map(|r| format!("<row r='{r}'>{}</row>", cell(&format!("A{r}"), "a"))).collect();
+    assert!(too_big(&xlsx(&[], &lines, &"<mergeCell ref='A1:A1048576'/>".repeat(3000))));
+}
+
+#[test]
+fn a_few_cells_far_apart_do_not_fill_the_memory() {
+    let diagonal: String = (0..3000)
+        .map(|i| format!("<row r='{0}'>{1}</row>", i + 1, cell(&format!("{}{}", letters(i), i + 1), "a")))
+        .collect();
+    assert!(too_big(&xlsx(&[], &diagonal, "")));
+}
+
+#[test]
+fn a_workbook_that_ends_in_the_middle_is_an_error() {
+    let strings = "<sst><si><t>Işıl</t></si></sst>";
+    let sheet = "<worksheet><sheetData><row r='1'><c r='A1' t='s'><v>0</v></c></row></sheetData>";
+    assert_eq!(read_xlsx(&workbook(strings, sheet)).unwrap().sheets[0].rows, [["Işıl"]]);
+    for (cut, _) in sheet.char_indices() {
+        assert!(read_xlsx(&workbook(strings, &sheet[..cut])).is_err(), "{}", &sheet[..cut]);
+    }
+    for (cut, _) in strings.char_indices() {
+        assert!(read_xlsx(&workbook(&strings[..cut], sheet)).is_err(), "{}", &strings[..cut]);
+    }
+}

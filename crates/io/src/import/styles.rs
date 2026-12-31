@@ -1,11 +1,11 @@
 //! Formatting of a Word document: properties of runs and paragraphs, styles and lists.
 
-use super::archive::damaged;
+use super::docx::parts::Xml;
 use super::words::fold;
 use crate::IoError;
 use loom_core::{Format, Highlight, ParaKind, Style as Look};
 use quick_xml::{
-    Reader, XmlVersion,
+    XmlVersion,
     events::{BytesStart, Event},
 };
 use std::collections::HashMap;
@@ -315,7 +315,10 @@ impl Lists {
                     lists.extend(list.map(|l| (l, levels)));
                 }
                 "lvl" if !shape.is_empty() => {
-                    shapes.entry(shape.clone()).or_default().push(ListLevel::default());
+                    let levels = shapes.entry(shape.clone()).or_default();
+                    // Every list gets a copy, so there must be no more than Word has.
+                    levels.truncate(8);
+                    levels.push(ListLevel::default());
                 }
                 "numFmt" | "lvlText" => {
                     let Some(level) = shapes.get_mut(&shape).and_then(|s| s.last_mut()) else { return };
@@ -346,17 +349,16 @@ impl Lists {
 
 /// Calls `f(local name, element, true)` at the start and `f(.., false)` at the end of every element.
 fn each_element(xml: &str, mut f: impl FnMut(&str, &BytesStart, bool)) -> Result<(), IoError> {
-    let mut reader = Reader::from_str(xml);
-    reader.config_mut().expand_empty_elements = true;
+    let mut xml = Xml::new(xml);
     let nothing = BytesStart::new("end");
-    loop {
-        match reader.read_event().map_err(damaged)? {
+    while let Some(event) = xml.event()? {
+        match event {
             Event::Start(e) => f(e.local_name().as_ref(), &e, true),
             Event::End(e) => f(e.local_name().as_ref(), &nothing, false),
-            Event::Eof => return Ok(()),
             _ => {}
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -396,6 +398,18 @@ mod tests {
         ] {
             assert_eq!(colour(hex), h, "{hex}");
         }
+    }
+
+    #[test]
+    fn lists_have_nine_levels() {
+        let level = |f: &str| format!("<w:lvl><w:numFmt w:val='{f}'/></w:lvl>");
+        let levels = level("bullet") + &level("decimal").repeat(1000);
+        let xml = format!(
+            "<w:numbering><w:abstractNum w:abstractNumId='0'>{levels}</w:abstractNum>\
+             <w:num w:numId='5'><w:abstractNumId w:val='0'/></w:num></w:numbering>"
+        );
+        let lists = Lists::parse(&xml).unwrap();
+        assert_eq!((lists.0[&5].len(), lists.0[&5][0].kind), (9, ParaKind::Bullet));
     }
 
     #[test]

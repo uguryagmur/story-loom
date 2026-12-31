@@ -1,6 +1,11 @@
 //! Whole files, from bytes to a book. The files in `import/` were made with LibreOffice; tricky
 //! documents are built here as Word would write them.
 
+#[path = "import/excel.rs"]
+mod excel;
+#[path = "import/word.rs"]
+mod word;
+
 use loom_core::{Align, Book, CommentId, Highlight, Language, Para, ParaKind, SheetKind, Style};
 use loom_io::import::*;
 use std::io::{Cursor, Read, Write};

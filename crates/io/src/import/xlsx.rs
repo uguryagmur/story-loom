@@ -1,6 +1,6 @@
 //! Character notes and plot maps kept in Excel.
 
-use super::archive::{Archive, damaged, too_big};
+use super::archive::{Archive, Budget, damaged};
 use super::dates::{self, Moment};
 use super::words::{self, fold, squeeze};
 use crate::IoError;
@@ -8,11 +8,16 @@ use calamine::{Data, DataRef, Reader, SheetType, Xlsx};
 use loom_core::SheetKind;
 use std::{collections::BTreeMap, io::Cursor};
 
-const MAX_CELLS: usize = 2_000_000;
+/// What a cell takes besides its text.
+const CELL: usize = 32;
+/// More lines than this above the column names are notes and no title.
+const MAX_TITLES: usize = 5;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Workbook {
     pub sheets: Vec<Sheet>,
+    /// For every sheet the lines above the column names that are not among its rows.
+    pub left_out: Vec<Vec<String>>,
 }
 /// One worksheet as text. The first row holds the column names; empty rows are gone.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -70,16 +75,20 @@ pub fn read_xlsx(bytes: &[u8]) -> Result<Workbook, IoError> {
         .filter(|s| s.typ == SheetType::WorkSheet)
         .map(|s| s.name.clone())
         .collect();
-    let mut left = MAX_CELLS;
+    let mut budget = Budget::default();
     let mut grids = vec![];
     for name in names {
         let mut cells: Vec<((u32, u32), Data)> = vec![];
         let mut reader = book.worksheet_cells_reader(&name).map_err(damaged)?;
         while let Some(cell) = reader.next_cell().map_err(damaged)? {
-            if !matches!(cell.get_value(), DataRef::Empty) {
-                left = left.checked_sub(1).ok_or_else(too_big)?;
-                cells.push((cell.get_position(), cell.get_value().clone().into()));
-            }
+            let text = match cell.get_value() {
+                DataRef::Empty => continue,
+                DataRef::String(s) => s.len(),
+                DataRef::SharedString(s) => s.len(),
+                _ => 0,
+            };
+            budget.take(CELL + text)?;
+            cells.push((cell.get_position(), cell.get_value().clone().into()));
         }
         drop(reader);
         grids.push((name, cells));
@@ -105,13 +114,20 @@ pub fn read_xlsx(bytes: &[u8]) -> Result<Workbook, IoError> {
         }
         // A cell merged over several rows counts for each of them.
         for m in book.merge_cells_by_sheet_name(&name).map_err(damaged)? {
-            let Some(value) = rows.get(&m.start.0).and_then(|r| r.get(&m.start.1)).cloned() else { continue };
+            let Some(value) = rows.get(&m.start.0).and_then(|r| r.get(&m.start.1)) else { continue };
             let below: Vec<u32> = rows.range(m.start.0..=m.end.0).skip(1).map(|r| *r.0).collect();
+            if below.is_empty() {
+                continue;
+            }
+            let value = value.clone();
             for row in below {
+                budget.take(CELL + value.len())?;
                 rows.entry(row).or_default().insert(m.start.1, value.clone());
             }
         }
-        out.sheets.push(table(name, rows));
+        let (sheet, left_out) = table(name, rows, &mut budget)?;
+        out.sheets.push(sheet);
+        out.left_out.push(left_out);
     }
     Ok(out)
 }
@@ -149,35 +165,57 @@ fn cell_text(value: &Data, code: Option<&str>, turkish: bool) -> String {
     }
 }
 
-fn table(name: String, rows: BTreeMap<u32, BTreeMap<u32, String>>) -> Sheet {
-    // The first row with two cells holds the names; titles above it are not part of the table.
-    let narrow = rows.values().all(|r| r.len() < 2);
-    let mut rows = rows.into_values().skip_while(|r| !narrow && r.len() < 2).peekable();
-    let is_header = rows.peek().is_some_and(looks_like_header);
-    let names = if is_header { rows.next().unwrap_or_default() } else { BTreeMap::new() };
-    let rows: Vec<_> = rows.collect();
+/// The sheet, and the lines above its column names.
+fn table(
+    name: String,
+    rows: BTreeMap<u32, BTreeMap<u32, String>>,
+    budget: &mut Budget,
+) -> Result<(Sheet, Vec<String>), IoError> {
+    let mut rows: Vec<BTreeMap<u32, String>> = rows.into_values().collect();
+    // A title above the table is not part of it, but only names that are known show where it starts.
+    let above = rows.iter().take_while(|r| r.len() < 2).count();
+    let is_title = above <= MAX_TITLES && rows.get(above).is_some_and(has_known_name);
+    let left_out = rows.drain(..if is_title { above } else { 0 }).flat_map(BTreeMap::into_values).collect();
+    let names = if starts_with_names(&rows) { rows.remove(0) } else { BTreeMap::new() };
     let mut columns: Vec<u32> = rows.iter().chain([&names]).flat_map(|r| r.keys().copied()).collect();
     columns.sort_unstable();
     columns.dedup();
+    budget.take(columns.len().saturating_mul(rows.len()).saturating_mul(CELL))?;
     let header = columns
         .iter()
         .map(|c| names.get(c).map_or_else(|| format!("Column {}", letters(*c)), |n| squeeze(n)))
         .collect();
     let cells =
         |mut r: BTreeMap<u32, String>| columns.iter().map(|c| r.remove(c).unwrap_or_default()).collect();
-    Sheet { name, header, rows: rows.into_iter().map(cells).collect() }
+    Ok((Sheet { name, header, rows: rows.into_iter().map(cells).collect() }, left_out))
 }
 
-/// Column names are short, different from each other and no numbers.
-fn looks_like_header(row: &BTreeMap<u32, String>) -> bool {
-    if row.values().any(|v| meaning(v).is_some()) {
+fn has_known_name(row: &BTreeMap<u32, String>) -> bool {
+    row.values().any(|v| meaning(v).is_some() || DETAILS.split('|').any(|d| d == plain(v)))
+}
+
+/// Whether the first row holds the names of the columns. In doubt it is a row like the others,
+/// because "Ayşe | painter" must not be lost.
+fn starts_with_names(rows: &[BTreeMap<u32, String>]) -> bool {
+    let Some((first, below)) = rows.split_first() else { return false };
+    if has_known_name(first) {
         return true;
     }
-    let mut seen = std::collections::BTreeSet::new();
-    let name = |v: &String| {
+    // Names are short, different from each other and no numbers.
+    let like_a_name = |v: &String| {
         v.chars().count() <= 40 && !v.contains('\n') && !v.ends_with('.') && dates::key(v, false).is_none()
     };
-    row.len() > 1 && row.values().all(|v| name(v) && seen.insert(fold(v)))
+    let mut seen = std::collections::BTreeSet::new();
+    if first.len() < 2 || !first.values().all(|v| like_a_name(v) && seen.insert(fold(v))) {
+        return false;
+    }
+    // A plot map has nothing in its corner.
+    let corner = below.iter().filter_map(|r| r.keys().next()).min() < first.keys().next();
+    let holds_no_names = |c: &u32| {
+        let mut values = below.iter().filter_map(|r| r.get(c));
+        values.clone().count() > 2 && !values.any(like_a_name)
+    };
+    !below.is_empty() && (corner || first.keys().any(holds_no_names))
 }
 
 /// Name of a column in Excel: A, B, .., Z, AA.
@@ -192,12 +230,23 @@ fn letters(mut n: u32) -> String {
     }
 }
 
+/// A column name for comparing: folded, without signs and without the number at the end.
+fn plain(name: &str) -> String {
+    let words: Vec<String> = words::tokens(name).into_iter().map(|t| t.word).collect();
+    words.join(" ").trim_end_matches([' ', '1', '2', '3']).into()
+}
+
+/// Other names of columns that authors use in tables of characters.
+const DETAILS: &str = "age|birthday|date of birth|occupation|job|profession|role|gender|eyes|eye color|eye colour|hair|\
+    hair color|hair colour|height|weight|nickname|personality|appearance|background|backstory|goal|\
+    goals|motivation|fears|strengths|weaknesses|relationships|family|yas|yasi|dogum tarihi|\
+    dogum yeri|dogum gunu|meslek|meslegi|rol|rolu|cinsiyet|goz rengi|sac rengi|kilo|takma ad|lakap|\
+    kisilik|ozellikler|gorunum|fiziksel ozellikler|gecmis|gecmisi|amac|amaci|motivasyon|korkulari|\
+    guclu yonleri|zayif yonleri|iliskiler|aile";
+
 /// What a column name means in a table of scenes.
 fn meaning(name: &str) -> Option<Column> {
-    let words: Vec<String> = words::tokens(name).into_iter().map(|t| t.word).collect();
-    let name = words.join(" ");
-    let name = name.trim_end_matches([' ', '1', '2', '3']);
-    Some(match name {
+    Some(match plain(name).as_str() {
         "name" | "names" | "full name" | "first name" | "last name" | "surname" | "ad" | "adi" | "isim"
         | "ismi" | "ad soyad" | "adi soyadi" | "soyad" | "soyadi" | "title" | "baslik" | "character"
         | "character name" | "karakter" | "karakter adi" | "karakterin adi" | "kisi" | "scene"
@@ -372,7 +421,7 @@ mod tests {
             let cells = r.iter().enumerate().filter(|c| !c.1.is_empty());
             (i as u32, cells.map(|(c, v)| (c as u32, (*v).to_owned())).collect())
         });
-        table(name.into(), rows.collect())
+        table(name.into(), rows.collect(), &mut Budget::default()).unwrap().0
     }
     fn field(s: &str) -> Column {
         Field(s.into())
