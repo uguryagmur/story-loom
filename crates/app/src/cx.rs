@@ -3,8 +3,9 @@
 use crate::{images::Images, prefs::Prefs, theme::Theme};
 use loom_core::{Book, Counts, History, MapId, NodeId, SheetId, TextRef, moment::Order};
 use loom_spell::Speller;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum View {
     #[default]
     Write,
@@ -29,6 +30,8 @@ pub struct Nav {
     /// Hides everything but the page.
     pub focus: bool,
     pub playhead: Playhead,
+    /// Words written minus words deleted since the book was opened.
+    pub written: i64,
 }
 
 /// The moment shown by timeline, chart and map together.
@@ -55,8 +58,16 @@ pub enum Command {
     Find,
     Palette,
     Settings,
+    /// Adds, changes or removes the password of the book.
     Password,
+    /// Kept versions of scenes.
     Snapshots(Option<NodeId>),
+    /// Backups of the whole book.
+    Versions,
+    /// The sheet with all shortcuts.
+    Shortcuts,
+    NewBook,
+    OpenBook,
     CloseBook,
     Undo,
     Redo,

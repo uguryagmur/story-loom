@@ -1,9 +1,23 @@
-//! One open book: the book itself, its undo history and its file.
+//! One open book: the book itself, its undo history, its file and when it is saved.
 
-use crate::{cx::Nav, images::Images};
-use loom_core::{Book, Counts, History, store::Saver};
+use crate::{clock, cx::Nav, images::Images};
+use loom_core::{
+    Book, Counts, History, progress,
+    store::{Backups, BookFile, Key, Saver, StoreError},
+};
 use loom_spell::Speller;
 use std::path::PathBuf;
+
+/// Seconds without a change after which the book is saved.
+const PAUSE: f64 = 2.0;
+/// The longest time in seconds a change stays unsaved while the author goes on.
+const LONGEST: f64 = 10.0;
+/// Seconds until a failed save is tried again.
+const RETRY: f64 = 10.0;
+
+/// Changes that count as writing, by their name in the undo history. Everything else, such as
+/// import, paste, restored versions and moved or deleted scenes, moves words but writes none.
+const WRITING: [&str; 4] = ["typing", "deleting", "smart punctuation", "spelling"];
 
 pub struct Session {
     pub book: Book,
@@ -17,25 +31,255 @@ pub struct Session {
     /// `None` only in tests and screenshots.
     pub saver: Option<Saver>,
     pub path: Option<PathBuf>,
+    /// The key of a book with a password, to give it to copies and backups.
+    pub key: Option<Key>,
+    /// Why the last save failed; `None` once a save has worked.
+    pub problem: Option<StoreError>,
+    /// Why the last backup failed.
+    pub backup_problem: Option<String>,
+    timer: Timer,
+    /// Words of the book and the revision they were counted at.
+    words: usize,
+    counted: u64,
+    /// The last minute that was added to the writing time.
+    minute: String,
+}
+
+/// What came back from the background since the last look.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct News {
+    pub saved: bool,
+    pub failed: bool,
+    /// A backup failed for the first time.
+    pub no_backup: bool,
+}
+
+/// Decides when to save. All times are in seconds.
+#[derive(Default)]
+struct Timer {
+    seen: u64,
+    /// The revision that was last given to the saver.
+    asked: u64,
+    first_change: f64,
+    last_change: f64,
+    retry: Option<f64>,
+}
+
+impl Timer {
+    fn look(&mut self, revision: u64, now: f64) {
+        if revision != self.seen {
+            if self.seen == self.asked {
+                self.first_change = now;
+            }
+            (self.seen, self.last_change) = (revision, now);
+        }
+    }
+    /// Seconds until the next save; `None` if there is nothing to save.
+    fn wait(&self, now: f64) -> Option<f64> {
+        let changed = self.seen != self.asked;
+        let due = changed.then_some((self.last_change + PAUSE).min(self.first_change + LONGEST));
+        self.retry.or(due).map(|at| at - now)
+    }
 }
 
 impl Session {
     pub fn new(book: Book, path: Option<PathBuf>, saver: Option<Saver>) -> Self {
         let nav = Nav { node: book.scenes().first().copied(), ..Nav::default() };
+        let mut counts = Counts::default();
         Self {
             speller: Speller::new(book.language),
+            words: counts.total(&book),
             book,
             history: History::default(),
             revision: 0,
             saved: 0,
-            counts: Counts::default(),
+            counts,
             images: Images::default(),
             nav,
             saver,
             path,
+            key: None,
+            problem: None,
+            backup_problem: None,
+            timer: Timer::default(),
+            counted: 0,
+            minute: String::new(),
         }
     }
+    /// A book with its file. `notify` is called from another thread when a save is done.
+    pub fn open(
+        book: Book,
+        file: BookFile,
+        backups: Option<Backups>,
+        notify: impl Fn() + Send + 'static,
+    ) -> Self {
+        let (path, key) = (file.path().to_owned(), file.key.clone());
+        let saver = Saver::new(file, backups, notify);
+        Self { key, ..Self::new(book, Some(path), Some(saver)) }
+    }
+
     pub fn unsaved(&self) -> bool {
         self.revision != self.saved
+    }
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    // --- saving ----------------------------------------------------------------------------
+
+    /// Collects finished saves and starts the next one when it is time.
+    pub fn tick(&mut self, now: f64) -> News {
+        let mut news = News::default();
+        while let Some(done) = self.saver.as_ref().and_then(Saver::poll) {
+            match done.result {
+                Ok(()) => {
+                    self.saved = self.saved.max(done.revision);
+                    (self.problem, self.timer.retry) = (None, None);
+                    news = News { saved: true, failed: false, ..news };
+                }
+                Err(e) => {
+                    // Waiting does not help against another version of the file.
+                    let retry = !matches!(e, StoreError::ChangedOutside);
+                    self.timer.retry = retry.then_some(now + RETRY);
+                    self.problem = Some(e);
+                    news.failed = true;
+                }
+            }
+            news.no_backup |= done.backup_error.is_some() && self.backup_problem.is_none();
+            self.backup_problem = done.backup_error;
+        }
+        self.timer.look(self.revision, now);
+        if self.next_save(now).is_some_and(|wait| wait <= 0.0) {
+            self.save(false);
+        }
+        news
+    }
+    /// Seconds until the next save, if one is planned.
+    pub fn next_save(&self, now: f64) -> Option<f64> {
+        self.saver.as_ref().and_then(|_| self.timer.wait(now))
+    }
+    /// Saves without waiting, unless that is happening already or there is nothing to save.
+    pub fn save_now(&mut self) {
+        if self.unsaved() && (self.timer.asked != self.revision || self.problem.is_some()) {
+            self.save(false);
+        }
+    }
+    /// Saves although the file was changed outside. The other version is kept beside it.
+    pub fn save_over(&mut self) {
+        self.save(true);
+    }
+    fn save(&mut self, over: bool) {
+        let Some(saver) = &self.saver else { return };
+        self.timer.seen = self.revision;
+        self.timer.asked = self.revision;
+        self.timer.retry = None;
+        if over {
+            saver.save_over(self.book.clone(), self.revision);
+        } else {
+            saver.save(self.book.clone(), self.revision);
+        }
+    }
+
+    /// Saves with another password from now on. Returns the revision that has it.
+    pub fn set_key(&mut self, key: Option<Key>) -> u64 {
+        self.key.clone_from(&key);
+        if let Some(saver) = &self.saver {
+            saver.set_key(key);
+        }
+        // A save that is under way still has the old key: only a newer revision proves the change.
+        self.revision += 1;
+        self.counted = self.revision;
+        self.save(false);
+        self.revision
+    }
+    /// Goes on in another file that holds the book as it was at `revision`.
+    pub fn move_to(&mut self, path: PathBuf, saver: Saver, revision: u64) {
+        (self.path, self.saver) = (Some(path), Some(saver));
+        (self.saved, self.timer.asked) = (revision, revision);
+        (self.problem, self.timer.retry) = (None, None);
+    }
+
+    // --- the writing record ----------------------------------------------------------------
+
+    /// Notes the words and the time of a change in the history of the day. `label` is the name
+    /// of the change in the undo history. The record is saved together with the change.
+    pub fn count(&mut self, label: Option<&'static str>) {
+        if self.counted == self.revision {
+            return;
+        }
+        self.counted = self.revision;
+        let words = self.counts.total(&self.book);
+        let before = std::mem::replace(&mut self.words, words);
+        let now = clock::now();
+        let today = clock::today();
+        if label.is_some_and(|l| WRITING.contains(&l)) {
+            progress::record(&mut self.book, &today, before, words);
+            self.nav.written += words as i64 - before as i64;
+        }
+        if self.minute != now {
+            progress::add_minutes(&mut self.book, &today, 1);
+            self.minute = now;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_core::{Day, Language};
+
+    /// Changes at these times, then the times of the saves until `end`, in tenths of a second.
+    fn saves(changes: &[u32], end: u32) -> Vec<u32> {
+        let (mut timer, mut revision, mut out) = (Timer::default(), 0, vec![]);
+        for tenth in 0..end {
+            let now = f64::from(tenth) / 10.0;
+            revision += u64::from(changes.contains(&tenth));
+            timer.look(revision, now);
+            if timer.wait(now).is_some_and(|w| w <= 1e-9) {
+                out.push(tenth);
+                timer.asked = revision;
+            }
+        }
+        assert_eq!(timer.wait(1e9), None, "everything is saved");
+        out
+    }
+
+    #[test]
+    fn saves_after_a_pause_and_regularly_while_typing() {
+        assert_eq!(saves(&[], 500), [0; 0]);
+        assert_eq!(saves(&[10], 500), [30]);
+        assert_eq!(saves(&[10, 20, 35], 500), [55]);
+        let typing: Vec<u32> = (100..=400).collect();
+        assert_eq!(saves(&typing, 500), [200, 301, 402], "every ten seconds, then at the end");
+    }
+
+    #[test]
+    fn a_failed_save_is_tried_again() {
+        let mut timer = Timer { retry: Some(15.0), ..Timer::default() };
+        timer.look(1, 6.0);
+        assert_eq!(timer.wait(6.0), Some(9.0));
+        assert_eq!(timer.wait(16.0), Some(-1.0));
+    }
+
+    #[test]
+    fn only_writing_counts_as_writing() {
+        clock::fix("2027-03-04T09:30");
+        let mut s = Session::new(Book::new("", "", Language::Turkish), None, None);
+        let scene = s.book.scenes()[0];
+        let change = |s: &mut Session, text: &str, label| {
+            s.book.node_mut(scene).text = text.into();
+            s.revision += 1;
+            s.count(Some(label));
+        };
+        change(&mut s, "bir iki üç", "typing");
+        change(&mut s, "bir iki üç dört beş altı yedi", "import");
+        change(&mut s, "bir iki üç dört beş altı", "deleting");
+        assert_eq!(s.book.days["2027-03-04"], Day { net: 2, added: 3, minutes: 1 });
+        assert_eq!((s.nav.written, s.words()), (2, 6));
+        clock::fix("2027-03-05T00:01");
+        change(&mut s, "bir", "paste");
+        assert_eq!(s.book.days["2027-03-05"], Day { net: 0, added: 0, minutes: 1 });
+        s.count(Some("typing"));
+        assert_eq!(s.book.days.len(), 2, "nothing changed since");
     }
 }

@@ -1,17 +1,36 @@
-//! The window: navigation rail, top bar and the current view.
+//! The window: navigation rail, top bar and the current view. What happens to book files is in
+//! `files`, the questions about them are in `prompts`.
+
+mod bars;
+mod files;
+mod jobs;
+mod keys;
+pub mod names;
+mod prompts;
+
+pub use files::{Pick, Places};
+pub use jobs::{Fresh, Source};
+pub use prompts::{Answer, day_name, explain};
 
 use crate::{
     cx::{Command, Cx, View},
-    dialogs::Dialogs,
-    i18n::tr,
-    icons,
+    dialogs::{
+        Dialog, Dialogs,
+        settings::{On, Shell},
+    },
+    guard::Guard,
     prefs::Prefs,
     session::Session,
-    theme::{self, BRAND_GOLD, BRAND_GREEN, Theme, ThemeKind},
+    theme::{self, Theme, ThemeKind},
     views::{Views, home},
     widgets,
 };
 use eframe::egui::*;
+use files::Then;
+use jobs::Job;
+use loom_core::TextRef;
+use prompts::Prompt;
+use std::{collections::BTreeSet, path::PathBuf};
 
 pub struct App {
     pub prefs: Prefs,
@@ -20,34 +39,128 @@ pub struct App {
     dialogs: Dialogs,
     commands: Vec<Command>,
     toast: Option<(String, f64)>,
-    applied: Option<ThemeKind>,
+    applied: Option<(ThemeKind, f32)>,
+    guard: Guard,
+
+    places: Places,
+    /// Asks for a file or folder with the dialog of the system. Tests answer themselves.
+    pub pick: Box<dyn FnMut(Pick) -> Option<PathBuf>>,
+    prompt: Option<Prompt>,
+    jobs: Vec<Job>,
+    /// What comes after the open book is saved and closed.
+    leaving: Option<Then>,
+    /// The first revision that is saved with a new password; then the backups get it, too.
+    new_key: Option<u64>,
+    /// She was asked about a version from outside and has not decided.
+    undecided: bool,
+    /// Books of the list whose files are gone.
+    missing: BTreeSet<PathBuf>,
+    /// The settings as they are on disk, and when they were first seen to differ.
+    stored: Prefs,
+    changed: Option<f64>,
 }
 
 impl App {
+    /// Without a place on this computer: no settings and no backups are written.
     pub fn new(ctx: &Context, prefs: Prefs, session: Option<Session>) -> Self {
+        Self { session, ..Self::start(ctx, prefs, Places::nowhere(), Guard::Unavailable) }
+    }
+    pub fn start(ctx: &Context, prefs: Prefs, places: Places, guard: Guard) -> Self {
         theme::install_fonts(ctx);
+        let look = Job::start(ctx, None, jobs::missing(&prefs)).harmless();
         Self {
+            stored: prefs.clone(),
             prefs,
-            session,
+            session: None,
             views: Views::default(),
             dialogs: Dialogs::default(),
             commands: vec![],
             toast: None,
             applied: None,
+            guard,
+            places,
+            pick: Box::new(files::ask_system),
+            prompt: None,
+            jobs: vec![look],
+            leaving: None,
+            new_key: None,
+            undecided: false,
+            missing: BTreeSet::new(),
+            changed: None,
         }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
         let t = Theme::of(self.prefs.theme);
-        if self.applied != Some(t.kind) {
-            t.apply(ui.ctx());
-            self.applied = Some(t.kind);
+        self.apply_look(&ctx, &t);
+        self.watch_window(&ctx);
+        self.keys_before(&ctx);
+        match self.session {
+            Some(_) => self.book(ui, &t),
+            None => self.home(ui, &t),
         }
-        let Some(session) = &mut self.session else {
-            CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
-                home::ui(ui, &t, &mut self.prefs, &mut self.commands);
-            });
-            return self.run_commands(ui.ctx());
+        self.keys_after(&ctx);
+        if let Some(s) = &mut self.session {
+            s.count(s.history.undo_label());
+        }
+        self.run_commands(&ctx);
+        self.look_after_files(&ctx);
+        self.show_prompt(&ctx, &t);
+        self.show_waiting(&ctx, &t);
+        self.show_toast(&ctx, &t);
+        self.store_prefs(&ctx);
+    }
+
+    fn apply_look(&mut self, ctx: &Context, t: &Theme) {
+        let zoom = ctx.zoom_factor();
+        let (kind, scale) = self.applied.unwrap_or((t.kind, 1.0));
+        if self.applied.is_none() || kind != t.kind {
+            t.apply(ctx);
+        }
+        if self.prefs.scale != scale {
+            self.prefs.scale =
+                if self.prefs.scale.is_finite() { self.prefs.scale.clamp(0.6, 2.5) } else { 1.0 };
+            ctx.set_zoom_factor(self.prefs.scale);
+        } else if self.applied.is_some() && zoom != scale && ctx.options(|o| o.zoom_with_keyboard) {
+            // Cmd + and Cmd - are handled by egui itself.
+            self.prefs.scale = zoom;
+        }
+        self.applied = Some((t.kind, self.prefs.scale));
+    }
+
+    fn home(&mut self, ui: &mut Ui, t: &Theme) {
+        let ctx = ui.ctx().clone();
+        let action = CentralPanel::no_frame()
+            .frame(Frame::new().fill(t.bg))
+            .show(ui, |ui| home::ui(ui, t, &self.prefs, &self.missing))
+            .inner;
+        if let Some(action) = action {
+            self.act(&ctx, action);
+        }
+        if let Some(Dialog::Settings(d)) = &mut self.dialogs.open {
+            let backups = self.places.backups().map(|b| b.dir);
+            let shell = Shell { backups: backups.as_deref(), guard: Some(self.guard), ..Shell::default() };
+            let mut on = On::Home { prefs: &mut self.prefs, commands: &mut self.commands };
+            if !d.ui(&ctx, &mut on, &shell) {
+                self.dialogs.open = None;
+            }
+        }
+    }
+
+    fn book(&mut self, ui: &mut Ui, t: &Theme) {
+        let Some(session) = &mut self.session else { return };
+        let ctx = ui.ctx().clone();
+        let state = bars::SaveState::of(session);
+        let backups = self.places.backups().map(|b| b.dir);
+        let backup_problem = session.backup_problem.clone();
+        let path = session.path.clone();
+        let shell = Shell {
+            path: path.as_deref(),
+            locked: session.key.is_some(),
+            backups: backups.as_deref(),
+            backup_problem: backup_problem.as_deref(),
+            guard: Some(self.guard),
         };
         let mut cx = Cx {
             book: &mut session.book,
@@ -57,60 +170,105 @@ impl App {
             images: &mut session.images,
             speller: &session.speller,
             prefs: &mut self.prefs,
-            theme: t,
+            theme: *t,
             nav: &mut session.nav,
             commands: &mut self.commands,
         };
         if !cx.nav.focus {
-            rail(ui, &mut cx);
-            top_bar(ui, &mut cx, session.saved);
+            bars::rail(ui, &mut cx);
+            if bars::top(ui, &mut cx, &state) {
+                self.prompt = Some(Prompt::for_problem(session.problem.as_ref()));
+            }
         }
         self.dialogs.panel(ui, &mut cx, &mut self.views.write.editor);
         CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| self.views.ui(ui, &mut cx));
-        self.dialogs.ui(ui.ctx(), &mut cx);
-        self.run_commands(ui.ctx());
-        self.show_toast(ui.ctx(), &t);
+        self.dialogs.ui(&ctx, &mut cx, &shell);
+        // The language can also change by undo.
+        if session.speller.language() != session.book.language {
+            session.speller = loom_spell::Speller::new(session.book.language);
+            ctx.request_repaint();
+        }
+        if let Some(request) = self.dialogs.request.take() {
+            self.change_password(&ctx, request);
+        }
     }
 
     fn run_commands(&mut self, ctx: &Context) {
         for command in std::mem::take(&mut self.commands) {
-            if self.session.is_some() && self.dialogs.run(&command) {
+            ctx.request_repaint();
+            if (self.session.is_some() || command == Command::Settings) && self.dialogs.run(&command) {
                 continue;
             }
             match (command, &mut self.session) {
-                (Command::Say(s), _) => self.toast = Some((s, ctx.input(|i| i.time))),
-                (Command::CloseBook, _) => self.session = None,
-                (Command::Undo, Some(s)) => {
-                    if let Some(place) = s.history.undo(&mut s.book, self.views.write.editor.place()) {
-                        self.views.write.editor.restore(place);
-                        s.revision += 1;
+                (Command::Say(s), _) => self.say(ctx, s),
+                (Command::NewBook, _) => self.act(ctx, Action::New { import: false }),
+                (Command::OpenBook, _) => self.act(ctx, Action::Pick),
+                (Command::Shortcuts, _) => self.prompt = Some(Prompt::Shortcuts),
+                (Command::CloseBook, Some(_)) => self.leave(ctx, Then::Home),
+                (Command::SaveNow, Some(s)) => {
+                    self.undecided = false;
+                    if s.unsaved() {
+                        s.save_now();
+                    } else {
+                        self.say(ctx, crate::i18n::tr("Everything is saved."));
                     }
                 }
-                (Command::Redo, Some(s)) => {
-                    if let Some(place) = s.history.redo(&mut s.book, self.views.write.editor.place()) {
-                        self.views.write.editor.restore(place);
-                        s.revision += 1;
+                (Command::Password, Some(s)) => {
+                    let dialog = crate::dialogs::password::Password::new(s.key.is_some());
+                    self.dialogs.open = Some(Dialog::Password(dialog));
+                }
+                (Command::Versions, Some(s)) => {
+                    if let Some(path) = s.path.clone() {
+                        self.act(ctx, Action::Versions(path));
                     }
                 }
+                (Command::Undo, Some(_)) => self.step_back(false),
+                (Command::Redo, Some(_)) => self.step_back(true),
                 (Command::Write(id), Some(s)) => (s.nav.node, s.nav.view) = (Some(id), View::Write),
                 (Command::OpenSheet(id), Some(s)) => (s.nav.sheet, s.nav.view) = (Some(id), View::World),
                 _ => {}
             }
-            ctx.request_repaint();
         }
+    }
+
+    /// Undo and redo. The cursor goes back to where the change was.
+    fn step_back(&mut self, redo: bool) {
+        let Some(s) = &mut self.session else { return };
+        let editor = &mut self.views.write.editor;
+        let label = if redo { s.history.redo_label() } else { s.history.undo_label() };
+        let here = editor.place();
+        let place = if redo { s.history.redo(&mut s.book, here) } else { s.history.undo(&mut s.book, here) };
+        let Some(place) = place else { return };
+        s.revision += 1;
+        s.count(label);
+        // Notes and other pages have editors of their own, which keep their cursor.
+        if let Some((TextRef::Scene(id), _)) = place {
+            let elsewhere = here.is_none_or(|(text, _)| text != TextRef::Scene(id));
+            if elsewhere && s.nav.view == View::Write && s.book.get(id).is_some() && s.book.is_live(id) {
+                s.nav.node = Some(id);
+            }
+            editor.restore(place);
+        }
+    }
+
+    fn say(&mut self, ctx: &Context, message: impl Into<String>) {
+        self.toast = Some((message.into(), ctx.input(|i| i.time)));
     }
 
     fn show_toast(&mut self, ctx: &Context, t: &Theme) {
         let now = ctx.input(|i| i.time);
         let Some((message, since)) = &self.toast else { return };
-        if now - since > 4.0 {
+        // Longer messages stay longer.
+        let stay = 4.0 + message.chars().count() as f64 / 25.0;
+        if now - since > stay {
             self.toast = None;
             return;
         }
         Area::new(Id::unique("toast"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -40.0))
             .order(Order::Foreground)
             .show(ctx, |ui| {
+                ui.set_max_width(520.0);
                 Frame::new()
                     .fill(t.text)
                     .corner_radius(10)
@@ -120,113 +278,37 @@ impl App {
                         ui.label(widgets::text(message, 13.5, 500.0, t.raised));
                     });
             });
-        ctx.request_repaint_after_secs(0.5);
+        ctx.request_repaint_after_secs((stay - (now - since)).max(0.05) as f32);
     }
 }
 
-fn rail(ui: &mut Ui, cx: &mut Cx) {
-    let frame = Frame::new().fill(BRAND_GREEN).inner_margin(Margin::symmetric(8, 12));
-    Panel::left("rail").exact_size(76.0).resizable(false).show_separator_line(false).frame(frame).show(
-        ui,
-        |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            for (view, icon, label) in [
-                (View::Write, icons::PEN_LINE, tr("Write")),
-                (View::Board, icons::LAYOUT_GRID, tr("Board")),
-                (View::Timeline, icons::CHART_GANTT, tr("Timeline")),
-                (View::World, icons::USERS, tr("World")),
-                (View::Relations, icons::WAYPOINTS, tr("Relations")),
-                (View::Map, icons::MAP, tr("Map")),
-                (View::Progress, icons::TARGET, tr("Progress")),
-                (View::Publish, icons::BOOK_UP, tr("Publish")),
-            ] {
-                if rail_button(ui, icon, label, cx.nav.view == view).clicked() {
-                    cx.nav.view = view;
-                }
-            }
-            ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                if rail_button(ui, icons::SETTINGS, tr("Settings"), false).clicked() {
-                    cx.commands.push(Command::Settings);
-                }
-                if rail_button(ui, icons::SEARCH, tr("Find"), false).clicked() {
-                    cx.commands.push(Command::Find);
-                }
-            });
-        },
-    );
-}
-
-fn rail_button(ui: &mut Ui, icon: &str, label: &'static str, on: bool) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(60.0, 52.0), Sense::click());
-    let color = if on { BRAND_GOLD } else { Color32::from_rgb(0xB9, 0xC7, 0xBD) };
-    if on || r.hovered() || r.has_focus() {
-        ui.painter().rect_filled(rect, 10.0, Color32::from_white_alpha(if on { 26 } else { 12 }));
-    }
-    ui.painter().text(
-        rect.center() - vec2(0.0, 8.0),
-        Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(20.0),
-        color,
-    );
-    ui.painter().text(
-        rect.center() + vec2(0.0, 15.0),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(11.0),
-        color,
-    );
-    r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, label));
-    r
-}
-
-fn top_bar(ui: &mut Ui, cx: &mut Cx, saved: u64) {
-    let t = cx.theme;
-    let frame = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(16, 7));
-    Panel::top("top").frame(frame).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            if widgets::icon_button(ui, &t, icons::LIBRARY, tr("All books"), false).clicked() {
-                cx.commands.push(Command::CloseBook);
-            }
-            let name = if cx.book.info.title.is_empty() { tr("Untitled book") } else { &cx.book.info.title };
-            ui.label(widgets::title(name, 17.0, t.text));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let kinds = [
-                    (ThemeKind::Light, icons::SUN, tr("Light")),
-                    (ThemeKind::Parchment, icons::SCROLL, tr("Parchment")),
-                    (ThemeKind::Dark, icons::MOON, tr("Dark")),
-                ];
-                let now = kinds.iter().position(|k| k.0 == t.kind).unwrap_or(0);
-                if widgets::icon_button(ui, &t, kinds[now].1, tr("Change theme"), false).clicked() {
-                    cx.prefs.theme = kinds[(now + 1) % 3].0;
-                }
-                if widgets::icon_button(ui, &t, icons::MAXIMIZE_2, tr("Focus mode"), false).clicked() {
-                    (cx.nav.focus, cx.nav.view) = (true, View::Write);
-                }
-                ui.add_enabled_ui(cx.history.redo_label().is_some(), |ui| {
-                    if widgets::icon_button(ui, &t, icons::REDO_2, tr("Redo"), false).clicked() {
-                        cx.commands.push(Command::Redo);
-                    }
-                });
-                ui.add_enabled_ui(cx.history.undo_label().is_some(), |ui| {
-                    if widgets::icon_button(ui, &t, icons::UNDO_2, tr("Undo"), false).clicked() {
-                        cx.commands.push(Command::Undo);
-                    }
-                });
-                ui.add_space(6.0);
-                let (icon, state) = if *cx.revision == saved {
-                    (icons::CHECK, tr("Saved"))
-                } else {
-                    (icons::SAVE, tr("Saving…"))
-                };
-                ui.label(widgets::text(format!("{icon} {state}"), 12.0, 500.0, t.faint));
-            });
-        });
-    });
+/// What the author chose on the first screen or in a question about a file.
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    Open(PathBuf),
+    /// Asks which book to open.
+    Pick,
+    New {
+        import: bool,
+    },
+    Sample,
+    Show(PathBuf),
+    Versions(PathBuf),
+    Forget(PathBuf),
+    Settings,
+    Shortcuts,
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         App::ui(self, ui);
+    }
+    #[cfg(target_os = "linux")]
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.exit();
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn on_exit(&mut self) {
+        self.exit();
     }
 }

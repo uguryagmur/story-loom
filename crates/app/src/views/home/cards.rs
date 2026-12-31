@@ -1,0 +1,237 @@
+//! The author's books as covers: the last one large, the others in rows.
+
+use crate::{
+    app::{Action, day_name, names},
+    clock,
+    i18n::tr,
+    icons,
+    prefs::{Recent, file_name},
+    theme::{BRAND_GOLD, BRAND_GREEN, Theme, mix, serif},
+    widgets,
+};
+use eframe::egui::{text::LayoutJob, *};
+use loom_core::Rgb;
+use std::{collections::BTreeSet, path::PathBuf};
+
+const GAP: f32 = 28.0;
+
+pub fn list(
+    ui: &mut Ui,
+    t: &Theme,
+    books: &[Recent],
+    missing: &BTreeSet<PathBuf>,
+    action: &mut Option<Action>,
+) {
+    let Some((last, others)) = books.split_first() else { return };
+    hero(ui, t, last, missing.contains(&last.path), action);
+    if others.is_empty() {
+        return;
+    }
+    ui.add_space(32.0);
+    ui.label(widgets::title(tr("Your other books"), 20.0, t.text));
+    ui.add_space(14.0);
+    let room = ui.available_width();
+    let columns = ((room + GAP) / (150.0 + GAP)).floor().max(2.0);
+    let width = ((room + GAP) / columns - GAP).min(176.0);
+    for row in others.chunks(columns as usize) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for book in row {
+                card(ui, t, book, width, missing.contains(&book.path), action);
+            }
+        });
+        ui.add_space(22.0);
+    }
+}
+
+/// The last book, with the one button that matters most.
+fn hero(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool, action: &mut Option<Action>) {
+    widgets::card(t).corner_radius(16).inner_margin(24).shadow(t.shadow(20)).show(ui, |ui| {
+        ui.set_width(ui.available_width().min(760.0));
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 28.0;
+            let (rect, cover_click) = ui.allocate_exact_size(vec2(138.0, 206.0), Sense::click());
+            cover(ui, t, rect, book, gone);
+            let cover_click = cover_click.on_hover_cursor(CursorIcon::PointingHand);
+            menu(&cover_click, t, book, action, true);
+            ui.vertical(|ui| {
+                ui.set_height(206.0);
+                ui.spacing_mut().item_spacing.y = 5.0;
+                ui.add_space(4.0);
+                ui.label(widgets::text(tr("You were here last"), 12.5, 600.0, t.accent));
+                let title = widgets::title(book.name(), 28.0, t.text);
+                clamped(ui, title, 2);
+                if !book.author.is_empty() {
+                    ui.add(Label::new(widgets::text(&book.author, 14.5, 400.0, t.muted)).truncate());
+                }
+                ui.add_space(2.0);
+                facts(ui, t, book, gone);
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.horizontal(|ui| {
+                        let r = widgets::primary(ui, t, icons::PEN_LINE, tr("Continue writing"));
+                        if r.clicked() || cover_click.clicked() {
+                            *action = Some(Action::Open(book.path.clone()));
+                        }
+                        let name = format!("{}: {}", tr("More"), book.name());
+                        let more = widgets::icon_button(ui, t, icons::ELLIPSIS, &name, false);
+                        menu(&more, t, book, action, false);
+                    });
+                });
+            });
+        });
+    });
+}
+
+fn card(ui: &mut Ui, t: &Theme, book: &Recent, width: f32, gone: bool, action: &mut Option<Action>) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let (rect, r) = ui.allocate_exact_size(vec2(width, width * 1.48), Sense::click());
+        let how = ui.ctx().animate_bool(r.id, r.hovered() || r.has_focus());
+        cover(ui, t, rect.translate(vec2(0.0, -4.0 * how)), book, gone);
+        if r.has_focus() {
+            let ring = rect.translate(vec2(0.0, -4.0)).expand(3.0);
+            ui.painter().rect_stroke(ring, 7.0, Stroke::new(1.5, t.accent), StrokeKind::Outside);
+        }
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} {}", tr("Open"), book.name())));
+        let r = r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(names::spoken(&book.path));
+        menu(&r, t, book, action, true);
+        if r.clicked() {
+            *action = Some(Action::Open(book.path.clone()));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                let name = format!("{}: {}", tr("More"), book.name());
+                let more = widgets::icon_button(ui, t, icons::ELLIPSIS, &name, false);
+                menu(&more, t, book, action, false);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    facts(ui, t, book, gone);
+                });
+            });
+        });
+    });
+}
+
+/// Words, last opened, and what is out of the ordinary.
+fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
+    let quiet = |ui: &mut Ui, s: String, color| {
+        ui.add(Label::new(widgets::text(s, 12.5, 450.0, color)).truncate());
+    };
+    if gone {
+        return quiet(ui, format!("{}  {}", icons::TRIANGLE_ALERT, tr("The file is missing")), t.danger);
+    }
+    if book.locked {
+        quiet(ui, format!("{}  {}", icons::LOCK, tr("With a password")), t.muted);
+    } else {
+        let word = if book.words == 1 { tr("word") } else { tr("words") };
+        quiet(ui, format!("{} {word}", widgets::number(book.words)), t.muted);
+    }
+    quiet(ui, when(&book.opened), t.muted);
+    if book.rescued {
+        let label = format!("{}  {}", icons::HISTORY, tr("Newer changes in earlier versions"));
+        quiet(ui, label, t.accent);
+    }
+}
+
+/// "Opened yesterday"
+fn when(opened: &str) -> String {
+    let today = opened.get(..10) == Some(clock::today().as_str());
+    match opened.get(11..16) {
+        Some(time) if today => format!("{} {time}", tr("Opened today at")),
+        _ if opened.is_empty() => tr("Not opened yet").into(),
+        _ => format!("{} {}", tr("Opened"), day_name(opened).replace(tr("Yesterday"), tr("yesterday"))),
+    }
+}
+
+/// `context` opens it with the right mouse button, otherwise a click does.
+fn menu(r: &Response, t: &Theme, book: &Recent, action: &mut Option<Action>, context: bool) {
+    let mut add = |ui: &mut Ui| {
+        ui.set_min_width(210.0);
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let path = || book.path.clone();
+        if widgets::menu_item(ui, t, icons::BOOK_OPEN, tr("Open"), None).clicked() {
+            *action = Some(Action::Open(path()));
+        }
+        if widgets::menu_item(ui, t, icons::FOLDER_OPEN, tr("Show in folder"), None).clicked() {
+            *action = Some(Action::Show(path()));
+        }
+        if widgets::menu_item(ui, t, icons::HISTORY, tr("Earlier versions…"), None).clicked() {
+            *action = Some(Action::Versions(path()));
+        }
+        widgets::menu_line(ui, t);
+        if widgets::menu_item(ui, t, icons::X, tr("Remove from the list"), None).clicked() {
+            *action = Some(Action::Forget(path()));
+        }
+    };
+    if context {
+        Popup::context_menu(r).show(&mut add);
+    } else {
+        widgets::menu(r, 210.0, &mut add);
+    }
+}
+
+/// Text of at most some lines, cut off with "…".
+fn clamped(ui: &mut Ui, text: RichText, rows: usize) {
+    let job = WidgetText::from(text).into_layout_job(ui.style(), FontSelection::Default, Align::Min);
+    let mut job = LayoutJob::clone(&job);
+    job.wrap.max_rows = rows;
+    job.wrap.max_width = ui.available_width();
+    let galley = ui.painter().layout_job(job);
+    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    ui.painter().galley(rect.min, galley, Color32::PLACEHOLDER);
+}
+
+/// A cloth-bound book. The colour belongs to the book and is the same every time.
+fn cover(ui: &Ui, t: &Theme, rect: Rect, book: &Recent, gone: bool) {
+    let key = if book.uid.is_empty() { book.path.to_string_lossy() } else { (&book.uid).into() };
+    let nth = key.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+    let [r, g, b] = Rgb::nth(nth % 10).0;
+    let cloth = mix(mix(Color32::from_rgb(r, g, b), BRAND_GREEN, 0.42), Color32::BLACK, 0.18);
+    let cloth = if gone { mix(cloth, t.bg, 0.65) } else { cloth };
+    let gold = mix(BRAND_GOLD, Color32::WHITE, 0.35);
+    let gold = if gone { mix(gold, cloth, 0.4) } else { gold };
+    let p = ui.painter();
+    let round = CornerRadius { nw: 3, sw: 3, ne: 6, se: 6 };
+    p.add(t.shadow(14).as_shape(rect, round));
+    p.rect_filled(rect, round, cloth);
+    // The hinge beside the spine.
+    let hinge = rect.left() + rect.width() * 0.075;
+    p.rect_filled(
+        rect.with_max_x(hinge),
+        CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 },
+        mix(cloth, Color32::BLACK, 0.16),
+    );
+    p.vline(hinge + 1.0, rect.y_range(), Stroke::new(1.0, mix(cloth, Color32::WHITE, 0.12)));
+    let inner = Rect::from_min_max(pos2(hinge + 9.0, rect.top() + 11.0), rect.max - vec2(11.0, 11.0));
+    p.rect_stroke(inner, 2.0, Stroke::new(1.0, mix(cloth, gold, 0.55)), StrokeKind::Inside);
+
+    let width = inner.width() - 18.0;
+    let name = if book.locked { file_name(&book.path) } else { book.name() };
+    // Long words get a smaller size instead of a break.
+    let longest = name.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1).max(6) as f32;
+    let size = (rect.width() * 0.128).min(width / longest / 0.56).max(9.0);
+    let text = |s: &str, size: f32, rows: usize, color| {
+        let format = TextFormat { font_id: FontId::new(size, serif()), color, ..Default::default() };
+        let mut job = LayoutJob { halign: Align::Center, ..Default::default() };
+        job.append(s, 0.0, format);
+        (job.wrap.max_width, job.wrap.max_rows) = (width, rows);
+        p.layout_job(job)
+    };
+    let title = text(&name, size, 5, gold);
+    let x = inner.center().x;
+    let top = inner.top() + inner.height() * 0.2;
+    let height = title.size().y;
+    p.galley(pos2(x, top), title, gold);
+    let rule = top + height + 10.0;
+    p.hline(x - 12.0..=x + 12.0, rule, Stroke::new(1.0, mix(cloth, gold, 0.7)));
+    if book.locked {
+        let at = pos2(x, inner.bottom() - 22.0);
+        p.text(at, Align2::CENTER_CENTER, icons::LOCK, FontId::proportional(rect.width() * 0.12), gold);
+    } else if !book.author.is_empty() {
+        let author = text(&book.author, (rect.width() * 0.078).max(9.5), 2, mix(cloth, gold, 0.85));
+        let at = pos2(x, inner.bottom() - 12.0 - author.size().y);
+        p.galley(at, author, gold);
+    }
+}
