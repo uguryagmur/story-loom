@@ -172,21 +172,24 @@ mod tests {
     fn a_lock_has_one_owner_although_its_file_comes_and_goes() {
         let dir = tempfile::tempdir().unwrap();
         let book = dir.path().join("b.loom");
-        let (owners, taken) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let owners = AtomicUsize::new(0);
         std::thread::scope(|s| {
             for _ in 0..8 {
                 s.spawn(|| {
-                    for _ in 0..1500 {
-                        let Ok(Some(lock)) = Lock::take(&book) else { continue };
+                    let mut turns = 0;
+                    while turns < 100 {
+                        let Ok(Some(lock)) = Lock::take(&book) else {
+                            std::thread::yield_now();
+                            continue;
+                        };
                         assert_eq!(owners.fetch_add(1, SeqCst), 0, "two owners");
-                        taken.fetch_add(1, SeqCst);
                         std::thread::sleep(std::time::Duration::from_micros(20));
                         owners.fetch_sub(1, SeqCst);
                         drop(lock);
+                        turns += 1;
                     }
                 });
             }
         });
-        assert!(taken.into_inner() > 100);
     }
 }
