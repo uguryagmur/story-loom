@@ -77,6 +77,35 @@ impl Stage<'_> {
     pub fn dimmed(&self, color: Color32, light: f32) -> Color32 {
         if light >= 1.0 { color } else { color.gamma_multiply(light) }
     }
+    /// The scenes on screen as coloured areas from left to right. Neighbours of one colour are
+    /// joined; of scenes closer together than a point, the one in focus shows.
+    pub fn runs(&self, color: impl Fn(usize) -> Color32, mut draw: impl FnMut(Rangef, Color32)) {
+        let mut run: Option<(Rangef, Color32)> = None;
+        let mut i = self.shown.start;
+        while i < self.shown.end {
+            let from = self.axis.x(i);
+            let (mut best, mut end) = (i, i + 1);
+            while end < self.shown.end && self.axis.x(end) - from < 1.0 {
+                if self.focus.scene(end) > self.focus.scene(best) {
+                    best = end;
+                }
+                end += 1;
+            }
+            let (to, c) = (self.axis.x(end), color(best));
+            match &mut run {
+                Some((x, last)) if *last == c => x.max = to,
+                _ => {
+                    if let Some((x, c)) = run.replace((Rangef::new(from, to), c)) {
+                        draw(x, c);
+                    }
+                }
+            }
+            i = end;
+        }
+        if let Some((x, c)) = run {
+            draw(x, c);
+        }
+    }
     /// Rows of this height that are on screen, counted from the top of the body.
     pub fn rows(&self, height: f32, count: usize) -> Range<usize> {
         let row = |y: f32| (((y - self.body.top()) / height).max(0.0) as usize).min(count);
@@ -105,6 +134,12 @@ pub trait Layer {
     /// The names of its rows in `stage.head`: small widgets, already clipped.
     fn head(&mut self, _ui: &mut Ui, _cx: &mut Cx, _stage: &Stage) {}
 
+    /// What was clicked in the head since the last frame. The screen selects it, or lets go of
+    /// it if it is selected already.
+    fn picked(&mut self) -> Option<Target> {
+        None
+    }
+
     /// Buttons or options at the right end of the strip with the name.
     fn tools(&mut self, _ui: &mut Ui, _cx: &mut Cx) {}
 
@@ -116,6 +151,9 @@ pub trait Layer {
 
     /// Where something is on the screen, if this layer shows it. For popups and tests.
     fn place(&self, stage: &Stage, target: Target) -> Option<Rect>;
+
+    /// Tells `say` the names of what is large enough to be used, for screen readers.
+    fn named(&self, _cx: &Cx, _stage: &Stage, _say: &mut dyn FnMut(Target, Rect, &str)) {}
 
     /// A click on something of this layer. Returns true if that was all; otherwise the screen
     /// selects it.

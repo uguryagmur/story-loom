@@ -2,7 +2,8 @@
 //! layers with the plots, people, places and notes that run through them.
 //!
 //! `axis` says where a scene is, `layer` what a layer is, `focus` what stands out. This file
-//! puts the layers below each other and handles the mouse for all of them.
+//! puts the layers below each other and draws them; `menu` has the mouse and the keys,
+//! `overview` the ways to move along the line.
 
 mod axis;
 mod card;
@@ -15,27 +16,38 @@ mod panel;
 mod toolbar;
 
 use crate::{
-    cx::{Command, Cx},
+    cx::Cx,
     filter_bar,
     i18n::tr,
     icons,
     theme::Theme,
+    tree::{self, Titled},
     widgets,
 };
 use axis::{Axis, Camera, Edges};
-use eframe::egui::{self, *};
+use eframe::egui::{accesskit::Action, *};
 use focus::Focus;
-use layer::{Detail, Layer, Pull, Stage, Target};
+use layer::{Detail, Layer, Stage, Target};
 use loom_core::{Filter, NodeId, NodeKind, moment::Order, story::Story};
-use std::{collections::BTreeSet, rc::Rc};
+use panel::facts::Facts;
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    rc::Rc,
+};
 
 /// Height of the strip with the name of a layer.
 const STRIP: f32 = 30.0;
 /// Space below a layer.
 const SPACE: f32 = 14.0;
+/// Room below the last layer, for the signs that lie over it.
+const FOOT: f32 = 40.0;
+/// Seconds a layer takes to fold or to change its height.
+const FOLD: f32 = 0.18;
 
 type StoryKey = (u64, Order, BTreeSet<NodeId>);
 type FocusKey = (u64, Order, BTreeSet<NodeId>, Filter, Option<Target>);
+/// The names of everything in the manuscript.
+type Names = Rc<HashMap<NodeId, Titled>>;
 
 struct Row {
     layer: Box<dyn Layer>,
@@ -51,20 +63,36 @@ pub struct LoomView {
     hidden: BTreeSet<NodeId>,
     filter: Filter,
     selected: Option<Target>,
+    /// What the side panel is about. It stays while the panel slides away.
+    about: Option<Target>,
+    /// The panel waits until then, so that the second half of a double-click finds its scene.
+    opens: f64,
+    /// The node that was selected for all views when this one last looked.
+    seen: Option<NodeId>,
+    /// The selection came from another view and has to be brought on screen.
+    reveal: bool,
 
     story: Option<(StoryKey, Rc<Story>)>,
-    edges: Option<(Rc<Story>, bool, Edges)>,
+    names: Option<(u64, Names)>,
+    facts: Option<(Rc<Story>, Target, Rc<Facts>)>,
+    edges: Option<(Rc<Story>, f32, Edges)>,
     focus: Option<(FocusKey, Focus)>,
     camera: Camera,
     /// The axis and the places of the layers as they were drawn last.
     axis: Option<Axis>,
     drawn: Option<(Theme, Rect, Places)>,
+    skyline: Option<overview::Skyline>,
+    grip: Option<overview::Grip>,
     /// How far the layers are scrolled down.
     down: f32,
+    /// A layer that was just switched on and should be seen.
+    unfold: Option<usize>,
     placed: bool,
     drag: Option<Drag>,
     /// Where the context menu was opened.
-    menu: Option<(usize, Option<Target>, Pos2)>,
+    menu: Option<menu::Spot>,
+    /// Something was typed in or a menu was open in the last frame: Escape is for that.
+    busy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,18 +110,38 @@ impl Default for LoomView {
             hidden: BTreeSet::new(),
             filter: Filter::default(),
             selected: None,
+            about: None,
+            opens: 0.0,
+            seen: None,
+            reveal: false,
             story: None,
+            names: None,
+            facts: None,
             edges: None,
             focus: None,
             camera: Camera::default(),
             axis: None,
             drawn: None,
+            skyline: None,
+            grip: None,
             down: 0.0,
+            unfold: None,
             placed: false,
             drag: None,
             menu: None,
+            busy: false,
         }
     }
+}
+
+/// The place of a layer in this frame.
+#[derive(Clone, Copy)]
+struct Place {
+    layer: usize,
+    /// The top of its strip.
+    top: f32,
+    /// Its visible height, less than its own while it folds.
+    tall: f32,
 }
 
 /// The parts of the canvas in this frame.
@@ -102,8 +150,7 @@ struct Places {
     head: Rangef,
     /// Everything right of it.
     axis: Rangef,
-    /// Index of each visible layer with the top of its strip.
-    tops: Vec<(usize, f32)>,
+    rows: Vec<Place>,
     /// Where the scrolled layers begin and end.
     low: Rangef,
     /// Height of all scrolled layers.
@@ -127,6 +174,7 @@ impl LoomView {
             return;
         }
         let before = *cx.revision;
+        self.follow(cx);
         let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(12, 7));
         Panel::top("loom-tools").resizable(false).frame(bar).show(ui, |ui| {
             self.toolbar(ui, cx);
@@ -134,20 +182,36 @@ impl LoomView {
         });
         let story = self.story(cx);
         let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(12, 8));
-        Panel::bottom("loom-overview")
+        let height = if ui.available_height() < 480.0 { 38.0 } else { 46.0 };
+        let strip = Panel::bottom("loom-overview")
             .resizable(false)
             .frame(bar)
-            .show(ui, |ui| self.overview(ui, cx, &story));
-        let was = self.selected.is_some();
-        let mut open = was;
-        let side = widgets::side(&t, Panel::right("loom-panel"), 300.0);
-        side.show_collapsible(ui, &mut open, |ui| self.panel(ui, cx, &story));
-        if was && !open {
-            self.selected = None; // closed by its edge
-        }
+            .show(ui, |ui| ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover()).0);
+        self.side(ui, cx, &story);
         CentralPanel::no_frame().show(ui, |ui| self.canvas(ui, cx));
+        // Drawn last, because it shows what the canvas has just worked out.
+        let story = self.story(cx);
+        self.overview(ui, cx, &story, strip.inner);
+        self.busy = Popup::is_any_open(ui.ctx()) || ui.ctx().text_edit_focused();
         if *cx.revision != before {
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// The panel on the right with everything about what is selected.
+    fn side(&mut self, ui: &mut Ui, cx: &mut Cx, story: &Rc<Story>) {
+        let wait = self.opens - ui.input(|i| i.time);
+        let was = self.selected.is_some() && wait <= 0.0;
+        if self.selected.is_some() && wait > 0.0 {
+            ui.ctx().request_repaint_after_secs(wait as f32);
+        }
+        self.about = self.selected.or(self.about);
+        let width = if ui.available_width() < 900.0 { 276.0 } else { 312.0 };
+        let mut open = was;
+        let side = widgets::side(&cx.theme, Panel::right("loom-panel"), width).drag_to_open(false);
+        side.show_collapsible(ui, &mut open, |ui| self.panel(ui, cx, story));
+        if was && !open {
+            self.selected = None; // closed by its edge
         }
     }
 
@@ -166,7 +230,19 @@ impl LoomView {
         story
     }
 
-    fn edges(&mut self, story: &Rc<Story>, by_length: bool) -> Edges {
+    fn names(&mut self, cx: &Cx) -> Names {
+        match &self.names {
+            Some((revision, names)) if revision == cx.revision => names.clone(),
+            _ => {
+                let names = Rc::new(tree::titles(cx.book));
+                self.names = Some((*cx.revision, names.clone()));
+                names
+            }
+        }
+    }
+
+    /// `by_length` goes from 0 to 1 while the scenes glide to their new width.
+    fn edges(&mut self, story: &Rc<Story>, by_length: f32) -> Edges {
         if let Some((s, by, edges)) = &self.edges
             && Rc::ptr_eq(s, story)
             && *by == by_length
@@ -210,6 +286,20 @@ impl LoomView {
         self.selected = target;
         if let Some(Target::Node(id)) = target {
             cx.nav.node = Some(id);
+            self.seen = cx.nav.node;
+        }
+    }
+
+    /// Takes over what was selected in another view since the loom was last on screen.
+    fn follow(&mut self, cx: &Cx) {
+        let node = cx.nav.node;
+        if std::mem::replace(&mut self.seen, node) == node || !self.placed {
+            return;
+        }
+        if let Some(id) = node.filter(|id| cx.book.is_live(*id)) {
+            self.hidden.remove(&cx.book.volume_of(id));
+            self.selected = Some(Target::Node(id));
+            self.reveal = true;
         }
     }
 
@@ -233,20 +323,21 @@ impl LoomView {
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, tr("Loom")));
         ui.painter().rect_filled(all, 0.0, t.bg);
         if story.scenes.is_empty() {
-            let at = all.center();
-            let font = FontId::proportional(14.0);
-            ui.painter().text(at, Align2::CENTER_CENTER, tr("Switch on a book to see it."), font, t.muted);
+            self.all_books_off(ui, &t, all);
             return;
         }
 
         let side = if all.width() < 640.0 { 124.0 } else { 184.0 };
         let area = Rangef::new(all.left() + side, all.right());
-        let edges = self.edges(&story, cx.prefs.loom.by_length);
+        let by_length = cx.prefs.loom.by_length;
+        let by_length = ui.ctx().animate_bool_with_time(Id::unique("loom-by-length"), by_length, 0.25);
+        let edges = self.edges(&story, by_length);
+        self.keep_in_sight(cx, &story, &Axis::new(edges.clone(), area, self.camera.ahead()));
         let moving = self.camera.step(ui.input(|i| i.stable_dt));
         self.look(ui, cx, &canvas, &Axis::new(edges.clone(), area, (self.camera.scale, self.camera.offset)));
         let axis = Axis::new(edges, area, (self.camera.scale, self.camera.offset));
         (self.camera.scale, self.camera.offset) = (axis.scale, axis.offset);
-        let layout = self.layout(cx, all, area);
+        let layout = self.layout(ui.ctx(), cx, all, area);
         let focus = self.focus(ui.ctx(), cx, &story);
 
         let mut frame = FrameData {
@@ -268,13 +359,17 @@ impl LoomView {
         frame.hovered = over.and_then(|o| o.1);
 
         self.paint(ui, cx, &frame, pointer);
+        self.name_things(ui, cx, &canvas, &frame);
         self.pointer(ui, cx, &canvas, &frame, over);
         self.keys(ui, cx, &canvas, &axis, &story);
         self.context_menu(cx, &canvas, &frame, over);
         if let Some(target) = frame.hovered.filter(|_| !Popup::is_any_open(ui.ctx())) {
             canvas.clone().on_hover_cursor(CursorIcon::PointingHand);
-            canvas.on_hover_ui_at_pointer(|ui| card::show(ui, cx, &story, target));
+            let names = self.names(cx);
+            let scene = pointer.and_then(|p| axis.at(p.x));
+            canvas.on_hover_ui_at_pointer(|ui| card::show(ui, cx, &story, &names, target, scene));
         }
+        self.signs(ui, cx, &story, Rect::from_x_y_ranges(area, layout.low));
         self.drawn = Some((t, all, layout));
         self.axis = Some(axis);
         if moving {
@@ -282,26 +377,37 @@ impl LoomView {
         }
     }
 
-    fn layout(&mut self, cx: &Cx, all: Rect, axis: Rangef) -> Places {
-        let shown = |r: &(usize, &Row)| r.0 == 0 || Self::shows(cx, &*r.1.layer);
+    /// Puts the layers below each other. One that is switched on or off, or changes its
+    /// height, takes the others along smoothly.
+    fn layout(&mut self, ctx: &Context, cx: &Cx, all: Rect, axis: Rangef) -> Places {
         let mut y = all.top() + 8.0;
-        let mut tops = vec![];
+        let mut rows = vec![];
         let mut low = all.y_range();
         let mut from = 0.0;
-        for (i, row) in self.rows.iter().enumerate().filter(shown) {
-            // The books need no strip: they are the ruler for everything below.
-            let strip = if i == 0 { 0.0 } else { STRIP };
-            tops.push((i, y));
-            y += strip + row.layer.height().max(if i == 0 { 0.0 } else { 26.0 }) + SPACE;
+        for (i, row) in self.rows.iter().enumerate() {
+            let goal = match i {
+                // The books need no strip: they are the ruler for everything below.
+                0 => row.layer.height() + SPACE,
+                _ if Self::shows(cx, &*row.layer) => STRIP + row.layer.height().max(26.0) + SPACE,
+                _ => 0.0,
+            };
+            let tall = ctx.animate_value_with_time(Id::unique(("loom-fold", i)), goal, FOLD);
+            if tall > 0.5 {
+                rows.push(Place { layer: i, top: y, tall: (tall - SPACE).max(0.0) });
+                y += tall;
+            }
             if i == 0 {
                 low.min = y - SPACE / 2.0;
                 from = y;
+            } else if self.unfold == Some(i) {
+                self.down = self.down.max(y - low.max);
+                self.unfold = self.unfold.filter(|_| tall != goal);
             }
         }
-        let long = y - from;
-        self.down = self.down.clamp(0.0, (long - low.span() + SPACE).max(0.0));
-        tops.iter_mut().filter(|t| t.0 > 0).for_each(|t| t.1 -= self.down);
-        Places { head: Rangef::new(all.left(), axis.min), axis, tops, low, long }
+        let long = y - from + FOOT;
+        self.down = self.down.clamp(0.0, (long - low.span()).max(0.0));
+        rows.iter_mut().filter(|r| r.layer > 0).for_each(|r| r.top -= self.down);
+        Places { head: Rangef::new(all.left(), axis.min), axis, rows, low, long }
     }
 
     fn paint(&mut self, ui: &mut Ui, cx: &mut Cx, frame: &FrameData, pointer: Option<Pos2>) {
@@ -310,8 +416,7 @@ impl LoomView {
         let ruler = ui.painter().with_clip_rect(canvas);
         // Where one book ends and the next begins, through all layers.
         for book in frame.story.books.iter().skip(1) {
-            let line = Stroke::new(1.0, t.line);
-            ruler.vline(axis.x(book.scenes.start), layout.low, line);
+            ruler.vline(axis.x(book.scenes.start), layout.low, Stroke::new(1.0, t.line));
         }
         let near = pointer.filter(|p| canvas.contains(*p)).and_then(|p| axis.at(p.x));
         if let Some(scene) = near {
@@ -322,15 +427,14 @@ impl LoomView {
             let band = Rect::from_x_y_ranges(cell, layout.low);
             ruler.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
         }
-        let now = cx.nav.playhead.at.and_then(|at| cx.nav.playhead.order.scenes(cx.book).get(at).copied());
-        for (i, top) in layout.tops.clone() {
-            let Some(stage) = frame.stage(i, &self.rows) else { continue };
-            let about = self.rows[i].layer.about();
-            if i > 0 {
-                let strip = Rect::from_x_y_ranges(frame.all.x_range(), top..=top + STRIP);
-                self.strip(ui, cx, i, &about, strip.shrink2(vec2(12.0, 0.0)), layout.low);
+        for place in &layout.rows {
+            let about = self.rows[place.layer].layer.about();
+            if place.layer > 0 {
+                let clip = Rangef::new(layout.low.min, layout.low.max.min(place.top + place.tall));
+                self.strip(ui, cx, place, &about, frame.all.x_range(), clip);
             }
-            let row = &mut self.rows[i];
+            let Some(stage) = frame.stage(place.layer, &self.rows) else { continue };
+            let row = &mut self.rows[place.layer];
             if row.layer.height() > 0.0 {
                 row.layer.paint(&ui.painter().with_clip_rect(stage.clip), cx, &stage);
                 let head = UiBuilder::new().id_salt((about.id, "head")).max_rect(stage.head);
@@ -345,27 +449,57 @@ impl LoomView {
                 p.text(at, Align2::LEFT_CENTER, row.layer.empty(), font, t.muted);
             }
         }
-        if let Some(at) = now.and_then(|id| frame.story.position(id)) {
-            ruler.vline(axis.middle(at), canvas.y_range(), Stroke::new(1.5, t.accent));
-        }
+        self.playhead(&ruler, cx, frame, canvas);
         ui.painter().vline(layout.axis.min, layout.low, Stroke::new(1.0, t.line));
         self.scroll_bar(ui, frame);
     }
 
+    /// The scene that is on while the story plays: a line through everything with a head.
+    fn playhead(&self, p: &Painter, cx: &Cx, frame: &FrameData, canvas: Rect) {
+        let Some(at) = cx.nav.playhead.at else { return };
+        let now = if self.hidden.is_empty() {
+            Some(at).filter(|at| *at < frame.story.scenes.len())
+        } else {
+            let scene = cx.nav.playhead.order.scenes(cx.book).get(at).copied();
+            scene.and_then(|id| frame.story.position(id))
+        };
+        let Some(now) = now else { return };
+        let (x, top, t) = (frame.axis.middle(now), canvas.top(), &frame.t);
+        p.vline(x, canvas.y_range(), Stroke::new(5.0, t.accent.gamma_multiply(0.18)));
+        p.vline(x, canvas.y_range(), Stroke::new(1.5, t.accent));
+        let head = [vec2(-6.0, 0.0), vec2(6.0, 0.0), vec2(6.0, 6.0), vec2(0.0, 13.0), vec2(-6.0, 6.0)];
+        let head = head.map(|v| pos2(x, top) + v).to_vec();
+        p.add(Shape::convex_polygon(head, t.accent, Stroke::new(1.5, t.bg)));
+    }
+
     /// The line above a layer: its name, and its options on the right.
-    fn strip(&mut self, ui: &mut Ui, cx: &mut Cx, i: usize, about: &layer::About, rect: Rect, clip: Rangef) {
+    fn strip(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        place: &Place,
+        about: &layer::About,
+        x: Rangef,
+        clip: Rangef,
+    ) {
         let t = cx.theme;
+        let rect = Rect::from_x_y_ranges(x.shrink(12.0), place.top..=place.top + STRIP);
+        let seen = rect.with_min_y(rect.top().max(clip.min)).with_max_y(rect.bottom().min(clip.max));
+        if seen.height() <= 0.0 {
+            return;
+        }
         let builder = UiBuilder::new().id_salt((about.id, "strip")).max_rect(rect);
         ui.scope_builder(builder.layout(Layout::left_to_right(Align::Center)), |ui| {
-            ui.set_clip_rect(ui.clip_rect().intersect(rect.with_min_y(clip.min).with_max_y(clip.max)));
+            ui.set_clip_rect(ui.clip_rect().intersect(seen));
             ui.label(widgets::text(about.icon, 14.0, 500.0, t.accent));
             ui.label(widgets::text(about.name, 13.0, 650.0, t.text));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.rows[i].layer.tools(ui, cx));
+            let layer = &mut self.rows[place.layer].layer;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| layer.tools(ui, cx));
         });
     }
 
     fn scroll_bar(&mut self, ui: &Ui, frame: &FrameData) {
-        let (view, long) = (frame.layout.low, frame.layout.long + SPACE);
+        let (view, long) = (frame.layout.low, frame.layout.long);
         if long <= view.span() + 0.5 {
             return;
         }
@@ -383,171 +517,34 @@ impl LoomView {
         ui.painter().rect_filled(rect, 3.0, color);
     }
 
-    // --- mouse and keys --------------------------------------------------------------------
-
-    /// Wheel and trackpad: two fingers move, pinching or Cmd with the wheel zooms.
-    fn look(&mut self, ui: &Ui, cx: &Cx, canvas: &Response, axis: &Axis) {
-        if !self.placed {
-            self.placed = true;
-            self.camera.jump_to(axis.all());
-            return;
-        }
-        if !canvas.contains_pointer() || cx.nav.focus {
-            return;
-        }
-        let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
-        if zoom != 1.0
-            && let Some(p) = ui.input(|i| i.pointer.hover_pos())
-        {
-            self.camera.jump_to(axis.zoomed(zoom, p.x.max(axis.area.min)));
-        } else if scroll != Vec2::ZERO {
-            if scroll.x != 0.0 {
-                self.camera.jump_to((self.camera.scale, self.camera.offset - scroll.x));
-            }
-            self.down -= scroll.y;
-        }
-    }
-
-    /// For the buttons and keys: zooms around the selected scene or the middle.
-    fn zoom(&mut self, factor: f32) {
-        let Some(axis) = &self.axis else { return };
-        let story = self.story.as_ref().map(|s| &s.1);
-        let scene = match self.selected {
-            Some(Target::Node(id)) => story.and_then(|s| s.position(id)),
-            _ => None,
-        };
-        let axis = axis.moved(self.camera.ahead());
-        let on_screen = |x: &f32| axis.area.contains(*x);
-        let around = scene.map(|s| axis.middle(s)).filter(on_screen).unwrap_or(axis.area.center());
-        self.camera.glide_to(axis.zoomed(factor, around));
-    }
-    fn show_all(&mut self) {
-        if let Some(axis) = &self.axis {
-            self.camera.glide_to(axis.all());
-        }
-    }
-    /// Fills the window with a book, part or chapter, or with the scenes of a note.
-    fn close_up(&mut self, cx: &Cx, target: Target) {
-        let (Some(axis), Some((_, story))) = (&self.axis, &self.story) else { return };
-        let range = match target {
-            Target::Node(id) => {
-                let lists = [&story.books, &story.parts, &story.chapters];
-                let mut mine = lists.into_iter().flatten().filter(|s| s.id == id).map(|s| s.scenes.clone());
-                let first = mine.next().or(story.position(id).map(|i| i..i + 1));
-                first.map(|f| f.start..mine.next_back().map_or(f.end, |l| l.end))
-            }
-            Target::Note(id) => cx.book.notes.get(&id).and_then(|n| story.covered(&n.span)),
-            _ => None,
-        };
-        if let Some(range) = range {
-            self.camera.glide_to(axis.close_up(&range));
-        }
-    }
-
-    fn pointer(
-        &mut self,
-        ui: &Ui,
-        cx: &mut Cx,
-        canvas: &Response,
-        frame: &FrameData,
-        over: Option<(usize, Option<Target>)>,
-    ) {
-        let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or_default();
-        if canvas.drag_started() {
-            let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(at);
-            let layer =
-                frame.layer_at(from, &self.rows).filter(|_| canvas.drag_started_by(PointerButton::Primary));
-            let taken = layer.filter(|i| {
-                let stage = frame.stage(*i, &self.rows);
-                stage.is_some_and(|stage| self.rows[*i].layer.grab(cx, &stage, from))
+    /// Gives what the layers have drawn a name for screen readers, which can also click it.
+    fn name_things(&mut self, ui: &Ui, cx: &mut Cx, canvas: &Response, frame: &FrameData) {
+        let mut known = HashSet::new();
+        let mut clicked = None;
+        for place in &frame.layout.rows {
+            let Some(stage) = frame.stage(place.layer, &self.rows) else { continue };
+            self.rows[place.layer].layer.named(cx, &stage, &mut |target, rect, name| {
+                let rect = rect.intersect(stage.clip);
+                // A book in several stretches is named once.
+                if !rect.is_positive() || !known.insert(target) {
+                    return;
+                }
+                let r = ui.interact(rect, canvas.id.with(target), Sense::hover());
+                r.widget_info(|| {
+                    let kind = match target {
+                        Target::Node(id) => cx.book.get(id).map_or("", |n| tree::kind_name(n.kind)),
+                        _ => "",
+                    };
+                    let label = if kind.is_empty() { name.into() } else { format!("{kind}: {name}") };
+                    WidgetInfo::selected(Role::Button, true, frame.selected == Some(target), label)
+                });
+                if ui.input(|i| i.has_accesskit_action_request(r.id, Action::Click)) {
+                    clicked = Some(target);
+                }
             });
-            self.drag = Some(taken.map_or(Drag::Pan, Drag::Layer));
         }
-        match self.drag {
-            Some(Drag::Pan) if canvas.dragged() => {
-                let delta = canvas.drag_delta();
-                self.camera.jump_to((self.camera.scale, self.camera.offset - delta.x));
-                self.down -= delta.y;
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            }
-            Some(Drag::Layer(i)) => {
-                let escape = ui.input_mut(|i| i.consume_key(Modifiers::NONE, egui::Key::Escape));
-                let pull = match (escape, canvas.dragged()) {
-                    (true, _) => Pull::Cancelled,
-                    (_, true) => Pull::Going,
-                    _ => Pull::Dropped,
-                };
-                if let Some(stage) = frame.stage(i, &self.rows) {
-                    self.rows[i].layer.pull(cx, &stage, at, pull);
-                }
-                if pull != Pull::Going {
-                    self.drag = None;
-                    ui.ctx().stop_dragging();
-                }
-            }
-            _ => {}
-        }
-        if !canvas.dragged() {
-            self.drag = None;
-        }
-
-        let target = over.and_then(|o| o.1);
-        if canvas.double_clicked() {
-            match target {
-                Some(Target::Node(id)) if frame.story.position(id).is_some() => {
-                    cx.commands.push(Command::Write(id));
-                }
-                Some(target) => self.close_up(cx, target),
-                None => {}
-            }
-        } else if canvas.clicked() {
-            canvas.request_focus();
-            let done = over.is_some_and(|(i, target)| {
-                let (Some(target), Some(stage)) = (target, frame.stage(i, &self.rows)) else { return false };
-                self.rows[i].layer.click(cx, &stage, target)
-            });
-            if !done {
-                // A second click on a thread lets go of it.
-                let again = matches!(target, Some(Target::Thread(_))) && target == self.selected;
-                self.select(cx, target.filter(|_| !again));
-            }
-        }
-    }
-
-    fn keys(&mut self, ui: &Ui, cx: &mut Cx, canvas: &Response, axis: &Axis, story: &Story) {
-        let mine = canvas.has_focus() || ui.memory(|m| m.focused().is_none());
-        if !mine || ui.memory(|m| m.top_modal_layer().is_some()) || Popup::is_any_open(ui.ctx()) {
-            return;
-        }
-        if canvas.has_focus() {
-            let arrows = EventFilter { horizontal_arrows: true, ..Default::default() };
-            ui.memory_mut(|m| m.set_focus_lock_filter(canvas.id, arrows));
-        }
-        let pressed = |k| ui.input_mut(|i| i.consume_key(Modifiers::NONE, k));
-        if pressed(egui::Key::Escape) {
-            self.selected = None;
-        }
-        if pressed(egui::Key::Plus) || pressed(egui::Key::Equals) {
-            self.zoom(1.6);
-        }
-        if pressed(egui::Key::Minus) {
-            self.zoom(1.0 / 1.6);
-        }
-        if pressed(egui::Key::Num0) {
-            self.show_all();
-        }
-        let Some(Target::Node(id)) = self.selected else { return };
-        let Some(at) = story.position(id) else { return };
-        for (key, to) in [(egui::Key::ArrowLeft, at.saturating_sub(1)), (egui::Key::ArrowRight, at + 1)] {
-            if pressed(key)
-                && let Some(s) = story.scenes.get(to)
-            {
-                self.select(cx, Some(Target::Node(s.id)));
-                self.camera.glide_to((self.camera.ahead().0, axis.reveal(to)));
-            }
-        }
-        if pressed(egui::Key::Enter) {
-            cx.commands.push(Command::Write(id));
+        if clicked.is_some() {
+            self.select(cx, clicked);
         }
     }
 
@@ -580,13 +577,13 @@ struct FrameData<'a> {
 impl FrameData<'_> {
     /// The room of a layer, or `None` if it is switched off or out of sight.
     fn stage(&self, layer: usize, rows: &[Row]) -> Option<Stage<'_>> {
-        let top = self.layout.tops.iter().find(|t| t.0 == layer)?.1;
-        let strip = if layer == 0 { 0.0 } else { STRIP };
-        let height = rows[layer].layer.height().max(if layer == 0 { 0.0 } else { 26.0 });
-        let y = Rangef::new(top + strip, top + strip + height);
-        let view = if layer == 0 { y } else { self.layout.low };
-        let clip = Rect::from_x_y_ranges(self.layout.axis, y.min.max(view.min)..=y.max.min(view.max));
-        if clip.height() <= 0.0 && top + STRIP < view.min || top > view.max {
+        let place = self.layout.rows.iter().find(|p| p.layer == layer)?;
+        let (strip, least) = if layer == 0 { (0.0, 0.0) } else { (STRIP, 26.0) };
+        let top = place.top + strip;
+        let y = Rangef::new(top, top + rows[layer].layer.height().max(least));
+        let view = if layer == 0 { self.all.y_range() } else { self.layout.low };
+        let seen = y.min.max(view.min)..=y.max.min(view.max).min(place.top + place.tall);
+        if seen.is_empty() {
             return None;
         }
         Some(Stage {
@@ -596,7 +593,7 @@ impl FrameData<'_> {
             focus: self.focus,
             body: Rect::from_x_y_ranges(self.layout.axis, y),
             head: Rect::from_x_y_ranges(self.layout.head, y),
-            clip,
+            clip: Rect::from_x_y_ranges(self.layout.axis, seen),
             shown: self.axis.shown(),
             detail: match self.axis.scale {
                 s if s < 6.0 => Detail::Far,
@@ -609,7 +606,7 @@ impl FrameData<'_> {
     }
     /// The layer whose body is under a point.
     fn layer_at(&self, at: Pos2, rows: &[Row]) -> Option<usize> {
-        let mut layers = self.layout.tops.iter().map(|t| t.0);
+        let mut layers = self.layout.rows.iter().map(|p| p.layer);
         layers.find(|i| self.stage(*i, rows).is_some_and(|s| s.clip.contains(at)))
     }
 }

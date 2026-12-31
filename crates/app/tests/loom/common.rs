@@ -1,9 +1,11 @@
 //! What the tests of the loom share.
 
-use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Vec2, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use loom_core::Book;
-use storyloom::{app::App, cx::View, prefs::Prefs, sample, session::Session, views::loom::layer::Target};
+use loom_core::{Book, NodeId};
+use storyloom::{
+    app::App, cx::View, prefs::Prefs, sample, session::Session, theme::ThemeKind, views::loom::layer::Target,
+};
 
 pub type Ui = Harness<'static, Option<App>>;
 
@@ -50,7 +52,15 @@ pub fn click_at(h: &mut Ui, pos: Pos2) {
         });
         h.step();
     }
-    h.run_steps(20);
+    // The panel waits for the second half of a double-click.
+    h.run_steps(30);
+}
+pub fn press(h: &mut Ui, key: Key) {
+    h.key_press(key);
+    h.run_steps(40);
+}
+pub fn selected(h: &mut Ui) -> Option<NodeId> {
+    app(h).session.as_ref().unwrap().nav.node
 }
 pub fn click(h: &mut Ui, label: &str) {
     h.get_by_label(label).click();
@@ -58,4 +68,38 @@ pub fn click(h: &mut Ui, label: &str) {
 }
 pub fn sees(h: &Ui, label: &str) -> bool {
     h.query_all_by_label_contains(label).next().is_some()
+}
+
+/// Pictures in all themes, target/shots/loom-<name>-<theme>.png, after `prepare` has clicked
+/// its way to what they show.
+pub fn shoot(name: &str, book: &Book, size: Vec2, prepare: impl Fn(&mut Ui) + Sync) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    let kinds = [(ThemeKind::Light, "light"), (ThemeKind::Dark, "dark"), (ThemeKind::Parchment, "parchment")];
+    std::thread::scope(|s| {
+        for (theme, kind) in kinds {
+            let (path, prepare) = (dir.join(format!("loom-{name}-{kind}.png")), &prepare);
+            let mut session = Session::new(book.clone(), None, None);
+            session.nav.view = View::Loom;
+            s.spawn(move || {
+                let mut session = Some(session);
+                let mut h = Harness::builder()
+                    .with_size(size)
+                    .with_step_dt(1.0 / 60.0)
+                    .with_pixels_per_point(1.5)
+                    .wgpu()
+                    .build_ui_state(
+                        move |ui, app: &mut Option<App>| {
+                            let prefs = Prefs { theme, ..Prefs::default() };
+                            app.get_or_insert_with(|| App::new(ui.ctx(), prefs, session.take())).ui(ui);
+                        },
+                        None,
+                    );
+                h.run_steps(8);
+                prepare(&mut h);
+                h.run_steps(60);
+                h.render().unwrap().save(path).unwrap();
+            });
+        }
+    });
 }

@@ -6,7 +6,7 @@ use loom_core::{
     Book, NodeId,
     story::{Story, ThreadId},
 };
-use std::collections::HashSet;
+use std::{collections::HashSet, rc::Rc};
 
 /// Brightness of what is not in focus.
 const DIM: f32 = 0.16;
@@ -14,8 +14,8 @@ const DIM: f32 = 0.16;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Focus {
     /// `None` while everything is in focus.
-    scenes: Option<Vec<bool>>,
-    threads: Option<HashSet<ThreadId>>,
+    scenes: Option<Rc<[bool]>>,
+    threads: Option<Rc<HashSet<ThreadId>>>,
     /// From 0, nothing dimmed yet, to 1.
     pub strength: f32,
 }
@@ -67,7 +67,7 @@ impl Focus {
             }
             Some(Target::Crossing(..)) | None => {}
         }
-        Self { scenes, threads, strength: 1.0 }
+        Self { scenes: scenes.map(Rc::from), threads: threads.map(Rc::new), strength: 1.0 }
     }
 
     pub fn is_everything(&self) -> bool {
