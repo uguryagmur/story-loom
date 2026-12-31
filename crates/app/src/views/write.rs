@@ -9,7 +9,7 @@ pub mod volume;
 
 use crate::{
     cx::Cx,
-    editor::{Editor, Layout},
+    editor::{Editor, Layout, page_width},
     i18n::tr,
     icons,
     tree::{self, Row},
@@ -28,12 +28,13 @@ const NEW_CHAPTER: KeyboardShortcut =
 const BINDER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backslash);
 const INSPECTOR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
 
-/// The least room for the page while the find panel is open; the binder makes way for it.
-const PAGE: f32 = 560.0;
 const BINDER_WIDTH: f32 = 244.0;
 const INSPECTOR_WIDTH: f32 = 290.0;
-/// Below this width there is only room for one panel beside the text.
-const NARROW: f32 = 880.0;
+/// The room for the page beside both panels, and beside one of them. With less, a panel makes way.
+const PAGE: f32 = 340.0;
+const SMALL_PAGE: f32 = 300.0;
+/// The room for the page beside the find panel: there she reads one place after the other.
+const PAGE_TO_READ: f32 = 560.0;
 
 /// Which texts are in the editor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,10 +56,10 @@ pub struct WriteView {
     show_inspector: bool,
     /// The panel that is shown when there is only room for one.
     inspector_first: bool,
-    /// The binder made way for the page beside the find panel.
-    away: bool,
-    /// The author wants the binder although there is little room beside the find panel.
+    /// The author opened a panel although there is little room beside the find panel.
     insist: bool,
+    /// There is no room for the panel she opened, unless the find panel closes.
+    pub needs_room: bool,
     /// The selection in the last frame, to notice when it changes.
     selected: Option<NodeId>,
     /// The scene the cursor was in.
@@ -93,8 +94,8 @@ impl Default for WriteView {
             show_binder: true,
             show_inspector: true,
             inspector_first: false,
-            away: false,
             insist: false,
+            needs_room: false,
             selected: None,
             cursor: None,
             comment: None,
@@ -134,29 +135,33 @@ impl WriteView {
         }
 
         let t = cx.theme;
-        let narrow = ui.available_width() < NARROW;
-        let both = self.show_binder && self.show_inspector;
-        self.make_way(ui, narrow && both);
+        let room = ui.available_width();
+        let shown = self.panels(ui);
+        self.needs_room = self.insist && !shown.0 && !shown.1 && (self.show_binder || self.show_inspector);
+        // However wide she has made a panel, the page keeps its room.
+        let widest =
+            |other: bool, width: f32| (room - SMALL_PAGE - if other { width } else { 0.0 } - 24.0).max(150.0);
         let mut on = toolbar::Switches {
-            binder: self.show_binder && !self.away && !(narrow && both && self.inspector_first),
-            inspector: self.show_inspector && !(narrow && both && !self.inspector_first),
+            binder: shown.0,
+            inspector: shown.1,
             split: self.split.is_some(),
             scope: page.scope,
         };
         let before = (on.binder, on.inspector);
         widgets::side(&t, Panel::left("binder"), BINDER_WIDTH)
+            .default_size(BINDER_WIDTH)
+            .max_size(widest(shown.1, INSPECTOR_WIDTH).min(BINDER_WIDTH * 1.7))
             .show_collapsible(ui, &mut on.binder, |ui| self.binder.ui(ui, cx, &rows));
-        widgets::side(&t, Panel::right("inspector"), INSPECTOR_WIDTH).show_collapsible(
-            ui,
-            &mut on.inspector,
-            |ui| {
+        widgets::side(&t, Panel::right("inspector"), INSPECTOR_WIDTH)
+            .default_size(INSPECTOR_WIDTH)
+            .max_size(widest(shown.0, BINDER_WIDTH).min(INSPECTOR_WIDTH * 1.7))
+            .show_collapsible(ui, &mut on.inspector, |ui| {
                 let second = self.split.as_mut().filter(|s| s.active);
                 match second.and_then(|s| Some((s.text()?, &mut s.editor))) {
                     Some((text, editor)) => self.inspector.ui(ui, cx, editor, &[text]),
                     None => self.inspector.ui(ui, cx, &mut self.editor, &page.texts),
                 }
-            },
-        );
+            });
         let bar = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(8, 6));
         Panel::top("write-tools").resizable(false).frame(bar).show(ui, |ui| {
             let second = self.split.as_mut().filter(|s| s.active && s.text().is_some());
@@ -191,14 +196,40 @@ impl WriteView {
         }
     }
 
-    /// Decides whether the binder makes way. `one` is when there is room for one panel only.
-    fn make_way(&mut self, ui: &Ui, one: bool) {
+    /// Whether binder and inspector have room beside the page. When it gets narrow, first the one
+    /// she used less recently makes way, then the other.
+    fn panels(&mut self, ui: &Ui) -> (bool, bool) {
         let room = ui.available_width();
         // The rail is always beside this screen; what else is missing is the find panel.
         let finding = ui.ctx().content_rect().width() - room > 200.0;
         self.insist &= finding;
-        let inspector = if self.show_inspector && !one { INSPECTOR_WIDTH } else { 0.0 };
-        self.away = finding && !self.insist && room - inspector - BINDER_WIDTH < PAGE;
+        let reading = finding && !self.insist;
+        let (binder, inspector) = (self.show_binder, self.show_inspector);
+        let page = if reading { PAGE_TO_READ } else { PAGE };
+        if binder && inspector && room - BINDER_WIDTH - INSPECTOR_WIDTH >= page {
+            return (true, true);
+        }
+        let page = if reading { PAGE_TO_READ } else { SMALL_PAGE };
+        if inspector && (!binder || self.inspector_first) {
+            return (false, room - INSPECTOR_WIDTH >= page);
+        }
+        (binder && room - BINDER_WIDTH >= page, false)
+    }
+
+    /// What is typed but not in the book yet goes there, because the book is about to close.
+    pub fn settle(&mut self, cx: &mut Cx) {
+        self.editor.finish(cx);
+        self.inspector.notes.finish(cx);
+        if let Some(split) = &mut self.split {
+            split.editor.finish(cx);
+        }
+        self.binder.finish_rename(cx);
+    }
+
+    /// The notes of the selected scene, where something was undone.
+    pub fn show_notes(&mut self) {
+        self.toggle_inspector(true);
+        self.inspector.tab = Tab::Notes;
     }
 
     fn list(&mut self, cx: &mut Cx) -> List {
@@ -213,7 +244,7 @@ impl WriteView {
         (self.show_binder, self.inspector_first, self.insist) = (on, !on, on);
     }
     fn toggle_inspector(&mut self, on: bool) {
-        (self.show_inspector, self.inspector_first) = (on, on);
+        (self.show_inspector, self.inspector_first, self.insist) = (on, on, on);
     }
 
     fn keys(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -231,14 +262,13 @@ impl WriteView {
         if cx.nav.focus && std::mem::take(&mut self.binder.added) {
             self.start_writing(cx);
         }
-        let narrow = ui.available_width() < NARROW;
         if pressed(INSPECTOR) && !cx.nav.focus {
-            let hidden = narrow && self.show_binder && !self.inspector_first;
-            self.toggle_inspector(!self.show_inspector || hidden);
+            let shown = self.panels(ui).1;
+            self.toggle_inspector(!shown);
         }
         if pressed(BINDER) && !cx.nav.focus {
-            let hidden = self.away || narrow && self.show_inspector && self.inspector_first;
-            self.toggle_binder(!self.show_binder || hidden);
+            let shown = self.panels(ui).0;
+            self.toggle_binder(!shown);
         }
         let step = |key| pressed(KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), key));
         let back = step(Key::ArrowUp) | step(Key::ArrowLeft);
@@ -412,7 +442,8 @@ impl WriteView {
     fn header(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], page: &Page) {
         let t = cx.theme;
         let area = ui.available_rect_before_wrap();
-        let width = cx.prefs.editor.width.min(area.width() - 48.0).max(80.0);
+        // In line with the text below.
+        let width = page_width(cx.prefs, area.width()).0.max(80.0);
         let left = area.center().x - width / 2.0;
         let place = Rect::from_min_size(pos2(left, area.top() + 20.0), vec2(width, area.height()));
         ui.scope_builder(UiBuilder::new().id_salt("title").max_rect(place), |ui| {
@@ -427,8 +458,10 @@ impl WriteView {
                 }
                 None => (cx.book.title_of(id).into(), tr("Untitled book").into()),
             };
+            // A long title must not fill a narrow column.
+            let size = if width < 400.0 { 21.0 } else { 28.0 };
             let r =
-                ui.push_id(id, |ui| widgets::title_input(ui, &t, tr("Title"), &hint, &mut value, 28.0)).inner;
+                ui.push_id(id, |ui| widgets::title_input(ui, &t, tr("Title"), &hint, &mut value, size)).inner;
             if std::mem::take(&mut self.write_title) {
                 r.request_focus();
             }
@@ -444,7 +477,7 @@ impl WriteView {
                 }
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(4.0);
     }
 
     // --- focus mode ------------------------------------------------------------------------

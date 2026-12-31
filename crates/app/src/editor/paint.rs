@@ -1,6 +1,11 @@
 //! Draws the page.
 
-use super::{Editor, GAP, flow::Shown, name};
+use super::{
+    Editor, GAP,
+    flow::{At, Shown},
+    name,
+    selection::{Cursor, Part},
+};
 use crate::{
     cx::Cx,
     i18n::tr,
@@ -52,19 +57,26 @@ impl Editor {
     pub(super) fn paint(&mut self, ui: &mut Ui, cx: &mut Cx, r: &Response, origin: Pos2) {
         self.note_comment(cx.book);
         let shown = std::mem::take(&mut self.flow.shown);
+        let selected = self.cursor.is_some_and(|c| !c.is_empty());
+        let selected = if selected { self.parts(cx.book) } else { vec![] };
         let clip = ui.clip_rect();
         for s in &shown {
             let top = origin.y + s.y;
             // Notes set everything, but only the visible part has to be drawn.
             if top < clip.bottom() + 200.0 && top + s.laid.height > clip.top() - 200.0 {
-                self.paragraph(ui, cx, s, origin + vec2(0.0, s.y));
+                self.paragraph(ui, cx, s, origin + vec2(0.0, s.y), &selected);
             }
         }
-        let caret = self.caret(&shown, origin);
+        let caret = self.cursor.and_then(|c| self.caret(&shown, origin, c));
+        let target = self.carry.as_ref().and_then(|c| c.to);
+        if let Some(target) = target.and_then(|to| self.caret(&shown, origin, to)) {
+            ui.painter().rect_filled(target, 1.0, cx.theme.accent);
+        }
         self.flow.shown = shown;
         if r.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Text);
         }
+        self.carry_icon(ui);
         if let Some(caret) = caret.filter(|_| r.has_focus()) {
             self.blink(ui, cx.theme.accent, caret);
             let should_interrupt_composition = std::mem::take(&mut self.interrupt_ime);
@@ -86,10 +98,12 @@ impl Editor {
         });
     }
 
-    fn caret(&self, shown: &[Shown], origin: Pos2) -> Option<Rect> {
-        let ((text, c), look) = (self.here()?, self.flow.look?);
-        let s = shown.iter().find(|s| (s.at.text, s.at.para) == (text, c.head.para))?;
-        let byte = c.head.byte + self.preedit.as_ref().map_or(0, |p| p.1);
+    fn caret(&self, shown: &[Shown], origin: Pos2, c: Cursor) -> Option<Rect> {
+        let look = self.flow.look?;
+        let at = At { text: self.flow.find(c.text)?, para: c.head.para };
+        let s = shown.iter().find(|s| s.at == at)?;
+        let composing = self.preedit.as_ref().filter(|_| self.cursor == Some(c));
+        let byte = c.head.byte + composing.map_or(0, |p| p.1);
         let (line, x) = s.laid.caret(byte, c.before);
         let kind = s.laid.para.kind;
         let base = origin.y + s.y + s.laid.lines[line].y + look.baseline(kind);
@@ -105,8 +119,7 @@ impl Editor {
         }
         let phase = since % (BLINK.0 + BLINK.1);
         let resting = since > REST;
-        let selected = self.cursor.is_some_and(|c| c.anchor != c.head);
-        if selected {
+        if self.cursor.is_some_and(|c| !c.is_empty()) {
             return;
         }
         if resting || phase < BLINK.0 {
@@ -126,7 +139,7 @@ impl Editor {
     }
 
     /// One paragraph; `at` is the top left corner of its lines.
-    fn paragraph(&mut self, ui: &Ui, cx: &mut Cx, s: &Shown, at: Pos2) {
+    fn paragraph(&mut self, ui: &Ui, cx: &mut Cx, s: &Shown, at: Pos2, selected: &[Part]) {
         let Some(look) = self.flow.look else { return };
         let (t, laid, kind) = (cx.theme, &s.laid, s.laid.para.kind);
         let p = ui.painter();
@@ -177,20 +190,17 @@ impl Editor {
                 rule(m.start..m.end, size * 0.32, Stroke::new(1.5, mix(paper, t.accent, 0.6)));
             }
         }
-        let selected = self.cursor.filter(|c| c.anchor != c.head).map(|c| (c.text, c.range()));
+        let selected = selected.iter().find(|p| p.0 == text);
         let len = laid.para.text.len();
         for f in self.found.iter().filter(|f| f.0 == text) {
-            if (f.1.start.para..=f.1.end.para).contains(&s.at.para) && selected.as_ref() != Some(f) {
+            if (f.1.start.para..=f.1.end.para).contains(&s.at.para) && selected != Some(f) {
                 words(Self::part(&f.1, s.at.para, len), t.selection);
             }
         }
         let mut whole = false;
-        if let Some((_, range)) = selected
-            .as_ref()
-            .filter(|s2| s2.0 == text && (s2.1.start.para..=s2.1.end.para).contains(&s.at.para))
-        {
+        if let Some((_, range)) = selected.filter(|p| (p.1.start.para..=p.1.end.para).contains(&s.at.para)) {
             let bytes = Self::part(range, s.at.para, len);
-            if self.found.iter().any(|f| Some(f) == selected.as_ref()) {
+            if self.found.iter().any(|f| Some(f) == selected) {
                 words(bytes, mix(t.selection, t.accent, 0.42));
             } else {
                 for (line, a, b) in laid.spans(bytes) {

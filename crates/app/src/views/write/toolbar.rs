@@ -48,31 +48,70 @@ pub struct Switches {
     pub scope: Scope,
 }
 
+/// How much of the toolbar has room. The formatting tools go into a menu first, then the choice
+/// of what is shown gets smaller, and the paragraph style last.
+struct Room {
+    scope: Shape,
+    kinds: Shape,
+    tools: usize,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    /// All options side by side.
+    Open,
+    /// The chosen one, with the others in a menu.
+    Named,
+    Icon,
+}
+const SCOPE: f32 = 236.0;
+const SCOPE_NAMED: f32 = 128.0;
+const KINDS: f32 = 116.0;
+const DIVIDER: f32 = 9.0;
+
+impl Room {
+    fn new(width: f32) -> Self {
+        // Three switches, two lines and the space before the scope.
+        let rest = width - 3.0 * TOOL - 2.0 * (DIVIDER + 2.0) - 8.0;
+        let of = |scope, kinds| {
+            let scope_width = match scope {
+                Shape::Open => SCOPE,
+                Shape::Named => SCOPE_NAMED,
+                Shape::Icon => TOOL,
+            };
+            let kinds_width = if kinds == Shape::Icon { TOOL } else { KINDS };
+            let fit = ((rest - scope_width - kinds_width) / TOOL).max(0.0) as usize;
+            // The menu needs a place itself.
+            let tools = if fit >= TOOLS.len() { TOOLS.len() } else { fit.saturating_sub(1) };
+            Self { scope, kinds, tools }
+        };
+        let steps =
+            [(Shape::Open, Shape::Named, 3), (Shape::Named, Shape::Named, 2), (Shape::Icon, Shape::Named, 2)];
+        let fits = |(scope, kinds, least)| Some(of(scope, kinds)).filter(|r| r.tools >= least);
+        steps.into_iter().find_map(fits).unwrap_or_else(|| of(Shape::Icon, Shape::Icon))
+    }
+}
+
 pub fn ui(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, has_text: bool, on: &mut Switches) {
     let t = cx.theme;
     let state = editor.state(cx);
     ui.spacing_mut().item_spacing.x = TOOL - 30.0;
     let row = vec2(ui.available_width(), 36.0);
+    let room = Room::new(row.x);
     ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        let wide = ui.available_width() > 640.0;
         if widgets::tool(ui, &t, icons::PANEL_LEFT, tr("Binder"), Some(BINDER), on.binder).clicked() {
             on.binder = !on.binder;
         }
         divider(ui, &t);
         ui.add_enabled_ui(has_text, |ui| {
-            kinds(ui, cx, editor, &state);
+            kinds(ui, cx, editor, &state, room.kinds);
             divider(ui, &t);
-            let rest = if wide { 312.0 } else { 200.0 };
-            let fit = ((ui.available_width() - rest) / TOOL).max(1.0) as usize;
-            // The menu needs a place itself.
-            let fit = if fit >= TOOLS.len() { TOOLS.len() } else { fit - 1 };
-            for (tool, _) in TOOLS.iter().filter(|(_, rank)| (*rank as usize) < fit) {
+            for (tool, _) in TOOLS.iter().filter(|(_, rank)| (*rank as usize) < room.tools) {
                 button(ui, cx, editor, &state, *tool);
             }
-            if fit < TOOLS.len() {
+            if room.tools < TOOLS.len() {
                 let more = widgets::icon_button(ui, &t, icons::ELLIPSIS, tr("More formatting"), false);
                 widgets::menu(&more, 210.0, |ui| {
-                    for (tool, _) in TOOLS.iter().filter(|(_, rank)| *rank as usize >= fit) {
+                    for (tool, _) in TOOLS.iter().filter(|(_, rank)| *rank as usize >= room.tools) {
                         items(ui, cx, editor, &state, *tool);
                     }
                 });
@@ -89,32 +128,36 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, has_text: bool, on: &mu
                 on.split = !on.split;
             }
             ui.add_space(8.0);
-            scope(ui, &t, wide, &mut on.scope);
+            scope(ui, &t, room.scope, &mut on.scope);
         });
     });
 }
 
 fn divider(ui: &mut Ui, t: &crate::theme::Theme) {
-    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 30.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(DIVIDER, 30.0), Sense::hover());
     ui.painter().vline(rect.center().x, rect.shrink2(vec2(0.0, 7.0)).y_range(), Stroke::new(1.0, t.line));
 }
 
-fn scope(ui: &mut Ui, t: &crate::theme::Theme, wide: bool, scope: &mut Scope) {
+fn scope(ui: &mut Ui, t: &crate::theme::Theme, shape: Shape, scope: &mut Scope) {
     let all = [
         (Scope::Scene, "", tr("Scene")),
         (Scope::Chapter, "", tr("Chapter")),
         (Scope::Book, "", tr("Whole book")),
     ];
-    if wide {
+    if shape == Shape::Open {
         // `right_to_left` would turn the options round.
-        let size = vec2(232.0, 36.0);
+        let size = vec2(SCOPE - 4.0, 36.0);
         ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
             widgets::segmented(ui, t, scope, &all);
         });
         return;
     }
     let label = all.iter().find(|o| o.0 == *scope).map_or("", |o| o.2);
-    let r = widgets::dropdown(ui, t, icons::EYE, tr("Show"), label, 124.0);
+    let r = if shape == Shape::Icon {
+        widgets::icon_button(ui, t, icons::EYE, &format!("{}: {label}", tr("Show")), false)
+    } else {
+        widgets::dropdown(ui, t, icons::EYE, tr("Show"), label, SCOPE_NAMED - 4.0)
+    };
     widgets::menu(&r, 160.0, |ui| {
         for (option, _, label) in all {
             let icon = if option == *scope { icons::CHECK } else { "" };
@@ -125,7 +168,7 @@ fn scope(ui: &mut Ui, t: &crate::theme::Theme, wide: bool, scope: &mut Scope) {
     });
 }
 
-fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State) {
+fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State, shape: Shape) {
     let t = cx.theme;
     let all = [
         (ParaKind::Body, icons::PILCROW, tr("Body text")),
@@ -136,8 +179,14 @@ fn kinds(ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, state: &State) {
         (ParaKind::Bullet, icons::LIST, tr("Bullet list")),
         (ParaKind::Numbered, icons::LIST_ORDERED, tr("Numbered list")),
     ];
-    let label = all.iter().find(|k| k.0 == state.kind).map_or(tr("Style"), |k| k.2);
-    let r = widgets::dropdown(ui, &t, "", tr("Paragraph style"), label, 112.0);
+    let now = all.iter().find(|k| k.0 == state.kind);
+    let label = now.map_or(tr("Style"), |k| k.2);
+    let r = if shape == Shape::Icon {
+        let hint = format!("{}: {label}", tr("Paragraph style"));
+        widgets::icon_button(ui, &t, now.map_or(icons::PILCROW, |k| k.1), &hint, false)
+    } else {
+        widgets::dropdown(ui, &t, "", tr("Paragraph style"), label, KINDS - 4.0)
+    };
     widgets::menu(&r, 180.0, |ui| {
         for (kind, icon, label) in all {
             if widgets::menu_choice(ui, &t, icon, label, state.kind == kind).clicked() {

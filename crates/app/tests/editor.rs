@@ -1,8 +1,8 @@
 //! The rich text editor, used like an author uses it.
 
 use eframe::egui::{
-    Event, ImeEvent, Key, Modifiers, PointerButton, Pos2, Role, ViewportCommand, os::OperatingSystem, pos2,
-    vec2,
+    Event, ImeEvent, Key, Modifiers, OutputCommand, PointerButton, Pos2, Role, ViewportCommand,
+    os::OperatingSystem, pos2, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use loom_core::*;
@@ -370,7 +370,7 @@ fn up_and_down_keep_the_column() {
     for _ in 0..20 {
         press(&mut h, SHIFT, Key::ArrowDown);
     }
-    assert_eq!(h.state().editor.place().unwrap(), (h.state().texts[0], h.state().text(0).end()));
+    assert_eq!(h.state().editor.place().unwrap(), (h.state().texts[1], h.state().text(1).end()));
 }
 
 #[test]
@@ -413,14 +413,15 @@ fn selecting_with_the_mouse() {
     mouse(&mut h, pos2(LEFT + 600.0, y), false, SHIFT);
     assert_eq!(selected(&h), "Bir iki üç");
     wait(&mut h);
-    // Dragging into the next text stops at the end of this one.
+    // Dragging goes on into the next text.
+    click(&mut h, pos2(LEFT + 300.0, y));
+    wait(&mut h);
     mouse(&mut h, pos2(LEFT + 1.0, y), true, NONE);
     h.hover_at(pos2(LEFT + 200.0, 690.0));
     h.run_steps(3);
     mouse(&mut h, pos2(LEFT + 200.0, 690.0), false, NONE);
-    let (at, range) = h.state().editor.selection().unwrap();
-    assert_eq!(at, h.state().texts[0]);
-    assert_eq!(range, p(0, 0)..h.state().text(0).end());
+    assert_eq!(h.state().editor.place().unwrap().0, h.state().texts[1]);
+    assert_eq!(copied(&mut h), format!("Bir iki üç\n{LONG}\nSon metin"));
 }
 
 #[test]
@@ -439,8 +440,7 @@ fn dragging_out_of_the_window_scrolls() {
 fn select_all_formats_and_pastes() {
     let mut h = open(&["Bir iki", "Üç"]);
     press(&mut h, CMD, Key::A);
-    press(&mut h, CMD, Key::A);
-    assert_eq!(selected(&h), "Bir iki");
+    assert_eq!(selected(&h), "Bir iki", "the scene first");
     press(&mut h, CMD, Key::B);
     press(&mut h, CMD, Key::I);
     let s = state(&mut h);
@@ -530,11 +530,13 @@ fn changes_from_outside() {
     for text in ["ş", "", "a\nb\nc\nd"] {
         *h.state_mut().session.book.text_mut(scene).unwrap() = text.into();
         h.run();
-        let (_, range) = h.state().editor.selection().unwrap();
-        assert_eq!(h.state().text(0).clamp(range.end), range.end);
+        let (at, range) = h.state().editor.selection().unwrap();
+        assert_eq!(h.state().session.book.text(at).unwrap().clamp(range.end), range.end);
         press(&mut h, SHIFT, Key::ArrowDown);
     }
     // The scene is deleted while the cursor is in it.
+    h.state_mut().editor.select(scene, p(0, 0)..p(0, 0));
+    h.run();
     let TextRef::Scene(id) = scene else { unreachable!() };
     h.state_mut().session.book.trash_node(id);
     h.state_mut().session.book.empty_trash();
@@ -715,6 +717,240 @@ fn ugly_texts() {
     h.state_mut().texts.clear();
     h.run();
     typed(&mut h, "x");
+}
+
+/// What Cmd+C puts on the clipboard.
+fn copied(h: &mut H) -> String {
+    h.event(Event::Copy);
+    let mut found = None;
+    for _ in 0..3 {
+        h.step();
+        found = found.or(h.output().platform_output.commands.iter().find_map(|c| match c {
+            OutputCommand::CopyText(s) => Some(s.clone()),
+            _ => None,
+        }));
+    }
+    found.unwrap_or_default()
+}
+fn on_a_mac(texts: &[&str]) -> H {
+    open_on(OperatingSystem::Mac, Language::Turkish, texts.iter().map(|t| Text::from(*t)).collect())
+}
+const MAC: Modifiers = Modifiers { mac_cmd: true, command: true, ..Modifiers::NONE };
+
+#[test]
+fn a_selection_over_several_scenes() {
+    let texts = ["Bir iki", "Üç dört", "Beş altı"];
+    let all = |h: &H| (0..3).map(|i| h.state().text(i).plain()).collect::<Vec<_>>();
+    let mut h = on_a_mac(&texts);
+    // From “iki” to “Beş” with the keyboard.
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    for _ in 0..2 {
+        press(&mut h, SHIFT, Key::ArrowDown);
+    }
+    press(&mut h, SHIFT | Modifiers::ALT, Key::ArrowLeft);
+    press(&mut h, SHIFT | Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(h.state().editor.place(), Some((h.state().texts[2], p(0, "Beş".len()))));
+    assert_eq!(copied(&mut h), " iki\nÜç dört\nBeş");
+
+    press(&mut h, MAC, Key::B);
+    assert!(state(&mut h).style.has(Style::BOLD) && state(&mut h).has_selection);
+    assert!(h.state().text(1).all_have(p(0, 0)..p(0, 5), Style::BOLD));
+    assert!(!h.state().text(0).all_have(p(0, 0)..p(0, 2), Style::BOLD));
+    undo(&mut h);
+    assert!(h.state().text(1).para(0).marks.is_empty() && h.state().text(2).para(0).marks.is_empty());
+
+    // Typing over it empties what was selected; the scenes stay, and one undo brings it back.
+    let first = h.state().texts[0];
+    h.state_mut().editor.select(first, p(0, 3)..p(0, 3));
+    h.run();
+    press(&mut h, SHIFT, Key::ArrowDown);
+    press(&mut h, SHIFT, Key::ArrowDown);
+    typed(&mut h, "ş");
+    assert_eq!(all(&h), ["Birş", "", "altı"].map(|s| if s == "altı" { " altı" } else { s }));
+    undo(&mut h);
+    assert_eq!(all(&h), texts);
+
+    press(&mut h, MAC, Key::A);
+    press(&mut h, MAC, Key::A);
+    assert_eq!(copied(&mut h), texts.join("\n"), "the second time everything on the page");
+    h.event(Event::Cut);
+    h.run();
+    assert_eq!(all(&h), ["", "", ""]);
+    h.event(Event::Paste(texts.join("\n")));
+    h.run();
+    assert_eq!(plain(&h), texts.join("\n"));
+}
+
+#[test]
+fn shift_and_click_reach_into_another_scene() {
+    let mut h = open(&["Bir iki", "Üç"]);
+    mouse(&mut h, pos2(LEFT + 600.0, 690.0), true, SHIFT);
+    mouse(&mut h, pos2(LEFT + 600.0, 690.0), false, SHIFT);
+    assert_eq!(copied(&mut h), "Bir iki\nÜç");
+    // A plain arrow leaves the selection on its side.
+    keys(&mut h, &[Key::ArrowLeft]);
+    assert_eq!(h.state().editor.place(), Some((h.state().texts[0], p(0, 0))));
+}
+
+#[test]
+fn arrows_of_a_mac_start_at_the_edge_of_the_selection() {
+    let mut h = on_a_mac(&["Bir iki üç dört", "Son"]);
+    let scene = h.state().texts[0];
+    let mut from = |key, m| {
+        // Selected backwards: the cursor is in front of “iki”.
+        h.state_mut().editor.select(scene, p(0, 7)..p(0, 4));
+        h.run();
+        press(&mut h, m, key);
+        assert_eq!(selected(&h), "");
+        head(&h)
+    };
+    assert_eq!(from(Key::ArrowRight, Modifiers::ALT), p(0, "Bir iki üç".len()));
+    assert_eq!(from(Key::ArrowLeft, Modifiers::ALT), p(0, 0));
+    assert_eq!(from(Key::ArrowRight, NONE), p(0, 7));
+    assert_eq!(from(Key::ArrowLeft, NONE), p(0, 4));
+    assert_eq!(from(Key::ArrowRight, MAC), p(0, "Bir iki üç dört".len()));
+    // Down goes to the end of the scene, and from there to the end of the page.
+    press(&mut h, MAC, Key::ArrowDown);
+    assert_eq!(h.state().editor.place(), Some((h.state().texts[1], p(0, 3))));
+    press(&mut h, MAC, Key::ArrowUp);
+    press(&mut h, MAC, Key::ArrowUp);
+    assert_eq!(h.state().editor.place(), Some((scene, p(0, 0))));
+}
+
+#[test]
+fn control_keys_of_a_mac() {
+    let mut h = on_a_mac(&["Işık\nSöndü"]);
+    for (key, to) in
+        [(Key::F, p(0, 1)), (Key::F, p(0, 3)), (Key::B, p(0, 1)), (Key::N, p(1, 0)), (Key::F, p(1, 1))]
+    {
+        press(&mut h, Modifiers::CTRL, key);
+        assert_eq!(head(&h), to, "{key:?}");
+    }
+    press(&mut h, Modifiers::CTRL, Key::H);
+    press(&mut h, Modifiers::CTRL, Key::P);
+    press(&mut h, Modifiers::CTRL, Key::A);
+    press(&mut h, Modifiers::CTRL, Key::D);
+    assert_eq!(plain(&h), "şık\nöndü");
+}
+
+#[test]
+fn dictation_brings_sentences_and_paragraphs() {
+    let mut h = on_a_mac(&["Önce."]);
+    press(&mut h, MAC, Key::ArrowDown);
+    h.event(Event::Ime(ImeEvent::Commit(" İlk cümle. İkinci...\nYeni \"paragraf\".".into())));
+    h.run();
+    assert_eq!(plain(&h), "Önce. İlk cümle. İkinci…\nYeni “paragraf”.");
+    together(&mut h, [Event::Text("\n".into())]);
+    assert_eq!(h.state().text(0).paras().len(), 2, "the character of the Enter key is not text");
+}
+
+#[test]
+fn a_dead_key_is_kept_when_the_cursor_goes_elsewhere() {
+    let compose = |h: &mut H, s: &str| {
+        let chars = s.chars().count();
+        h.event(Event::Ime(ImeEvent::Preedit { text: s.into(), active_range_chars: Some(chars..chars) }));
+        h.run();
+    };
+    let mut h = on_a_mac(&["kağıt", "Son"]);
+    press(&mut h, MAC, Key::ArrowRight);
+    compose(&mut h, "ığ");
+    h.ctx.memory_mut(|m| m.stop_text_input());
+    h.run();
+    assert_eq!(plain(&h), "kağıtığ", "another field took the keyboard");
+
+    h.get_by_role(Role::MultilineTextInput).focus();
+    h.run();
+    compose(&mut h, "´");
+    let second = h.state().texts[1];
+    let first = std::mem::replace(&mut h.state_mut().texts, vec![second])[0];
+    h.run();
+    assert_eq!(h.state().session.book.text(first).unwrap().plain(), "kağıtığ´", "another scene was opened");
+}
+
+#[test]
+fn selected_words_are_dragged_to_another_place() {
+    let mut h = on_a_mac(&["Ela dün adaya gitti.", "Son"]);
+    let y = 125.0;
+    let x = |h: &mut H, byte: usize| {
+        let scene = h.state().texts[0];
+        h.state_mut().editor.select(scene, p(0, byte)..p(0, byte));
+        h.run();
+        h.output().platform_output.ime.unwrap().cursor_rect.center().x
+    };
+    let (ela, adaya) = (x(&mut h, 1), x(&mut h, "Ela dün ".len()));
+    let double = |h: &mut H| {
+        wait(h);
+        click(h, pos2(ela, y));
+        click(h, pos2(ela, y));
+        assert_eq!(selected(h), "Ela");
+        wait(h);
+    };
+    let carry = |h: &mut H, m: Modifiers, to: Pos2| {
+        mouse(h, pos2(ela, y), true, m);
+        h.hover_at(to);
+        h.run();
+        assert!(h.state().text(0).plain().starts_with("Ela"), "nothing moves before the drop");
+        mouse(h, to, false, m);
+    };
+    double(&mut h);
+    carry(&mut h, NONE, pos2(adaya, y));
+    assert_eq!((plain(&h).as_str(), selected(&h).as_str()), ("dün Ela adaya gitti.", "Ela"));
+    undo(&mut h);
+    assert_eq!(plain(&h), "Ela dün adaya gitti.");
+
+    double(&mut h);
+    carry(&mut h, Modifiers::ALT, pos2(adaya, y));
+    assert_eq!(plain(&h), "Ela dün Ela adaya gitti.", "Option leaves the word where it was");
+    undo(&mut h);
+
+    double(&mut h);
+    carry(&mut h, NONE, pos2(LEFT + 600.0, 690.0));
+    assert_eq!(
+        (h.state().text(0).plain(), h.state().text(1).plain()),
+        ("dün adaya gitti.".into(), "Son Ela".into())
+    );
+    undo(&mut h);
+    assert_eq!(h.state().text(1).plain(), "Son", "both scenes with one step");
+
+    // Escape leaves everything as it was; a click without a drag only moves the cursor.
+    double(&mut h);
+    mouse(&mut h, pos2(ela, y), true, NONE);
+    h.hover_at(pos2(adaya, y));
+    h.run();
+    keys(&mut h, &[Key::Escape]);
+    mouse(&mut h, pos2(adaya, y), false, NONE);
+    assert_eq!((plain(&h).as_str(), selected(&h).as_str()), ("Ela dün adaya gitti.", "Ela"));
+    wait(&mut h);
+    click(&mut h, pos2(ela, y));
+    assert_eq!((selected(&h).as_str(), head(&h)), ("", p(0, 1)));
+}
+
+#[test]
+fn a_long_session_can_be_undone_to_its_beginning() {
+    let mut h = on_a_mac(&["Işık."]);
+    press(&mut h, MAC, Key::ArrowDown);
+    for i in 0..40 {
+        typed(&mut h, " ığüşöç İĞÜŞÖÇ");
+        match i % 4 {
+            0 => keys(&mut h, &[Key::Enter]),
+            1 => press(&mut h, Modifiers::ALT, Key::Backspace),
+            2 => {
+                h.event(Event::Paste("Word’den\r\niki satır\u{A0}…\r\n".into()));
+                h.run();
+            }
+            _ => press(&mut h, SHIFT | Modifiers::ALT, Key::ArrowLeft),
+        }
+    }
+    let end = plain(&h);
+    assert!(end.contains("Word’den\niki satır"));
+    while h.state().session.history.undo_label().is_some() {
+        undo(&mut h);
+    }
+    assert_eq!((plain(&h).as_str(), head(&h)), ("Işık.", p(0, "Işık.".len())));
+    while h.state().session.history.redo_label().is_some() {
+        press(&mut h, MAC | SHIFT, Key::Z);
+    }
+    assert_eq!(plain(&h), end);
 }
 
 /// Memory of this process that no other one shares, in MB.

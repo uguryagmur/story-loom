@@ -2,6 +2,7 @@
 //! `files`, the questions about them are in `prompts`.
 
 mod bars;
+mod closing;
 mod files;
 mod jobs;
 mod keys;
@@ -18,6 +19,7 @@ use crate::{
         Dialog, Dialogs,
         settings::{On, Shell},
     },
+    editor::place,
     guard::Guard,
     prefs::Prefs,
     session::Session,
@@ -25,12 +27,16 @@ use crate::{
     views::{Views, home},
     widgets,
 };
+use closing::Then;
 use eframe::egui::*;
-use files::Then;
 use jobs::Job;
-use loom_core::TextRef;
+use loom_core::{Book, NodeId, Place, TextRef};
 use prompts::Prompt;
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    path::PathBuf,
+};
 
 pub struct App {
     pub prefs: Prefs,
@@ -49,6 +55,8 @@ pub struct App {
     jobs: Vec<Job>,
     /// What comes after the open book is saved and closed.
     leaving: Option<Then>,
+    /// Since when.
+    left: f64,
     /// The first revision that is saved with a new password; then the backups get it, too.
     new_key: Option<u64>,
     /// She was asked about a version from outside and has not decided.
@@ -83,6 +91,7 @@ impl App {
             prompt: None,
             jobs: vec![look],
             leaving: None,
+            left: 0.0,
             new_key: None,
             undecided: false,
             missing: BTreeSet::new(),
@@ -162,27 +171,24 @@ impl App {
             backup_problem: backup_problem.as_deref(),
             guard: Some(self.guard),
         };
-        let mut cx = Cx {
-            book: &mut session.book,
-            history: &mut session.history,
-            revision: &mut session.revision,
-            counts: &mut session.counts,
-            images: &mut session.images,
-            speller: &session.speller,
-            prefs: &mut self.prefs,
-            theme: *t,
-            nav: &mut session.nav,
-            commands: &mut self.commands,
-        };
+        let mut ask = false;
+        let mut cx = look_at(session, &mut self.prefs, &mut self.commands);
         if !cx.nav.focus {
             bars::rail(ui, &mut cx);
-            if bars::top(ui, &mut cx, &state) {
-                self.prompt = Some(Prompt::for_problem(session.problem.as_ref()));
-            }
+            ask = bars::top(ui, &mut cx, &state);
         }
         self.dialogs.panel(ui, &mut cx, &mut self.views.write.editor);
         CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| self.views.ui(ui, &mut cx));
+        if std::mem::take(&mut self.views.write.needs_room)
+            && matches!(self.dialogs.open, Some(Dialog::Find(_)))
+        {
+            self.views.write.editor.found.clear();
+            self.dialogs.open = None;
+        }
         self.dialogs.ui(&ctx, &mut cx, &shell);
+        if ask {
+            self.prompt = Some(Prompt::for_problem(session.problem.as_ref()));
+        }
         // The language can also change by undo.
         if session.speller.language() != session.book.language {
             session.speller = loom_spell::Speller::new(session.book.language);
@@ -222,8 +228,8 @@ impl App {
                         self.act(ctx, Action::Versions(path));
                     }
                 }
-                (Command::Undo, Some(_)) => self.step_back(false),
-                (Command::Redo, Some(_)) => self.step_back(true),
+                (Command::Undo, Some(_)) => self.step_back(ctx, false),
+                (Command::Redo, Some(_)) => self.step_back(ctx, true),
                 (Command::Write(id), Some(s)) => (s.nav.node, s.nav.view) = (Some(id), View::Write),
                 (Command::OpenSheet(id), Some(s)) => (s.nav.sheet, s.nav.view) = (Some(id), View::World),
                 _ => {}
@@ -231,24 +237,36 @@ impl App {
         }
     }
 
-    /// Undo and redo. The cursor goes back to where the change was.
-    fn step_back(&mut self, redo: bool) {
+    /// Undo and redo. The cursor goes back to where the change was, in whichever editor.
+    fn step_back(&mut self, ctx: &Context, redo: bool) {
         let Some(s) = &mut self.session else { return };
         let editor = &mut self.views.write.editor;
         let label = if redo { s.history.redo_label() } else { s.history.undo_label() };
-        let here = editor.place();
+        let here = place::last_place(ctx).or(editor.place());
+        let before = s.book.clone();
         let place = if redo { s.history.redo(&mut s.book, here) } else { s.history.undo(&mut s.book, here) };
         let Some(place) = place else { return };
         s.revision += 1;
         s.count(label);
-        // Notes and other pages have editors of their own, which keep their cursor.
-        if let Some((TextRef::Scene(id), _)) = place {
-            let elsewhere = here.is_none_or(|(text, _)| text != TextRef::Scene(id));
-            if elsewhere && s.nav.view == View::Write && s.book.get(id).is_some() && s.book.is_live(id) {
-                s.nav.node = Some(id);
+        // Before a redo the cursor may have been anywhere.
+        let Some(place) = (if redo { changed(&before, &s.book, place) } else { place }) else { return };
+        let there = |id| s.book.get(id).is_some() && s.book.is_live(id);
+        match (s.nav.view, place.0) {
+            (View::Write, TextRef::Scene(id) | TextRef::Notes(id)) if there(id) => {
+                let notes = matches!(place.0, TextRef::Notes(_));
+                if notes || here.is_none_or(|(text, _)| text != place.0) {
+                    s.nav.node = Some(id);
+                }
+                if notes {
+                    self.views.write.show_notes();
+                }
             }
-            editor.restore(place);
+            (View::World, TextRef::Sheet(id)) if s.book.sheets.contains_key(&id) => s.nav.sheet = Some(id),
+            (View::Write | View::World, _) => {}
+            // The cursor waits there until she writes again.
+            _ => return editor.restore(Some(place)),
         }
+        place::go_back_to(ctx, place);
     }
 
     fn say(&mut self, ctx: &Context, message: impl Into<String>) {
@@ -282,6 +300,16 @@ impl App {
     }
 }
 
+/// Where a text changed: the one she was in, or else the first scene.
+fn changed(old: &Book, new: &Book, place: Place) -> Place {
+    let end = |at| Some((at, place::end_of_change(old.text(at)?, new.text(at)?)?));
+    let same = |id: &NodeId| old.get(*id).zip(new.get(*id)).is_some_and(|(a, b)| std::ptr::eq(a, b));
+    place.and_then(|(at, _)| end(at)).or_else(|| {
+        let scenes = new.scenes().into_iter().filter(|id| !same(id));
+        scenes.flat_map(|id| [TextRef::Scene(id), TextRef::Notes(id)]).find_map(end)
+    })
+}
+
 /// What the author chose on the first screen or in a question about a file.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -299,9 +327,30 @@ pub enum Action {
     Shortcuts,
 }
 
+/// What the screens work with.
+fn look_at<'a>(s: &'a mut Session, prefs: &'a mut Prefs, commands: &'a mut Vec<Command>) -> Cx<'a> {
+    Cx {
+        book: &mut s.book,
+        history: &mut s.history,
+        revision: &mut s.revision,
+        counts: &mut s.counts,
+        images: &mut s.images,
+        speller: &s.speller,
+        theme: Theme::of(prefs.theme),
+        prefs,
+        nav: &mut s.nav,
+        commands,
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        App::ui(self, ui);
+        // Some systems end the program at once when something breaks, and what was typed since
+        // the last save would be gone.
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| App::ui(self, ui))) {
+            self.save_after_a_crash();
+            resume_unwind(panic);
+        }
     }
     #[cfg(target_os = "linux")]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

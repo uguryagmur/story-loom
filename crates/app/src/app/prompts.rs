@@ -123,6 +123,12 @@ pub fn explain(error: &StoreError) -> (String, String) {
                 tr("The disk is full"),
                 tr("Free some space on the disk, or save the book in another place."),
             ),
+            ErrorKind::TimedOut => (
+                tr("The disk does not answer"),
+                tr(
+                    "It may be asleep, busy or no longer connected. Connect it again, or save the book in another place.",
+                ),
+            ),
             ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => (
                 tr("StoryLoom may not use this folder"),
                 tr(
@@ -475,6 +481,7 @@ impl App {
     pub(super) fn show_waiting(&mut self, ctx: &Context, t: &Theme) {
         let now = ctx.input(|i| i.time);
         let job = self.jobs.iter().find_map(|j| Some((j.waiting?, j.since)));
+        let job = job.or(self.leaving.as_ref().map(|_| (tr("Saving…"), self.left)));
         let Some((text, since)) = job.filter(|_| self.prompt.is_none()) else { return };
         if now - since < PATIENCE {
             return ctx.request_repaint_after_secs((PATIENCE - (now - since)) as f32);

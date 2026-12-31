@@ -1,7 +1,10 @@
 //! The writing screen, used like the author does.
 
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Vec2, pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Vec2, pos2, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable, by},
+};
 use loom_core::{Book, CommentId, Language, NodeId, NodeKind, Pos, Rgb, SheetKind, Status, TextRef};
 use storyloom::{
     app::App,
@@ -288,6 +291,9 @@ fn the_inspector_changes_the_plan_of_the_scene() {
     h.run_steps(2);
     write(&mut h, "Ah. ");
     assert!(book(&h).node(scene).synopsis.contains("Ah. "));
+    h.get_by_label("Goal and export").scroll_to_me();
+    h.run_steps(3);
+    click(&mut h, "Goal and export");
     h.get_by_role_and_label(Role::TextInput, "Word goal").scroll_to_me();
     h.run_steps(3);
     h.get_by_role_and_label(Role::TextInput, "Word goal").click();
@@ -362,8 +368,6 @@ fn panels_hide_and_share_a_narrow_window() {
 fn something_else_beside_the_text() {
     let mut h = open(sample::book());
     click(&mut h, "Show something beside it");
-    h.get_by_label("Find something to show").click();
-    h.run_steps(2);
     write(&mut h, "holt");
     h.get_by_role_and_label(Role::MenuItem, "Dr Holt").click();
     h.run_steps(12);
@@ -662,4 +666,240 @@ fn speed_of_writing_in_a_long_series() {
     times.sort();
     println!("a frame of writing beside 3,000 scenes: median {:?}, worst {:?}", times[100], times[197]);
     assert!(times[100].as_secs_f32() < 0.004, "{:?}", times[100]);
+}
+
+/// The text field of this name in the writing screen, such as the text itself or the notes.
+fn write_in(h: &mut Ui, name: &str, text: &str) {
+    h.get_by_role_and_label(Role::MultilineTextInput, name).focus();
+    h.run_steps(3);
+    press(h, Modifiers::COMMAND, Key::End);
+    write(h, text);
+}
+
+#[test]
+fn undo_in_the_notes_puts_the_cursor_where_the_change_was() {
+    let mut h = open(sample::book());
+    let scenes = book(&h).scenes();
+    click(&mut h, "Notes");
+    write_in(&mut h, "Notes", "Işık nereden");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::NONE, Key::End);
+    write(&mut h, "geliyor");
+    let notes = |h: &Ui| book(h).node(scenes[0]).notes.plain();
+    let before = notes(&h);
+    // She clicks somewhere else in the notes, then undoes twice and writes on.
+    press(&mut h, Modifiers::COMMAND, Key::Home);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    h.run_steps(4);
+    write(&mut h, "gelir");
+    assert_eq!(notes(&h), before.replace("geliyor", "gelir"));
+
+    // From another scene and another tab: the notes open, and the button works, too.
+    select(&mut h, scenes[3]);
+    click(&mut h, "Comments");
+    click(&mut h, "Undo");
+    h.run_steps(6);
+    assert_eq!(selected(&h), scenes[0]);
+    write(&mut h, "geldi");
+    assert_eq!(notes(&h), before.replace("geliyor", "geldi"));
+    book(&h).check();
+}
+
+#[test]
+fn redo_puts_the_cursor_where_the_change_was() {
+    let mut h = open(sample::book());
+    let scene = book(&h).scenes()[0];
+    let name = book(&h).title_of(scene).to_owned();
+    let start = book(&h).node(scene).text.plain();
+    write_in(&mut h, &name, " Işık");
+    press(&mut h, Modifiers::COMMAND, Key::Home);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    press(&mut h, Modifiers::COMMAND, Key::Home);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    h.run_steps(3);
+    write(&mut h, "lar");
+    assert_eq!(book(&h).node(scene).text.plain(), format!("{start} Işıklar"));
+}
+
+#[test]
+fn undo_beside_the_text_stays_beside_the_text() {
+    let mut h = open(sample::book());
+    let scenes = book(&h).scenes();
+    let other = book(&h).title_of(scenes[1]).to_owned();
+    click(&mut h, "Show something beside it");
+    h.get_by_role_and_label(Role::MenuItem, &other).click();
+    h.run_steps(6);
+    let start = book(&h).node(scenes[1]).text.plain();
+    write_in(&mut h, &other, " Bir");
+    press(&mut h, Modifiers::COMMAND, Key::Home);
+    press(&mut h, Modifiers::COMMAND, Key::Z);
+    h.run_steps(4);
+    write(&mut h, " İki");
+    assert_eq!(book(&h).node(scenes[1]).text.plain(), format!("{start} İki"));
+    assert_eq!(selected(&h), scenes[0], "the scene on the left stays");
+}
+
+#[test]
+fn a_manuscript_can_be_imported_from_the_binder() {
+    let mut h = open(sample::book());
+    let new = h.get_by_label("New scene").rect();
+    let import = h.get_by_label("Import a manuscript or table…").rect();
+    assert!((new.center().y - import.center().y).abs() < 1.0, "beside the buttons that add something");
+    click(&mut h, "Import a manuscript or table…");
+    assert!(h.ctx.memory(|m| m.top_modal_layer().is_some()));
+}
+
+/// Everything with a name in the toolbar and the status bar, except what holds other things.
+fn bars(h: &Ui) -> Vec<(String, Rect)> {
+    let small = |n: &egui_kittest::kittest::AccessKitNode| {
+        matches!(n.role(), Role::Button | Role::RadioButton | Role::Label)
+    };
+    let height = h.ctx.content_rect().height();
+    let nodes = h.query_all(by().predicate(small));
+    let named = nodes.filter_map(|n| Some((n.accesskit_node().label().or(n.value())?, n.rect())));
+    let left = h.get_by_label("Binder").rect().left();
+    named
+        .filter(|(_, r)| r.center().x >= left - 1.0)
+        .filter(|(_, r)| (52.0..98.0).contains(&r.center().y) || r.center().y > height - 26.0)
+        .collect()
+}
+
+#[test]
+fn nothing_overlaps_at_any_width() {
+    at_every_width(false);
+}
+#[test]
+fn nothing_overlaps_at_any_width_beside_the_find_panel() {
+    at_every_width(true);
+}
+fn at_every_width(find: bool) {
+    let mut project = sample::series();
+    project.goals.daily_words = Some(1500);
+    {
+        let mut h = open_at(project.clone(), vec2(820.0, 560.0));
+        if find {
+            press(&mut h, Modifiers::COMMAND, Key::F);
+        }
+        for width in (820..=1420).step_by(30) {
+            h.set_size(vec2(width as f32, 560.0));
+            h.run_steps(16);
+            for toggle in [None, Some("Inspector"), Some("Binder")] {
+                if let Some(name) = toggle {
+                    click(&mut h, name);
+                    h.run_steps(8);
+                }
+                let all = bars(&h);
+                let what = format!("{width} wide, find: {find}, after {toggle:?}");
+                assert!(all.iter().any(|b| b.0.starts_with("Today")), "{what}: {all:?}");
+                for (i, (name, a)) in all.iter().enumerate() {
+                    assert!(a.right() <= width as f32, "{what}: {name} is cut off");
+                    for (other, b) in &all[i + 1..] {
+                        let both = a.intersect(*b);
+                        let apart = both.width() <= 0.5 || both.height() <= 0.5;
+                        assert!(apart, "{what}: {name} {a:?} and {other} {b:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn parts_of_the_inspector_fold_away_and_stay_so() {
+    let mut h = open(sample::book());
+    let scenes = book(&h).scenes();
+    assert!(h.query_by_label("Add: Characters").is_some());
+    assert!(h.query_by_role_and_label(Role::TextInput, "Word goal").is_none());
+    click(&mut h, "People and place");
+    click(&mut h, "Goal and export");
+    select(&mut h, scenes[2]);
+    h.run_steps(10);
+    assert!(h.query_by_label("Add: Characters").is_none());
+    assert!(h.query_by_role_and_label(Role::TextInput, "Word goal").is_some());
+}
+
+/// `cargo test -p storyloom --test write -- --ignored pictures` writes target/shots/write-*.png.
+#[test]
+#[ignore = "writes pictures instead of checking anything"]
+fn pictures() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    let only = std::env::var("SHOTS").unwrap_or_default();
+    let mut project = sample::series();
+    project.goals.daily_words = Some(1500);
+    let scenes = project.scenes();
+    let n = project.node_mut(scenes[1]);
+    n.title = "The long night in which Suna finally counts what the lighthouse has cost her".into();
+    (n.synopsis, n.word_goal) = ("Suna adds up what the lighthouse costs.".into(), Some(2000));
+    n.before = "She trusts the harbour master.".into();
+    n.after = "She knows he lied.".into();
+    n.text.format(Pos::new(0, 4)..Pos::new(0, 60), |f| f.highlight = Some(loom_core::Highlight::Yellow));
+    let at = TextRef::Scene(scenes[1]);
+    for (from, to, words) in [(70, 130, "Too early to say this?"), (150, 190, "")] {
+        let id: CommentId = project.new_id();
+        let created = "2027-03-04T09:30".into();
+        let comment = loom_core::Comment { text: words.into(), created, ..Default::default() };
+        project.comments.insert(id, comment);
+        project.text_mut(at).unwrap().format(Pos::new(0, from)..Pos::new(0, to), |f| f.comment = Some(id));
+    }
+    let note = project.add_sheet(SheetKind::Note, "What the letters say");
+    project.sheet_mut(note).unwrap().notes =
+        "Three letters, one of them never sent.\nThe seal is broken.".into();
+    type Act = fn(&mut Ui);
+    let find: Act = |h| {
+        press(h, Modifiers::COMMAND, Key::F);
+        write(h, "harbour");
+    };
+    let shots: [(&str, Vec2, Act); 11] = [
+        ("page", vec2(1280.0, 800.0), |h| {
+            let name = "The long night in which Suna finally counts what the lighthouse has cost her";
+            h.get_by_role_and_label(Role::MultilineTextInput, name).focus();
+            h.run_steps(3);
+            press(h, Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowDown);
+        }),
+        ("find", vec2(1280.0, 800.0), find),
+        ("find-small", vec2(820.0, 560.0), find),
+        ("small", vec2(900.0, 600.0), |_| {}),
+        ("folded", vec2(1280.0, 800.0), |h| {
+            for name in ["People and place", "Plot and labels", "What changes", "Goal and export"] {
+                click(h, name);
+            }
+        }),
+        ("comments", vec2(1280.0, 800.0), |h| click(h, "Comments")),
+        ("notes", vec2(1280.0, 800.0), |h| click(h, "Notes")),
+        ("beside", vec2(1280.0, 800.0), |h| {
+            click(h, "Show something beside it");
+            write(h, "letters say");
+            h.run_steps(6);
+            h.get_by_role_and_label(Role::MenuItem, "What the letters say").click();
+            h.run_steps(12);
+        }),
+        ("whole", vec2(1280.0, 800.0), |h| click(h, "Whole book")),
+        ("focus", vec2(1280.0, 800.0), |h| click(h, "Focus mode")),
+        ("book", vec2(1280.0, 800.0), |h| click_row(h, "The Salt Road")),
+    ];
+    let themes =
+        [(ThemeKind::Light, "light"), (ThemeKind::Dark, "dark"), (ThemeKind::Parchment, "parchment")];
+    for (name, size, act) in shots.into_iter().filter(|s| s.0.contains(&only)) {
+        for (theme, suffix) in themes {
+            let mut session = Some(Session::new(project.clone(), None, None));
+            session.as_mut().unwrap().nav.node = Some(scenes[1]);
+            let mut h = Harness::builder()
+                .with_size(size)
+                .with_pixels_per_point(1.5)
+                .with_step_dt(1.0 / 60.0)
+                .wgpu()
+                .build_ui_state(
+                    move |ui, app: &mut Option<App>| {
+                        let prefs = Prefs { theme, ..Prefs::default() };
+                        app.get_or_insert_with(|| App::new(ui.ctx(), prefs, session.take())).ui(ui);
+                    },
+                    None,
+                );
+            h.run_steps(6);
+            act(&mut h);
+            h.run_steps(30);
+            h.render().unwrap().save(dir.join(format!("write-{name}-{suffix}.png"))).unwrap();
+        }
+    }
 }

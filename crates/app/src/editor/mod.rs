@@ -1,16 +1,21 @@
 //! The rich text editor. One widget for manuscript scenes, notes and front matter pages.
 //!
-//! `edit` changes texts, `layout` sets one paragraph in lines, `flow` puts the paragraphs of
-//! all shown texts below each other, `input` and `menu` react to the author, `paint` draws.
+//! `edit` changes texts, `selection` applies that to the book, `layout` sets one paragraph in
+//! lines, `flow` puts the paragraphs of all shown texts below each other, `input`, `carry`,
+//! `format` and `menu` react to the author, `paint` draws, `place` remembers for undo.
 
+mod carry;
 mod edit;
 mod flow;
+mod format;
 mod input;
 mod layout;
 mod menu;
 mod paint;
+pub mod place;
+mod selection;
 
-use crate::{cx::Cx, i18n::tr};
+use crate::{cx::Cx, i18n::tr, prefs::Prefs};
 use eframe::egui::{
     Context, Pos2, Rect, ScrollArea, Sense, Ui,
     containers::scroll_area::{DragScroll, ScrollSource},
@@ -19,9 +24,9 @@ use eframe::egui::{
 use flow::{At, Flow};
 use layout::Look;
 use loom_core::{
-    Align, AssetId, Book, Comment, CommentId, Format, Highlight, ParaKind, Place, Pos, Style, Text, TextRef,
-    lang,
+    Align, AssetId, Book, CommentId, Format, Highlight, ParaKind, Place, Pos, Style, Text, TextRef, lang,
 };
+use selection::Cursor;
 use std::{collections::HashSet, ops::Range};
 
 /// How the text is laid out.
@@ -61,25 +66,6 @@ pub struct State {
     pub has_selection: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Cursor {
-    text: TextRef,
-    /// The fixed end of the selection.
-    anchor: Pos,
-    head: Pos,
-    /// Shown at the end of a wrapped line instead of the start of the next.
-    before: bool,
-}
-
-impl Cursor {
-    fn at(text: TextRef, pos: Pos) -> Self {
-        Self { text, anchor: pos, head: pos, before: false }
-    }
-    fn range(&self) -> Range<Pos> {
-        self.anchor.min(self.head)..self.anchor.max(self.head)
-    }
-}
-
 /// How to bring the cursor into view.
 #[derive(Clone, Copy, PartialEq)]
 enum Reveal {
@@ -112,6 +98,11 @@ pub struct Editor {
     typing: bool,
     presses: input::Presses,
     drag: Option<input::Drag>,
+    /// Selected words on their way to another place.
+    carry: Option<carry::Carry>,
+    /// A dialog took the keyboard and gives it back when it closes.
+    interrupted: bool,
+    had_focus: bool,
     /// What was copied last, as the plain text on the clipboard and with its formats.
     copied: Option<(String, Text)>,
     menu: Option<menu::Word>,
@@ -131,6 +122,12 @@ pub struct Editor {
 /// Around the sheet of paper.
 const GAP: f32 = 26.0;
 
+/// The width of the lines on the page and the margin of the paper beside them.
+pub fn page_width(prefs: &Prefs, room: f32) -> (f32, f32) {
+    let margin = (room * 0.09).clamp(16.0, 92.0);
+    (prefs.editor.width.clamp(200.0, 2000.0).min(room - 2.0 * (margin + GAP)), margin)
+}
+
 impl Editor {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, texts: &[TextRef], layout: Layout) {
         let id = ui.scope_id().with(("editor", texts.first()));
@@ -139,6 +136,10 @@ impl Editor {
         let look =
             |cx: &Cx, width| Look::new(layout, &cx.prefs.editor, cx.theme, cx.book.language, width, ppp);
         self.learn_words(cx);
+        if self.cursor.is_some_and(|c| self.preedit.is_some() && !texts.contains(&c.text)) {
+            self.finish(cx);
+        }
+        self.answer_undo(&ctx, id, texts);
         if layout == Layout::Notes {
             let look = look(cx, ui.available_width());
             self.flow.pad = (0.0, 0.0);
@@ -160,8 +161,7 @@ impl Editor {
         }
 
         let room = ui.available_size();
-        let margin = (room.x * 0.09).clamp(16.0, 92.0);
-        let width = cx.prefs.editor.width.clamp(200.0, 2000.0).min(room.x - 2.0 * (margin + GAP));
+        let (width, margin) = page_width(cx.prefs, room.x);
         let look = look(cx, width);
         self.flow.pad = if cx.prefs.editor.typewriter {
             (room.y * 0.45, room.y * 0.55)
@@ -228,16 +228,19 @@ impl Editor {
             _ => {
                 self.away = 0;
                 self.cursor = self.flow.pieces.first().map(|p| Cursor::at(p.at, Pos::default()));
-                (self.preedit, self.pending, self.drag) = (None, None, None);
+                (self.preedit, self.pending, self.drag, self.carry) = (None, None, None, None);
             }
         }
     }
     /// The text may have been changed from outside.
     fn clamp(&mut self, book: &Book) {
-        if let Some(c) = &mut self.cursor
-            && let Some(text) = book.text(c.text)
-        {
-            (c.anchor, c.head) = (text.clamp(c.anchor), text.clamp(c.head));
+        let Some(c) = &mut self.cursor else { return };
+        if let Some(text) = book.text(c.text) {
+            c.head = text.clamp(c.head);
+        }
+        match book.text(c.from).filter(|_| c.from == c.text || self.flow.find(c.from).is_some()) {
+            Some(text) => c.anchor = text.clamp(c.anchor),
+            None => (c.from, c.anchor) = (c.text, c.head),
         }
     }
 
@@ -314,170 +317,6 @@ impl Editor {
         }
     }
 
-    // --- changing the text -------------------------------------------------------------
-
-    /// Applies a change to a copy of the text and keeps it if it made a difference.
-    fn change(
-        &mut self,
-        cx: &mut Cx,
-        label: &'static str,
-        run: bool,
-        f: impl FnOnce(&mut Text, &mut Cursor),
-    ) {
-        let Some(mut c) = self.cursor else { return };
-        let Some(mut text) = cx.book.text(c.text).cloned() else { return };
-        f(&mut text, &mut c);
-        if cx.book.text(c.text) != Some(&text) {
-            // Changes of one run become one undo step.
-            if !run {
-                cx.history.end_run();
-            }
-            cx.edit_run(label, self.place(), |b| {
-                if let Some(t) = b.text_mut(c.text) {
-                    *t = text;
-                }
-            });
-            if !run {
-                cx.history.end_run();
-            }
-        }
-        self.cursor = Some(c);
-        if let Some(i) = self.flow.find(c.text) {
-            self.flow.refresh(cx.book, i);
-        }
-        self.clamp(cx.book);
-        (self.goal, self.pending, self.blink) = (None, None, None);
-        self.reveal = Some(Reveal::Near);
-    }
-    /// A change after which the cursor stands at the returned position.
-    fn edit(
-        &mut self,
-        cx: &mut Cx,
-        label: &'static str,
-        run: bool,
-        f: impl FnOnce(&mut Text, Range<Pos>) -> Pos,
-    ) {
-        self.change(cx, label, run, |t, c| *c = Cursor::at(c.text, f(t, c.range())));
-    }
-
-    pub fn apply(&mut self, cx: &mut Cx, action: Action) {
-        self.wants_focus = true;
-        let Some(c) = self.cursor else { return };
-        let Some(text) = cx.book.text(c.text) else { return };
-        let mut range = text.clamp(c.range().start)..text.clamp(c.range().end);
-        let paras = range.start.para..range.end.para + 1;
-        if range.is_empty() && matches!(action, Action::Highlight(_) | Action::Comment) {
-            range = text.word_at(c.head);
-        }
-        match action {
-            Action::Toggle(style) if range.is_empty() => {
-                let mut f = self.typing_format(text, c);
-                f.style = f.style.with(style, !f.style.has(style));
-                self.pending = Some(f);
-            }
-            Action::Toggle(style) => {
-                let on = !text.all_have(range.clone(), style);
-                let label = match style {
-                    Style::BOLD => "bold",
-                    Style::ITALIC => "italic",
-                    Style::UNDERLINE => "underline",
-                    Style::STRIKE => "strikethrough",
-                    Style::SMALL_CAPS => "small caps",
-                    _ => "formatting",
-                };
-                self.change(cx, label, false, |t, _| t.format(range, |f| f.style = f.style.with(style, on)));
-            }
-            Action::Kind(kind) => {
-                let label = match kind {
-                    ParaKind::Heading(_) => "heading",
-                    ParaKind::Quote => "quote",
-                    ParaKind::Bullet | ParaKind::Numbered => "list",
-                    _ => "body text",
-                };
-                if !matches!(kind, ParaKind::SceneBreak | ParaKind::Image(_)) {
-                    self.change(cx, label, false, |t, _| edit::set_kind(t, paras, kind));
-                }
-            }
-            Action::Align(align) => {
-                self.change(cx, "alignment", false, |t, _| edit::set_align(t, paras, align));
-            }
-            Action::Highlight(color) => {
-                self.change(cx, "highlight", false, |t, _| t.format(range, |f| f.highlight = color));
-            }
-            Action::Comment if range.is_empty() => {}
-            Action::Comment => {
-                cx.history.end_run();
-                let created = crate::clock::now();
-                let id = cx.edit_run("comment", self.place(), |b| {
-                    let id: CommentId = b.new_id();
-                    b.comments.insert(id, Comment { created, ..Comment::default() });
-                    if let Some(t) = b.text_mut(c.text) {
-                        t.format(range.clone(), |f| f.comment = Some(id));
-                    }
-                    id
-                });
-                cx.history.end_run();
-                // The keyboard is needed for writing the comment.
-                self.wants_focus = false;
-                self.open_comment = Some(id);
-                self.cursor = Some(Cursor { anchor: range.start, head: range.end, ..c });
-                self.commented = self.cursor;
-            }
-            Action::SceneBreak => {
-                self.edit(cx, "scene break", false, |t, r| edit::insert_block(t, r, ParaKind::SceneBreak));
-            }
-            Action::Image(id) => {
-                self.edit(cx, "image", false, |t, r| edit::insert_block(t, r, ParaKind::Image(id)));
-            }
-            Action::ClearFormat if range.is_empty() => self.pending = Some(Format::default()),
-            Action::ClearFormat => {
-                self.change(cx, "clear formatting", false, |t, _| {
-                    t.format(range, |f| (f.style, f.highlight) = (Style::default(), None));
-                });
-            }
-        }
-    }
-
-    /// The format of the next typed character.
-    fn typing_format(&self, text: &Text, c: Cursor) -> Format {
-        let range = c.range();
-        self.pending.unwrap_or_else(|| {
-            let at = text.clamp(range.start);
-            // Text typed over a selection looks like its first character.
-            let at = if range.is_empty() { at } else { text.next(at) };
-            text.para(at.para).typing_format(at.byte)
-        })
-    }
-
-    pub fn state(&self, cx: &Cx) -> State {
-        let Some(c) = self.cursor else { return State::default() };
-        let Some(text) = cx.book.text(c.text) else { return State::default() };
-        let (a, b) = (text.clamp(c.range().start), text.clamp(c.range().end));
-        let first = text.para(a.para);
-        let mut state =
-            State { kind: first.kind, align: first.align, has_selection: a != b, ..State::default() };
-        let mut common: Option<Format> = None;
-        if a == b {
-            common = Some(self.typing_format(text, c));
-        } else {
-            for i in a.para..=b.para {
-                let p = text.para(i);
-                let from = if i == a.para { a.byte } else { 0 };
-                let to = if i == b.para { b.byte } else { p.text.len() };
-                for (seg, f) in p.segments() {
-                    if seg.start.max(from) < seg.end.min(to) {
-                        let c = common.get_or_insert(f);
-                        c.style.0 &= f.style.0;
-                        c.highlight = c.highlight.filter(|h| f.highlight == Some(*h));
-                    }
-                }
-            }
-        }
-        if let Some(f) = common {
-            (state.style, state.highlight) = (f.style, f.highlight);
-        }
-        state
-    }
     /// The cursor, to restore it after an undo.
     pub fn place(&self) -> Place {
         self.cursor.map(|c| (c.text, c.head))
@@ -490,7 +329,7 @@ impl Editor {
     }
     /// Selects a range, scrolls to it and takes the keyboard.
     pub fn select(&mut self, text: TextRef, range: Range<Pos>) {
-        let c = Cursor { text, anchor: range.start, head: range.end, before: false };
+        let c = Cursor { anchor: range.start, ..Cursor::at(text, range.end) };
         self.put(c, Reveal::Around);
         self.wants_focus = true;
     }
@@ -501,9 +340,15 @@ impl Editor {
         self.typing = false;
         (self.goal, self.pending, self.blink) = (None, None, None);
     }
-    /// The selected range in reading order; empty at a cursor.
+    /// The selected range in reading order; empty at a cursor and if it goes over several texts.
     pub fn selection(&self) -> Option<(TextRef, Range<Pos>)> {
         self.cursor.map(|c| (c.text, c.range()))
+    }
+
+    /// What an input method shows but has not finished becomes text. For when the editor is about
+    /// to go away.
+    pub fn finish(&mut self, cx: &mut Cx) {
+        self.finish_preedit(cx);
     }
 
     /// Finds the comment at the cursor after it moved.

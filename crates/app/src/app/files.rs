@@ -2,6 +2,7 @@
 
 use super::{
     Action, App,
+    closing::Then,
     jobs::{self, Done, Fresh, Job, Ready, Source},
     names,
     prompts::{Answer, Prompt, explain},
@@ -10,6 +11,7 @@ use crate::{
     clock,
     cx::Command,
     dialogs::{Dialog, Dialogs, import::Import, password::Request},
+    editor::place,
     i18n::tr,
     prefs::{Prefs, books_dir, data_dir, file_name},
     sample,
@@ -41,9 +43,8 @@ impl Places {
     }
 }
 
-/// Dropped files that are offered for import. Plain text can be anything: it is imported only
-/// when the author asks for it.
-const MANUSCRIPTS: [&str; 4] = ["docx", "xlsx", "md", "markdown"];
+/// Dropped files that are offered for import.
+const MANUSCRIPTS: [&str; 5] = ["docx", "xlsx", "md", "markdown", "txt"];
 
 /// What the author is asked to choose with the dialog of the system.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,14 +68,6 @@ pub fn ask_system(pick: Pick) -> Option<PathBuf> {
                 .pick_folder()
         }
     }
-}
-
-/// What comes after the open book is saved and closed.
-pub enum Then {
-    Home,
-    Exit,
-    /// A new book, with the manuscript to import into it.
-    Show(Box<Ready>, Option<PathBuf>),
 }
 
 impl App {
@@ -132,7 +125,10 @@ impl App {
 
     pub fn open(&mut self, ctx: &Context, path: PathBuf) {
         let path = std::path::absolute(&path).unwrap_or(path);
-        if self.session.as_ref().is_some_and(|s| s.path.as_ref() == Some(&path)) {
+        // The same file can have several names: through a link, or spelled another way.
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
+        let open = self.session.as_ref().and_then(|s| s.path.as_deref());
+        if open.is_some_and(|open| open == path || real(open) == real(&path)) {
             return self.say(ctx, tr("This book is open already."));
         }
         self.start_opening(ctx, Source::book(path), None);
@@ -159,7 +155,7 @@ impl App {
     }
 
     /// Puts a book on the screen. No other book is open any more.
-    fn show(&mut self, ctx: &Context, ready: Ready, manuscript: Option<PathBuf>) {
+    pub(super) fn show(&mut self, ctx: &Context, ready: Ready, manuscript: Option<PathBuf>) {
         let Ready { file, book, import, copy } = ready;
         let path = file.path().to_owned();
         self.prefs.opened(&path, clock::now());
@@ -181,6 +177,7 @@ impl App {
         self.session = Some(session);
         // Nothing of the last book may stay on the screen.
         (self.views, self.dialogs) = (Views::default(), Dialogs::default());
+        place::forget(ctx);
         (self.prompt, self.undecided, self.new_key) = (None, false, None);
         self.remember();
         if copy {
@@ -198,103 +195,12 @@ impl App {
     }
 
     /// Keeps in the list of books what the first screen shows.
-    fn remember(&mut self) {
+    pub(super) fn remember(&mut self) {
         let Some(s) = &self.session else { return };
         let Some(recent) = s.path.as_deref().and_then(|p| self.prefs.recent_mut(p)) else { return };
         names::describe(recent, s);
         recent.uid.clone_from(&s.book.uid);
         (recent.view, recent.node) = (s.nav.view, s.nav.node);
-    }
-
-    // --- closing ---------------------------------------------------------------------------
-
-    /// Saves the open book and goes on with `then` once everything is on disk.
-    pub(super) fn leave(&mut self, ctx: &Context, then: Then) {
-        self.leaving = Some(then);
-        (self.prompt, self.dialogs.open) = (None, None);
-        if let Some(s) = &mut self.session {
-            s.save_now();
-        }
-        self.go_on(ctx);
-    }
-    fn go_on(&mut self, ctx: &Context) {
-        let Some(then) = self.leaving.take() else { return };
-        if let Some(s) = self.session.as_mut().filter(|s| s.unsaved() && s.saver.is_some()) {
-            if s.problem.is_none() {
-                s.save_now();
-            }
-            self.leaving = Some(then);
-            return;
-        }
-        self.remember();
-        match then {
-            // The book stays until the window is gone.
-            Then::Exit => ctx.send_viewport_cmd(ViewportCommand::Close),
-            Then::Home => self.close(ctx),
-            Then::Show(ready, manuscript) => {
-                self.close(ctx);
-                self.show(ctx, *ready, manuscript);
-            }
-        }
-    }
-    fn close(&mut self, ctx: &Context) {
-        self.session = None;
-        (self.views, self.dialogs) = (Views::default(), Dialogs::default());
-        (self.prompt, self.undecided) = (None, false);
-        self.look_for_missing(ctx);
-    }
-    fn look_for_missing(&mut self, ctx: &Context) {
-        self.jobs.push(Job::start(ctx, None, jobs::missing(&self.prefs)).harmless());
-    }
-
-    /// Closes although the last changes cannot be saved. They go to the earlier versions.
-    fn close_anyway(&mut self, ctx: &Context) {
-        match self.rescue() {
-            Ok(()) => {
-                // What is left to save is safe elsewhere.
-                if let Some(s) = &mut self.session {
-                    s.saved = s.revision;
-                }
-                self.go_on(ctx);
-                self.say(ctx, tr("The last changes are kept among the earlier versions of the book."));
-            }
-            Err(e) => {
-                let text = format!("{} {}", tr("A copy could not be made either."), explain(&e).1);
-                self.prompt = Some(Prompt::NotSaved { error: Some(text) });
-            }
-        }
-    }
-    fn rescue(&mut self) -> Result<(), StoreError> {
-        let (Some(s), Some(backups)) = (&self.session, self.places.backups()) else {
-            return Err(std::io::Error::other(tr("There is no folder for backups.")).into());
-        };
-        jobs::rescue(&backups, &s.book, s.key.clone(), &clock::now())?;
-        if let Some(recent) = s.path.as_deref().and_then(|p| self.prefs.recent_mut(p)) {
-            recent.rescued = true;
-        }
-        Ok(())
-    }
-
-    /// The program ends, whether the author closed the window or the system asks for it.
-    pub fn exit(&mut self) {
-        self.remember();
-        let pending_key = self.new_key.take().and_then(|_| self.encrypt_backups());
-        if let Some(mut s) = self.session.take() {
-            s.save_now();
-            let result = s.saver.take().map_or(Ok(()), Saver::finish);
-            if result.is_err() && s.unsaved() {
-                self.session = Some(s);
-                // Nobody is there any more to be told if this fails, too.
-                _ = self.rescue();
-            }
-        }
-        if let Some(work) = pending_key {
-            work();
-        }
-        std::mem::take(&mut self.jobs).into_iter().for_each(Job::finish);
-        if let Some(dir) = &self.places.data {
-            _ = self.prefs.save(dir);
-        }
     }
 
     // --- every frame -----------------------------------------------------------------------
@@ -305,6 +211,9 @@ impl App {
             let focus = |on| i.events.contains(&Event::WindowFocused(on));
             (i.viewport().close_requested(), focus(false), focus(true))
         });
+        if closing {
+            self.settle();
+        }
         if closing && self.session.as_ref().is_some_and(|s| s.unsaved() && s.saver.is_some()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.leave(ctx, Then::Exit);
@@ -382,7 +291,7 @@ impl App {
         }
         let Some(s) = &mut self.session else { return };
         let news = s.tick(now);
-        if let Some(wait) = s.next_save(now) {
+        if let Some(wait) = s.next_look(now) {
             ctx.request_repaint_after_secs(wait.max(0.0) as f32);
         }
         if news.saved {
@@ -536,7 +445,7 @@ impl App {
             None => self.say(ctx, tr("The book is protected with the new password.")),
         }
     }
-    fn encrypt_backups(&self) -> Option<impl FnOnce() -> Done + Send + 'static> {
+    pub(super) fn encrypt_backups(&self) -> Option<impl FnOnce() -> Done + Send + 'static> {
         let s = self.session.as_ref()?;
         let (backups, key, uid) = (self.places.backups()?, s.key.clone()?, s.book.uid.clone());
         Some(move || Done::Encrypted(backups.encrypt_all(&uid, &key)))

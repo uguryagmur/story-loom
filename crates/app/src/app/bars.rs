@@ -54,6 +54,7 @@ fn short(problem: &StoreError) -> String {
             StorageFull | QuotaExceeded => tr("the disk is full"),
             PermissionDenied | ReadOnlyFilesystem => tr("the folder is read-only"),
             NotFound => tr("the folder is gone"),
+            TimedOut => tr("the disk does not answer"),
             _ => tr("the file cannot be written"),
         },
         _ => tr("the file cannot be written"),

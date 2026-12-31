@@ -365,7 +365,7 @@ fn rich_desk(theme: ThemeKind) -> Desk {
     let b = &mut d.session.book;
     let asset = loom_core::Asset { name: "sea".into(), mime: "image/png".into(), bytes: picture() };
     b.assets.insert(AssetId(901), asset);
-    b.comments.insert(CommentId(900), Comment::default());
+    b.comments.insert(CommentId(900), loom_core::Comment::default());
     d.wrong = vec![(1, "cellar"), (5, "büsbütün")];
     d
 }
