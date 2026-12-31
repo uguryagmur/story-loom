@@ -71,7 +71,7 @@ impl LoomView {
         for (label, scene) in [(tr("Cause"), link.from), (tr("Effect"), link.to)] {
             let sign = widgets::text(label, 11.5, 500.0, t.muted);
             let name = card::scene_name(cx.book, scene);
-            let place = self.names(cx).get(&scene).map(|n| n.up.clone()).unwrap_or_default();
+            let place = self.names().up(cx.book, scene).unwrap_or_default();
             if way_row(ui, &t, sign, 46.0, &name, &place).clicked() {
                 self.follow_to(cx, scene);
             }

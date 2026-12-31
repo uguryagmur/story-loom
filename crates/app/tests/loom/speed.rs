@@ -89,18 +89,45 @@ fn speed_of_the_loom() {
     assert!(all.0 < 4.0 && selected.0 < 4.0, "{all:?} {selected:?}");
 }
 
-/// A change of the book works out everything again.
+/// The frame after a change, and the slowest of those in which the rest follows.
 #[test]
 #[ignore = "timing: tools/test.py --speed"]
 fn speed_of_the_loom_after_a_change() {
-    let mut bench = Bench::new(&LAYERS);
-    let mut times: Vec<f64> = (0..30)
-        .map(|_| {
-            bench.app.session.as_mut().unwrap().revision += 1;
-            bench.run(vec![]).0
-        })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    println!("frame after a change: median {:.1} ms, slowest {:.1} ms", times[15], times[29]);
-    assert!(times[15] < 50.0);
+    type Change = fn(&mut loom_core::Book, usize);
+    let changes: [(&str, Change); 4] = [
+        ("nothing to see", |_, _| {}),
+        ("a character in a scene", |b, i| {
+            let (scene, who) = (b.scenes()[i * 90], *b.sheets.keys().nth(i % 9).unwrap());
+            let n = b.node_mut(scene);
+            if !n.characters.remove(&who) {
+                n.characters.insert(who);
+            }
+        }),
+        ("a scene moves", |b, i| b.move_in_story(b.scenes()[i * 90], i * 50)),
+        ("a new scene", |b, i| {
+            let chapter = b.parent(b.scenes()[i * 90]).unwrap();
+            b.add_node(chapter, 0, loom_core::NodeKind::Scene, "").unwrap();
+        }),
+    ];
+    for (what, change) in changes {
+        let mut bench = Bench::new(&LAYERS);
+        let mut times: Vec<_> = (0..30)
+            .map(|i| {
+                let session = bench.app.session.as_mut().unwrap();
+                change(&mut session.book, i);
+                session.revision += 1;
+                let first = bench.run(vec![]).0;
+                let rest = (0..12).map(|_| bench.run(vec![]).0).fold(0.0, f64::max);
+                (first, rest)
+            })
+            .collect();
+        times.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (fastest, first) = (times[0].0, times[15].0);
+        times.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let rest = times[15].1;
+        println!(
+            "after a change, {what}: {first:.1} ms, fastest {fastest:.1}, slowest that follows {rest:.1}"
+        );
+        assert!(first < 50.0 && rest < 25.0);
+    }
 }

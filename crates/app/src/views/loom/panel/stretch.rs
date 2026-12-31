@@ -19,7 +19,7 @@ impl LoomView {
         let Some(kind) = cx.book.get(id).map(|n| n.kind) else { return };
         let facts = self.facts(story, Target::Node(id));
         let Facts::Stretch(facts) = &*facts else { return };
-        let hint = match self.names(cx).get(&id).map(|n| n.name.clone()) {
+        let hint = match self.names().name(cx.book, id) {
             Some(name) if cx.book.title_of(id).trim().is_empty() => name,
             _ => tree::stand_in(kind, None),
         };

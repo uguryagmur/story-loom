@@ -8,15 +8,15 @@ use crate::{
     views::loom::{
         card,
         layer::{About, Detail, Layer, Stage, Target},
+        line::Line,
     },
     widgets,
 };
 use eframe::egui::*;
 use loom_core::{
-    NodeId, NodeKind, Rgb,
+    Rgb,
     story::{Story, Stretch},
 };
-use std::{collections::HashMap, rc::Rc};
 
 const GAP: f32 = 3.0;
 /// Height of a scene, and when there is room for its title.
@@ -28,7 +28,7 @@ const BAND: f32 = 4.0;
 const READABLE: f32 = 58.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Line {
+enum Lane {
     Books,
     Parts,
     Chapters,
@@ -69,13 +69,13 @@ fn light(stage: &Stage, scenes: &Stretch) -> f32 {
 
 impl Books {
     /// The lines from top to bottom with their heights. Books without parts have no line for them.
-    fn lines(&self) -> impl Iterator<Item = (Line, f32)> {
+    fn lines(&self) -> impl Iterator<Item = (Lane, f32)> {
         let scene = if self.titled { TITLED } else { SCENE };
-        let all = [(Line::Books, 34.0), (Line::Parts, 20.0), (Line::Chapters, 23.0), (Line::Scenes, scene)];
+        let all = [(Lane::Books, 34.0), (Lane::Parts, 20.0), (Lane::Chapters, 23.0), (Lane::Scenes, scene)];
         let parts = !self.parts.is_empty();
-        all.into_iter().filter(move |l| parts || l.0 != Line::Parts)
+        all.into_iter().filter(move |l| parts || l.0 != Lane::Parts)
     }
-    fn line(&self, stage: &Stage, line: Line) -> Rangef {
+    fn line(&self, stage: &Stage, line: Lane) -> Rangef {
         let mut top = stage.body.top();
         for (l, height) in self.lines() {
             if l == line {
@@ -85,13 +85,13 @@ impl Books {
         }
         Rangef::new(top, top)
     }
-    fn rect(&self, stage: &Stage, stretch: &Stretch, line: Line) -> Rect {
+    fn rect(&self, stage: &Stage, stretch: &Stretch, line: Lane) -> Rect {
         Rect::from_x_y_ranges(stage.axis.cells(&stretch.scenes), self.line(stage, line))
     }
 
     fn book(&self, p: &Painter, stage: &Stage, bar: &Bar) {
         let t = &stage.t;
-        let full = self.rect(stage, &bar.stretch, Line::Books);
+        let full = self.rect(stage, &bar.stretch, Lane::Books);
         let gap = if full.width() > 6.0 { 1.0 } else { 0.0 };
         let rect = full.shrink2(vec2(gap, 0.0));
         let target = Some(Target::Node(bar.stretch.id));
@@ -146,7 +146,7 @@ impl Books {
 
     /// Parts and chapters: with their name if it fits, otherwise with their number. Chapters
     /// that are too narrow for that become a band with a number now and then.
-    fn row(&self, p: &Painter, stage: &Stage, bars: &[Bar], line: Line) {
+    fn row(&self, p: &Painter, stage: &Stage, bars: &[Bar], line: Lane) {
         let (t, y) = (&stage.t, self.line(stage, line));
         let bars = seen(bars, stage);
         let scenes: usize = bars.iter().map(|b| b.stretch.scenes.len()).sum();
@@ -158,7 +158,7 @@ impl Books {
             let cell = stage.axis.cells(&bar.stretch.scenes);
             let light = light(stage, &bar.stretch);
             let ink = stage.dimmed(t.tint(bar.color), light);
-            let wash = if line == Line::Parts {
+            let wash = if line == Lane::Parts {
                 theme::mix(t.bg, t.tint(bar.color), if t.dark() { 0.34 } else { 0.3 })
             } else {
                 t.wash(bar.color)
@@ -211,7 +211,7 @@ impl Books {
     }
 
     fn scenes(&self, p: &Painter, cx: &Cx, stage: &Stage) {
-        let (t, y) = (&stage.t, self.line(stage, Line::Scenes));
+        let (t, y) = (&stage.t, self.line(stage, Lane::Scenes));
         for i in stage.shown.clone() {
             let s = &stage.story.scenes[i];
             let gap = (stage.axis.scale * 0.07).min(1.5);
@@ -250,7 +250,7 @@ impl Books {
 
     /// Too many to tell apart: one strip that shows how far along they are.
     fn strip(&self, p: &Painter, stage: &Stage) {
-        let y = self.line(stage, Line::Scenes);
+        let y = self.line(stage, Lane::Scenes);
         let row = Rangef::new(y.min + 5.0, y.max - 9.0);
         let mut shape = Mesh::default();
         let status = |i: usize| widgets::status_color(&stage.t, stage.story.scenes[i].status);
@@ -277,15 +277,11 @@ impl Layer for Books {
             hint: tr("The books of the series with their chapters and scenes"),
         }
     }
-    fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
-        let numbers: HashMap<NodeId, Option<usize>> = tree::rows(cx.book)
-            .iter()
-            .filter(|r| r.kind != NodeKind::Scene)
-            .map(|r| (r.id, r.number))
-            .collect();
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
+        let story = &line.story;
         let colors: Vec<Rgb> = cx.book.volumes().iter().map(|v| tree::color_of(cx.book, *v)).collect();
         let bar = |stretch: &Stretch| {
-            let number = numbers.get(&stretch.id).copied().flatten();
+            let number = line.names.number(stretch.id);
             let color = colors[story.scenes[stretch.scenes.start].book];
             let name = tree::name(cx.book, stretch.id, number);
             Bar { stretch: stretch.clone(), name, color, number, done: None }
@@ -317,11 +313,11 @@ impl Layer for Books {
         self.titled = stage.detail == Detail::Titles;
         for (line, _) in self.lines() {
             let name = match line {
-                Line::Books if self.books.iter().any(|b| b.number.is_some()) => tr("Books"),
-                Line::Books => tr("Book"),
-                Line::Parts => tr("Parts"),
-                Line::Chapters => tr("Chapters"),
-                Line::Scenes => tr("Scenes"),
+                Lane::Books if self.books.iter().any(|b| b.number.is_some()) => tr("Books"),
+                Lane::Books => tr("Book"),
+                Lane::Parts => tr("Parts"),
+                Lane::Chapters => tr("Chapters"),
+                Lane::Scenes => tr("Scenes"),
             };
             let at = pos2(stage.head.left() + 16.0, self.line(stage, line).center());
             let font = FontId::proportional(12.0);
@@ -331,8 +327,8 @@ impl Layer for Books {
 
     fn paint(&self, p: &Painter, cx: &Cx, stage: &Stage) {
         seen(&self.books, stage).iter().for_each(|bar| self.book(p, stage, bar));
-        self.row(p, stage, &self.parts, Line::Parts);
-        self.row(p, stage, &self.chapters, Line::Chapters);
+        self.row(p, stage, &self.parts, Lane::Parts);
+        self.row(p, stage, &self.chapters, Lane::Chapters);
         if stage.detail >= Detail::Scenes { self.scenes(p, cx, stage) } else { self.strip(p, stage) }
     }
 
@@ -341,10 +337,10 @@ impl Layer for Books {
         let scene = stage.axis.at(at.x)?;
         let story = stage.story;
         let id = match line {
-            Line::Books => Story::around(&story.books, scene)?.id,
-            Line::Parts => Story::around(&story.parts, scene)?.id,
-            Line::Chapters => Story::around(&story.chapters, scene)?.id,
-            Line::Scenes => story.scenes[scene].id,
+            Lane::Books => Story::around(&story.books, scene)?.id,
+            Lane::Parts => Story::around(&story.parts, scene)?.id,
+            Lane::Chapters => Story::around(&story.chapters, scene)?.id,
+            Lane::Scenes => story.scenes[scene].id,
         };
         Some(Target::Node(id))
     }
@@ -352,10 +348,10 @@ impl Layer for Books {
     fn place(&self, stage: &Stage, target: Target) -> Option<Rect> {
         let Target::Node(id) = target else { return None };
         if let Some(i) = stage.story.position(id) {
-            return Some(self.rect(stage, &Stretch { id, scenes: i..i + 1 }, Line::Scenes));
+            return Some(self.rect(stage, &Stretch { id, scenes: i..i + 1 }, Lane::Scenes));
         }
         let lines =
-            [(&self.books, Line::Books), (&self.parts, Line::Parts), (&self.chapters, Line::Chapters)];
+            [(&self.books, Lane::Books), (&self.parts, Lane::Parts), (&self.chapters, Lane::Chapters)];
         lines.into_iter().find_map(|(bars, line)| {
             // Of several stretches the longest: there is the name.
             let mine = bars.iter().filter(|b| b.stretch.id == id);
@@ -365,7 +361,7 @@ impl Layer for Books {
 
     fn named(&self, cx: &Cx, stage: &Stage, say: &mut dyn FnMut(Target, Rect, &str)) {
         let lines =
-            [(&self.books, Line::Books), (&self.parts, Line::Parts), (&self.chapters, Line::Chapters)];
+            [(&self.books, Lane::Books), (&self.parts, Lane::Parts), (&self.chapters, Lane::Chapters)];
         for (bars, line) in lines {
             for bar in seen(bars, stage) {
                 let rect = self.rect(stage, &bar.stretch, line);
@@ -381,7 +377,7 @@ impl Layer for Books {
                 let title = if title.trim().is_empty() { tr("Untitled scene") } else { title };
                 say(
                     Target::Node(id),
-                    self.rect(stage, &Stretch { id, scenes: i..i + 1 }, Line::Scenes),
+                    self.rect(stage, &Stretch { id, scenes: i..i + 1 }, Lane::Scenes),
                     title,
                 );
             }

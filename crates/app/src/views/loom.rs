@@ -1,59 +1,39 @@
 //! The whole series on one screen: all books from start to end on one line, and below it
 //! layers with the plots, people, places and notes that run through them.
 //!
-//! `axis` says where a scene is, `layer` what a layer is, `focus` what stands out. This file
-//! puts the layers below each other and draws them; `menu` has the mouse and the keys,
-//! `overview` the ways to move along the line.
+//! `axis` says where a scene is, `layer` what a layer is, `focus` what stands out, `line` follows
+//! the changes of the book. `rows` puts the layers below each other and lets her fold and move
+//! them; `menu` has the mouse and the keys, `overview` the ways to move along the line.
 
 mod axis;
+mod brief;
 mod card;
 mod focus;
 pub mod layer;
 mod layers;
+mod line;
 mod menu;
 mod overview;
 mod panel;
+mod rows;
 mod toolbar;
 
-use crate::{
-    cx::Cx,
-    filter_bar,
-    i18n::tr,
-    icons,
-    theme::Theme,
-    tree::{self, Titled},
-    widgets,
-};
+use crate::{cx::Cx, filter_bar, i18n::tr, icons, theme::Theme, tree, widgets};
 use axis::{Axis, Camera, Edges};
 use eframe::egui::{accesskit::Action, *};
 use focus::Focus;
-use layer::{Detail, Layer, Stage, Target};
+use layer::{Detail, Stage, Target};
+use line::{Line, Names};
 use loom_core::{Filter, NodeId, NodeKind, moment::Order, story::Story};
 use panel::facts::Facts;
+use rows::{Carry, Places, Row};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashSet},
     rc::Rc,
 };
 
-/// Height of the strip with the name of a layer.
-const STRIP: f32 = 30.0;
-/// Space below a layer.
-const SPACE: f32 = 14.0;
-/// Room below the last layer, for the signs that lie over it.
-const FOOT: f32 = 40.0;
-/// Seconds a layer takes to fold or to change its height.
-const FOLD: f32 = 0.18;
-
 type StoryKey = (u64, Order, BTreeSet<NodeId>);
 type FocusKey = (u64, Order, BTreeSet<NodeId>, Filter, Option<Target>);
-/// The names of everything in the manuscript.
-type Names = Rc<HashMap<NodeId, Titled>>;
-
-struct Row {
-    layer: Box<dyn Layer>,
-    /// The story it was prepared for.
-    ready: Option<Rc<Story>>,
-}
 
 pub struct LoomView {
     /// The open project, to start afresh with another one.
@@ -72,8 +52,7 @@ pub struct LoomView {
     /// The selection came from another view and has to be brought on screen.
     reveal: bool,
 
-    story: Option<(StoryKey, Rc<Story>)>,
-    names: Option<(u64, Names)>,
+    line: Option<(StoryKey, Line)>,
     facts: Option<(Rc<Story>, Target, Rc<Facts>)>,
     edges: Option<(Rc<Story>, f32, Edges)>,
     focus: Option<(FocusKey, Focus)>,
@@ -85,8 +64,10 @@ pub struct LoomView {
     grip: Option<overview::Grip>,
     /// How far the layers are scrolled down.
     down: f32,
-    /// A layer that was just switched on and should be seen.
-    unfold: Option<usize>,
+    /// A layer that was just switched on, unfolded or moved and should be seen.
+    seek: Option<usize>,
+    /// A layer that is being moved.
+    carry: Option<Carry>,
     placed: bool,
     drag: Option<Drag>,
     /// Where the context menu was opened.
@@ -106,7 +87,7 @@ impl Default for LoomView {
     fn default() -> Self {
         Self {
             book: String::new(),
-            rows: layers::all().into_iter().map(|layer| Row { layer, ready: None }).collect(),
+            rows: Row::all(),
             hidden: BTreeSet::new(),
             filter: Filter::default(),
             selected: None,
@@ -114,8 +95,7 @@ impl Default for LoomView {
             opens: 0.0,
             seen: None,
             reveal: false,
-            story: None,
-            names: None,
+            line: None,
             facts: None,
             edges: None,
             focus: None,
@@ -125,7 +105,8 @@ impl Default for LoomView {
             skyline: None,
             grip: None,
             down: 0.0,
-            unfold: None,
+            seek: None,
+            carry: None,
             placed: false,
             drag: None,
             menu: None,
@@ -134,33 +115,26 @@ impl Default for LoomView {
     }
 }
 
-/// The place of a layer in this frame.
-#[derive(Clone, Copy)]
-struct Place {
-    layer: usize,
-    /// The top of its strip.
-    top: f32,
-    /// Its visible height, less than its own while it folds.
-    tall: f32,
+/// What the loom remembers of a project while the app runs.
+#[derive(Clone)]
+struct Seat {
+    camera: (f32, f32),
+    down: f32,
+    hidden: BTreeSet<NodeId>,
 }
-
-/// The parts of the canvas in this frame.
-struct Places {
-    /// Column of names on the left.
-    head: Rangef,
-    /// Everything right of it.
-    axis: Rangef,
-    rows: Vec<Place>,
-    /// Where the scrolled layers begin and end.
-    low: Rangef,
-    /// Height of all scrolled layers.
-    long: f32,
+fn seat(book: &str) -> Id {
+    Id::unique(("loom-seat", book))
 }
 
 impl LoomView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if self.book != cx.book.uid {
             *self = Self { book: cx.book.uid.clone(), ..Self::default() };
+            if let Some(seat) = ui.data(|d| d.get_temp::<Seat>(seat(&self.book))) {
+                self.camera.jump_to(seat.camera);
+                (self.down, self.hidden, self.placed) = (seat.down, seat.hidden, true);
+                self.seen = cx.nav.node;
+            }
         }
         let t = cx.theme;
         if cx.book.story_order().is_empty() {
@@ -220,25 +194,48 @@ impl LoomView {
     fn story(&mut self, cx: &mut Cx) -> Rc<Story> {
         self.hidden.retain(|v| cx.book.volumes().contains(v));
         let key = (*cx.revision, cx.nav.playhead.order, self.hidden.clone());
-        if let Some((k, story)) = &self.story
-            && *k == key
-        {
-            return story.clone();
-        }
-        let story = Rc::new(Story::new(cx.book, key.1, cx.counts, |v| !key.2.contains(&v)));
-        self.story = Some((key, story.clone()));
-        story
-    }
-
-    fn names(&mut self, cx: &Cx) -> Names {
-        match &self.names {
-            Some((revision, names)) if revision == cx.revision => names.clone(),
-            _ => {
-                let names = Rc::new(tree::titles(cx.book));
-                self.names = Some((*cx.revision, names.clone()));
-                names
+        match &mut self.line {
+            Some((k, line)) if *k == key => line.story.clone(),
+            Some((k, line)) => {
+                line.update(cx.book, cx.counts, key.1, &key.2);
+                *k = key;
+                line.story.clone()
+            }
+            None => {
+                let line = Line::new(cx.book, cx.counts, key.1, &key.2);
+                self.line.insert((key, line)).1.story.clone()
             }
         }
+    }
+    /// The story as it was last asked for.
+    fn told(&self) -> Option<&Rc<Story>> {
+        self.line.as_ref().map(|(_, line)| &line.story)
+    }
+
+    /// Lets the layers follow the book: those on screen at once, the others one per frame.
+    fn prepare(&mut self, ctx: &Context, cx: &Cx) {
+        let Some((key, line)) = &self.line else { return };
+        let seen = |layer: usize| {
+            let Some((.., places)) = &self.drawn else { return true };
+            let mut rows = places.rows.iter().filter(|p| p.layer == layer);
+            layer == 0 || rows.any(|p| p.top < places.low.max && p.top + p.tall > places.low.min)
+        };
+        let mut waited = false;
+        for (i, row) in self.rows.iter_mut().enumerate() {
+            if row.is_ready(key.0, &line.story) || i > 0 && !Self::shows(cx.prefs, &*row.layer) {
+                continue;
+            }
+            if row.ready.is_some() && !seen(i) && std::mem::replace(&mut waited, true) {
+                ctx.request_repaint();
+                continue;
+            }
+            row.layer.prepare(line, cx);
+            row.ready = Some((key.0, line.story.clone()));
+        }
+    }
+
+    fn names(&self) -> Rc<Names> {
+        self.line.as_ref().map(|(_, line)| line.names.clone()).unwrap_or_default()
     }
 
     /// `by_length` goes from 0 to 1 while the scenes glide to their new width.
@@ -290,6 +287,16 @@ impl LoomView {
         }
     }
 
+    /// Whoever follows a thread wants to see all of it: scrolls its layer up if it is cut off
+    /// at the foot and has room.
+    fn see_whole(&mut self, layer: usize) {
+        let Some((.., places)) = &self.drawn else { return };
+        let fits = |p: &&rows::Place| p.layer == layer && p.tall < places.low.span();
+        if self.selected.is_some() && places.rows.iter().any(|p| fits(&p)) {
+            self.seek = Some(layer);
+        }
+    }
+
     /// Takes over what was selected in another view since the loom was last on screen.
     fn follow(&mut self, cx: &Cx) {
         let node = cx.nav.node;
@@ -303,22 +310,13 @@ impl LoomView {
         }
     }
 
-    fn shows(cx: &Cx, layer: &dyn Layer) -> bool {
-        !cx.prefs.loom.hidden.contains(layer.about().id)
-    }
-
     // --- the canvas ------------------------------------------------------------------------
 
     fn canvas(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (t, all) = (cx.theme, ui.available_rect_before_wrap());
         let story = self.story(cx);
         self.forget_deleted(cx, &story);
-        for row in &mut self.rows {
-            if row.ready.as_ref().is_none_or(|s| !Rc::ptr_eq(s, &story)) {
-                row.layer.prepare(&story, cx);
-                row.ready = Some(story.clone());
-            }
-        }
+        self.prepare(ui.ctx(), cx);
         let canvas = ui.interact(all, ui.make_persistent_id("canvas"), Sense::click_and_drag());
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, tr("Loom")));
         ui.painter().rect_filled(all, 0.0, t.bg);
@@ -337,7 +335,7 @@ impl LoomView {
         self.look(ui, cx, &canvas, &Axis::new(edges.clone(), area, (self.camera.scale, self.camera.offset)));
         let axis = Axis::new(edges, area, (self.camera.scale, self.camera.offset));
         (self.camera.scale, self.camera.offset) = (axis.scale, axis.offset);
-        let layout = self.layout(ui.ctx(), cx, all, area);
+        let layout = self.layout(ui, cx, all, area);
         let focus = self.focus(ui.ctx(), cx, &story);
 
         let mut frame = FrameData {
@@ -362,6 +360,7 @@ impl LoomView {
         for i in 0..self.rows.len() {
             if let Some(target) = self.rows[i].layer.picked() {
                 self.select(cx, Some(target).filter(|t| Some(*t) != self.selected));
+                self.see_whole(i);
             }
         }
         self.name_things(ui, cx, &canvas, &frame);
@@ -370,49 +369,18 @@ impl LoomView {
         self.context_menu(cx, &canvas, &frame, over);
         if let Some(target) = frame.hovered.filter(|_| !Popup::is_any_open(ui.ctx())) {
             canvas.clone().on_hover_cursor(CursorIcon::PointingHand);
-            let names = self.names(cx);
+            let names = self.names();
             let scene = pointer.and_then(|p| axis.at(p.x));
             canvas.on_hover_ui_at_pointer(|ui| card::show(ui, cx, &story, &names, target, scene));
         }
         self.signs(ui, cx, &story, Rect::from_x_y_ranges(area, layout.low));
         self.drawn = Some((t, all, layout));
         self.axis = Some(axis);
+        let seat_now = Seat { camera: self.camera.ahead(), down: self.down, hidden: self.hidden.clone() };
+        ui.data_mut(|d| d.insert_temp(seat(&self.book), seat_now));
         if moving {
             ui.ctx().request_repaint();
         }
-    }
-
-    /// Puts the layers below each other. One that is switched on or off, or changes its
-    /// height, takes the others along smoothly.
-    fn layout(&mut self, ctx: &Context, cx: &Cx, all: Rect, axis: Rangef) -> Places {
-        let mut y = all.top() + 8.0;
-        let mut rows = vec![];
-        let mut low = all.y_range();
-        let mut from = 0.0;
-        for (i, row) in self.rows.iter().enumerate() {
-            let goal = match i {
-                // The books need no strip: they are the ruler for everything below.
-                0 => row.layer.height() + SPACE,
-                _ if Self::shows(cx, &*row.layer) => STRIP + row.layer.height().max(26.0) + SPACE,
-                _ => 0.0,
-            };
-            let tall = ctx.animate_value_with_time(Id::unique(("loom-fold", i)), goal, FOLD);
-            if tall > 0.5 {
-                rows.push(Place { layer: i, top: y, tall: (tall - SPACE).max(0.0) });
-                y += tall;
-            }
-            if i == 0 {
-                low.min = y - SPACE / 2.0;
-                from = y;
-            } else if self.unfold == Some(i) {
-                self.down = self.down.max(y - low.max);
-                self.unfold = self.unfold.filter(|_| tall != goal);
-            }
-        }
-        let long = y - from + FOOT;
-        self.down = self.down.clamp(0.0, (long - low.span()).max(0.0));
-        rows.iter_mut().filter(|r| r.layer > 0).for_each(|r| r.top -= self.down);
-        Places { head: Rangef::new(all.left(), axis.min), axis, rows, low, long }
     }
 
     fn paint(&mut self, ui: &mut Ui, cx: &mut Cx, frame: &FrameData, pointer: Option<Pos2>) {
@@ -433,13 +401,12 @@ impl LoomView {
             ruler.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
         }
         for place in &layout.rows {
-            let about = self.rows[place.layer].layer.about();
             if place.layer > 0 {
-                let clip = Rangef::new(layout.low.min, layout.low.max.min(place.top + place.tall));
-                self.strip(ui, cx, place, &about, frame.all.x_range(), clip);
+                self.heading(ui, cx, frame, place);
             }
             let Some(stage) = frame.stage(place.layer, &self.rows) else { continue };
             let row = &mut self.rows[place.layer];
+            let about = row.layer.about();
             if row.layer.height() > 0.0 {
                 row.layer.paint(&ui.painter().with_clip_rect(stage.clip), cx, &stage);
                 let head = UiBuilder::new().id_salt((about.id, "head")).max_rect(stage.head);
@@ -477,51 +444,6 @@ impl LoomView {
         p.add(Shape::convex_polygon(head, t.accent, Stroke::new(1.5, t.bg)));
     }
 
-    /// The line above a layer: its name, and its options on the right.
-    fn strip(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut Cx,
-        place: &Place,
-        about: &layer::About,
-        x: Rangef,
-        clip: Rangef,
-    ) {
-        let t = cx.theme;
-        let rect = Rect::from_x_y_ranges(x.shrink(12.0), place.top..=place.top + STRIP);
-        let seen = rect.with_min_y(rect.top().max(clip.min)).with_max_y(rect.bottom().min(clip.max));
-        if seen.height() <= 0.0 {
-            return;
-        }
-        let builder = UiBuilder::new().id_salt((about.id, "strip")).max_rect(rect);
-        ui.scope_builder(builder.layout(Layout::left_to_right(Align::Center)), |ui| {
-            ui.set_clip_rect(ui.clip_rect().intersect(seen));
-            ui.label(widgets::text(about.icon, 14.0, 500.0, t.accent));
-            ui.label(widgets::text(about.name, 13.0, 650.0, t.text));
-            let layer = &mut self.rows[place.layer].layer;
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| layer.tools(ui, cx));
-        });
-    }
-
-    fn scroll_bar(&mut self, ui: &Ui, frame: &FrameData) {
-        let (view, long) = (frame.layout.low, frame.layout.long);
-        if long <= view.span() + 0.5 {
-            return;
-        }
-        let track = view.span() - 8.0;
-        let size = (track * view.span() / long).max(28.0);
-        let travel = (track - size) / (long - view.span());
-        let top = view.min + 4.0 + self.down * travel;
-        let rect = Rect::from_x_y_ranges(frame.all.right() - 9.0..=frame.all.right() - 3.0, top..=top + size);
-        let r = ui.interact(rect.expand(3.0), ui.scope_id().with("scroll"), Sense::drag());
-        if r.dragged() && travel > 0.0 {
-            self.down += r.drag_delta().y / travel;
-        }
-        let t = &frame.t;
-        let color = if r.hovered() || r.dragged() { t.muted } else { t.faint.gamma_multiply(0.55) };
-        ui.painter().rect_filled(rect, 3.0, color);
-    }
-
     /// Gives what the layers have drawn a name for screen readers, which can also click it.
     fn name_things(&mut self, ui: &Ui, cx: &mut Cx, canvas: &Response, frame: &FrameData) {
         let mut known = HashSet::new();
@@ -555,8 +477,7 @@ impl LoomView {
 
     /// Where something was drawn in the last frame. For popups and tests.
     pub fn find(&self, target: Target) -> Option<Rect> {
-        let (Some((t, all, layout)), Some(axis), Some((_, story))) = (&self.drawn, &self.axis, &self.story)
-        else {
+        let (Some((t, all, layout)), Some(axis), Some(story)) = (&self.drawn, &self.axis, self.told()) else {
             return None;
         };
         let focus = Focus::default();
@@ -580,18 +501,9 @@ struct FrameData<'a> {
 }
 
 impl FrameData<'_> {
-    /// The room of a layer, or `None` if it is switched off or out of sight.
-    fn stage(&self, layer: usize, rows: &[Row]) -> Option<Stage<'_>> {
-        let place = self.layout.rows.iter().find(|p| p.layer == layer)?;
-        let (strip, least) = if layer == 0 { (0.0, 0.0) } else { (STRIP, 26.0) };
-        let top = place.top + strip;
-        let y = Rangef::new(top, top + rows[layer].layer.height().max(least));
-        let view = if layer == 0 { self.all.y_range() } else { self.layout.low };
-        let seen = y.min.max(view.min)..=y.max.min(view.max).min(place.top + place.tall);
-        if seen.is_empty() {
-            return None;
-        }
-        Some(Stage {
+    /// The room between two heights, of which `seen` is on screen.
+    fn stage_at(&self, y: Rangef, seen: Rangef) -> Stage<'_> {
+        Stage {
             t: self.t,
             story: self.story,
             axis: self.axis,
@@ -607,7 +519,7 @@ impl FrameData<'_> {
             },
             hovered: self.hovered,
             selected: self.selected,
-        })
+        }
     }
     /// The layer whose body is under a point.
     fn layer_at(&self, at: Pos2, rows: &[Row]) -> Option<usize> {

@@ -9,18 +9,22 @@ use crate::{
     cx::Cx,
     i18n::tr,
     icons,
-    views::loom::layer::{About, Layer, Pull, Stage, Target},
+    views::loom::{
+        brief::{Ink, Mark},
+        layer::{About, Layer, Pull, Stage, Target},
+        line::Line,
+    },
     widgets,
 };
 use eframe::egui::*;
 use loom_core::{NodeId, StoryNoteId, story::Story};
 use pack::{Packed, Part};
-use std::{ops::Range, rc::Rc};
+use std::ops::Range;
 use window::Window;
 
-const ROW: f32 = 26.0;
+const ROW: f32 = 24.0;
 /// Free space below the rows, where a double-click always finds room for a new note.
-const FOOT: f32 = 12.0;
+const FOOT: f32 = 8.0;
 const CROWD: f32 = 22.0;
 
 struct Drag {
@@ -41,8 +45,8 @@ pub struct Notes {
     count: [usize; 2],
     selected: Option<StoryNoteId>,
     window: Option<Window>,
-    /// "New note" was clicked; it is made as soon as the place is known.
-    wanted: bool,
+    /// A new note is wanted: about these scenes, or about what is at hand.
+    wanted: Option<Option<Range<usize>>>,
     /// The switch in the tools was used; the notes have to be laid out again.
     stale: bool,
     drag: Option<Drag>,
@@ -135,9 +139,24 @@ impl Layer for Notes {
             hint: tr("General and important notes on the stretch of the story they are about"),
         }
     }
-    fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
         self.drag = None;
-        self.arrange(story, cx);
+        self.arrange(&line.story, cx);
+    }
+    fn brief(&self, story: &Story, cx: &Cx) -> Vec<Mark> {
+        let mut out = vec![Mark::NONE; story.scenes.len()];
+        for note in cx.book.notes.values() {
+            let Some(scenes) = story.covered(&note.span).filter(|s| s.len() < out.len()) else { continue };
+            // A flag where it begins, and a low band as far as it goes.
+            let (ink, high) = if note.important { (Ink::Gold, 1.0) } else { (Ink::Of(note.color), 0.7) };
+            for (nth, mark) in out[scenes].iter_mut().enumerate() {
+                let high = if nth == 0 { high } else { high * 0.3 };
+                if mark.high < high {
+                    *mark = Mark { ink, high };
+                }
+            }
+        }
+        out
     }
     fn height(&self) -> f32 {
         let foot = if self.packed.crowds.is_empty() { FOOT } else { CROWD };
@@ -186,16 +205,18 @@ impl Layer for Notes {
             let scene = stage.axis.nearest(p.x);
             self.open_new(cx, stage, scene..scene + 1);
             ui.ctx().request_repaint();
-        } else if self.wanted {
-            self.wanted = false;
-            self.open_new(cx, stage, Self::at_hand(stage));
+        } else if let Some(scenes) = self.wanted.take() {
+            let scenes = scenes.filter(|s| s.end <= stage.story.scenes.len());
+            self.open_new(cx, stage, scenes.unwrap_or_else(|| Self::at_hand(stage)));
             ui.ctx().request_repaint();
         }
     }
 
     fn tools(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
-        self.wanted |= widgets::quiet(ui, &t, icons::PLUS, tr("New note")).clicked();
+        if widgets::quiet(ui, &t, icons::PLUS, tr("New note")).clicked() {
+            self.wanted = Some(None);
+        }
         let hint = tr("Only important");
         if widgets::icon_button(ui, &t, icons::STAR, hint, self.only_important).clicked() {
             self.only_important = !self.only_important;
@@ -206,6 +227,13 @@ impl Layer for Notes {
 
     fn paint(&self, p: &Painter, cx: &Cx, stage: &Stage) {
         self.draw(p, cx, stage);
+    }
+
+    fn takes_notes(&self) -> bool {
+        true
+    }
+    fn note_on(&mut self, scenes: Range<usize>) {
+        self.wanted = Some(Some(scenes));
     }
 
     fn hit(&self, _: &Cx, stage: &Stage, at: Pos2) -> Option<Target> {

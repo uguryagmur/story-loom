@@ -5,10 +5,10 @@ use super::{
 };
 use crate::sample;
 use loom_core::{Book, Counts, moment, story::Story};
-use std::time::Instant;
+use std::{rc::Rc, time::Instant};
 
-fn story(b: &Book) -> Story {
-    Story::new(b, moment::Order::Reading, &mut Counts::default(), |_| true)
+fn story(b: &Book) -> Rc<Story> {
+    Rc::new(Story::new(b, moment::Order::Reading, &mut Counts::default(), |_| true))
 }
 
 #[test]
@@ -21,7 +21,9 @@ fn speed_of_weaving() {
         let mut times: Vec<_> = (0..15)
             .map(|_| {
                 let start = Instant::now();
-                std::hint::black_box(Weave::new(&story, &threads[..n]));
+                let mut weave = Weave::default();
+                weave.follow(&story, &threads[..n]);
+                std::hint::black_box(weave);
                 start.elapsed().as_secs_f64() * 1000.0
             })
             .collect();
@@ -30,6 +32,30 @@ fn speed_of_weaving() {
         println!("{n} characters: fastest {:.2} ms, median {:.2} ms", times[0], times[7]);
         assert!(times[0] < 15.0, "{:.2} ms", times[0]);
     }
+}
+
+#[test]
+fn after_a_change_the_rest_of_the_weave_follows() {
+    fn woven(weave: &mut Weave, story: &Rc<Story>) {
+        let threads: Vec<_> = story.characters.iter().take(14).map(|c| &c.scenes[..]).collect();
+        weave.follow(story, &threads);
+    }
+    let mut b = sample::huge(1);
+    let mut weave = Weave::default();
+    woven(&mut weave, &story(&b));
+    assert!(!weave.go_on(), "at first everything is there");
+    let (scenes, who) = (b.scenes(), *b.sheets.keys().next().unwrap());
+    woven(&mut weave, &story(&b));
+    assert!(!weave.go_on(), "nothing has changed");
+    for scene in &scenes[40..90] {
+        b.node_mut(*scene).characters.insert(who);
+    }
+    woven(&mut weave, &story(&b));
+    assert!(weave.go_on());
+    while weave.go_on() {}
+    let mut new = Weave::default();
+    woven(&mut new, &story(&b));
+    assert!(weave == new && weave.height() == new.height());
 }
 
 #[test]

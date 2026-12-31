@@ -78,10 +78,31 @@ pub struct EditorPrefs {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LoomPrefs {
-    /// Layers that are switched off, by their id.
+    /// Layers that are switched off, by their id. Here and below, ids that no layer has any more
+    /// do no harm.
     pub hidden: BTreeSet<String>,
+    /// Layers that are folded to one line.
+    pub folded: BTreeSet<String>,
+    /// The layers from top to bottom, once one of them was moved.
+    pub order: Vec<String>,
+    /// Layers that show everything and not only what is largest.
+    pub all: BTreeSet<String>,
+    /// Characters have rows instead of being woven.
+    pub rows: bool,
+    /// What the colours of the rhythm stand for, by its id. Empty until she chooses.
+    pub rhythm: String,
     /// Long scenes are drawn wider.
     pub by_length: bool,
+}
+impl LoomPrefs {
+    /// Whether a layer shows everything from now on.
+    pub fn set_all(&mut self, layer: &str, all: bool) {
+        if all {
+            self.all.insert(layer.to_owned());
+        } else {
+            self.all.remove(layer);
+        }
+    }
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -188,6 +209,17 @@ mod tests {
         fs::write(data.join(FILE), "{ \"author\": ").unwrap();
         assert_eq!(Prefs::load(&data), Prefs::default());
         assert!(data.join("settings damaged.json").exists());
+    }
+
+    #[test]
+    fn settings_of_another_version_of_the_loom_are_read() {
+        let old: Prefs =
+            serde_json::from_str(r#"{ "loom": { "hidden": ["notes"], "by_length": true } }"#).unwrap();
+        assert!(old.loom.by_length && old.loom.hidden.contains("notes") && old.loom.order.is_empty());
+        let new =
+            r#"{ "loom": { "order": ["weather"], "folded": ["weather"], "rhythm": "moon", "sky": 3 } }"#;
+        let new: Prefs = serde_json::from_str(new).unwrap();
+        assert_eq!((new.loom.order, new.loom.rhythm), (vec!["weather".to_owned()], "moon".to_owned()));
     }
 
     #[test]

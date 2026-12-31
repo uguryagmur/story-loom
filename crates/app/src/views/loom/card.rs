@@ -71,7 +71,7 @@ fn node(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, id: NodeId) {
     let t = cx.theme;
     let Some(n) = cx.book.get(id).cloned() else { return };
     let volume = cx.book.volume_of(id);
-    let name = |id: NodeId| names.get(&id).map_or("", |n| &n.name);
+    let name = |id: NodeId| names.name(cx.book, id).unwrap_or_default();
     // Where it is, from the book down.
     let mut path = vec![];
     let mut up = cx.book.parent(id);
@@ -85,7 +85,10 @@ fn node(ui: &mut Ui, cx: &mut Cx, story: &Story, names: &Names, id: NodeId) {
         let color = t.tint(tree::color_of(cx.book, volume));
         ui.label(widgets::text(path.join("  ·  "), 11.5, 600.0, color));
     }
-    let title = if n.kind == NodeKind::Volume && name(id).is_empty() { cx.book.name() } else { name(id) };
+    let mut title = name(id);
+    if title.is_empty() && n.kind == NodeKind::Volume {
+        title = cx.book.name().to_owned();
+    }
     ui.label(widgets::title(title, 16.0, t.text));
     if !n.synopsis.is_empty() {
         small(ui, &shorten(&n.synopsis, 180), 12.5, t.muted);

@@ -207,11 +207,11 @@ fn many_plotlines_can_all_be_shown() {
         let loom = &app(h).views.loom;
         lines.iter().filter(|l| loom.find(Target::Thread(ThreadId::Plotline(**l))).is_some()).count()
     };
-    assert_eq!(shown(&mut h), 12);
+    assert_eq!(shown(&mut h), 6);
     click(&mut h, "Show all 20");
     assert_eq!(shown(&mut h), 20);
     click(&mut h, "Show fewer");
-    assert_eq!(shown(&mut h), 12);
+    assert_eq!(shown(&mut h), 6);
 }
 
 #[test]

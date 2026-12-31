@@ -1,14 +1,14 @@
 //! What a layer of the loom is. A new one is a file in `layers/` and a line in
 //! [`super::layers::all`]; the screen does zooming, hovering, selecting and dimming for it.
 
-use super::{axis::Axis, focus::Focus};
+use super::{axis::Axis, brief::Mark, focus::Focus, line::Line};
 use crate::{cx::Cx, theme::Theme};
 use eframe::egui::*;
 use loom_core::{
     LinkId, NodeId, StoryNoteId,
     story::{Story, ThreadId},
 };
-use std::{ops::Range, rc::Rc};
+use std::ops::Range;
 
 /// Something on the loom that can be pointed at and selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,13 +123,18 @@ pub trait Layer {
 
     /// Works out everything that does not depend on zoom and scrolling. Called when the story
     /// or its order has changed, never in between: this is the place for anything slow.
-    fn prepare(&mut self, story: &Rc<Story>, cx: &Cx);
+    fn prepare(&mut self, line: &Line, cx: &Cx);
 
     /// Of the body, without the strip with the name. With 0 the layer says in `empty` why.
     fn height(&self) -> f32;
 
     /// What to do to get something here, if there is nothing.
     fn empty(&self) -> &'static str;
+
+    /// What is left of it on one line while it is folded: a mark for every scene.
+    fn brief(&self, _story: &Story, _cx: &Cx) -> Vec<Mark> {
+        vec![]
+    }
 
     /// The names of its rows in `stage.head`: small widgets, already clipped.
     fn head(&mut self, _ui: &mut Ui, _cx: &mut Cx, _stage: &Stage) {}
@@ -145,6 +150,12 @@ pub trait Layer {
 
     /// Draws the body. Runs in every frame while something moves: only what is on screen.
     fn paint(&self, painter: &Painter, cx: &Cx, stage: &Stage);
+
+    /// Whether [`Layer::note_on`] makes a new note about some scenes.
+    fn takes_notes(&self) -> bool {
+        false
+    }
+    fn note_on(&mut self, _scenes: Range<usize>) {}
 
     /// What is under a point of the body.
     fn hit(&self, cx: &Cx, stage: &Stage, at: Pos2) -> Option<Target>;

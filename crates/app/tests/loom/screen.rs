@@ -50,15 +50,20 @@ fn a_double_click_opens_the_scene_in_the_editor() {
 }
 
 #[test]
-fn books_can_be_switched_off() {
+fn a_click_on_a_book_shows_only_that_one() {
     let mut h = open(sample::series());
     let volumes = book(&mut h).volumes().to_vec();
+    let shown = |h: &mut Ui| -> Vec<bool> {
+        volumes.iter().map(|v| app(h).views.loom.find(Target::Node(*v)).is_some()).collect()
+    };
     click(&mut h, "The Drowned Map");
-    assert!(app(&mut h).views.loom.find(Target::Node(volumes[1])).is_none());
-    assert!(app(&mut h).views.loom.find(Target::Node(volumes[2])).is_some());
-    click(&mut h, "The Salt Road");
+    assert_eq!(shown(&mut h), [false, true, false]);
     click(&mut h, "The Last Lamp");
-    assert!(app(&mut h).views.loom.find(Target::Node(volumes[0])).is_none(), "and nothing breaks");
+    assert_eq!(shown(&mut h), [false, true, true], "another one comes along");
+    click(&mut h, "The Drowned Map");
+    assert_eq!(shown(&mut h), [false, false, true]);
+    click(&mut h, "The Last Lamp");
+    assert_eq!(shown(&mut h), [true; 3], "without the last one there would be nothing to see");
 }
 
 #[test]
@@ -113,16 +118,16 @@ fn small_windows_and_every_zoom_work() {
 // --- the panel -----------------------------------------------------------------------------
 
 /// Selects something of the manuscript like another view does.
-fn go(h: &mut Ui, node: NodeId) {
+pub fn go(h: &mut Ui, node: NodeId) {
     app(h).session.as_mut().unwrap().nav.node = Some(node);
     h.run_steps(60);
 }
 /// Clicks a line of the panel, also if one has to scroll to it.
-fn follow(h: &mut Ui, label: &str) {
+pub fn follow(h: &mut Ui, label: &str) {
     h.get_by_label(label).click_accesskit();
     h.run_steps(40);
 }
-fn undo(h: &mut Ui) {
+pub fn undo(h: &mut Ui) {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(5);
 }
@@ -263,7 +268,7 @@ fn a_double_click_works_where_the_panel_will_open() {
 fn a_scene_chosen_elsewhere_comes_on_screen() {
     let mut h = open(sample::series());
     (0..5).for_each(|_| click(&mut h, "Zoom in"));
-    click(&mut h, "The Last Lamp");
+    click(&mut h, "The Salt Road");
     let scene = book(&mut h).scenes()[50];
     assert!(app(&mut h).views.loom.find(Target::Node(scene)).is_none());
     go(&mut h, scene);
@@ -323,7 +328,7 @@ fn zooming_glides() {
     assert!(between > 1.02 && between < 1.55, "{between}");
 }
 
-fn drag(h: &mut Ui, from: Pos2, to: Pos2) {
+pub fn drag(h: &mut Ui, from: Pos2, to: Pos2) {
     let button = |pos, pressed| {
         let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
         Event::PointerButton { pos, button, pressed, modifiers }
@@ -362,7 +367,7 @@ fn the_strip_below_moves_and_zooms() {
 }
 
 /// Holds the mouse still until the card is there.
-fn hover(h: &mut Ui, target: Target) {
+pub fn hover(h: &mut Ui, target: Target) {
     let pos = at(h, target);
     h.event(Event::PointerMoved(pos));
     h.run_steps(60);
@@ -434,8 +439,10 @@ fn books_that_do_not_fit_are_in_a_menu() {
     let volumes = book(&mut h).volumes().to_vec();
     click(&mut h, "Books to show");
     click(&mut h, "Kitap 3");
-    assert!(app(&mut h).views.loom.find(Target::Node(volumes[3])).is_none());
-    assert!(sees(&h, "1 book hidden"));
+    let shown = |h: &mut Ui, nth: usize| app(h).views.loom.find(Target::Node(volumes[nth])).is_some();
+    assert!(shown(&mut h, 3) && !shown(&mut h, 2) && sees(&h, "4 books hidden"));
+    click(&mut h, "Kitap 2");
+    assert!(shown(&mut h, 2) && sees(&h, "3 books hidden"), "the menu stays open");
 }
 
 #[test]
@@ -478,49 +485,3 @@ fn one_book_without_a_series_works_too() {
 }
 
 // --- pictures ------------------------------------------------------------------------------
-
-#[test]
-#[ignore = "writes pictures instead of checking anything"]
-fn pictures_of_the_desk() {
-    let (series, normal, small) = (sample::series(), vec2(1280.0, 800.0), vec2(820.0, 560.0));
-    let go = |h: &mut Ui, nth: usize| {
-        let scene = book(h).scenes()[nth];
-        go(h, scene);
-    };
-    let zoom = |h: &mut Ui, times: usize| (0..times).for_each(|_| click(h, "Zoom in"));
-    shoot("book", &series, normal, |h| {
-        let volume = book(h).volumes()[1];
-        let pos = at(h, Target::Node(volume));
-        click_at(h, pos);
-    });
-    shoot("scene", &series, normal, |h| {
-        zoom(h, 4);
-        go(h, 23);
-    });
-    shoot("person", &series, normal, |h| {
-        click(h, "Layer: Notes");
-        click(h, "Layer: Places");
-        let who = *book(h).sheets.keys().nth(1).unwrap();
-        let pos = at(h, Target::Thread(ThreadId::Character(who)));
-        click_at(h, pos);
-    });
-    shoot("note", &series, normal, |h| {
-        go(h, 7);
-        h.run_steps(40);
-        follow(h, "Go to: Who has the map?");
-    });
-    shoot("card", &series, normal, |h| {
-        app(h).session.as_mut().unwrap().nav.playhead.at = Some(14);
-        let scene = book(h).scenes()[23];
-        hover(h, Target::Node(scene));
-    });
-    shoot("small", &series, small, |h| go(h, 30));
-    shoot("small-fit", &series, small, |_| {});
-    let huge = huge();
-    shoot("huge", &huge, normal, |_| {});
-    shoot("huge-small", &huge, small, |h| {
-        zoom(h, 2);
-        click(h, "Layer: Notes");
-    });
-    shoot("huge-near", &huge, normal, |h| zoom(h, 5));
-}

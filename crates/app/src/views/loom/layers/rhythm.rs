@@ -5,8 +5,10 @@ use crate::{
     i18n::tr,
     icons, tree,
     views::loom::{
+        brief::{Ink, Mark},
         card,
         layer::{About, Detail, Layer, Stage, Target},
+        line::Line,
     },
     widgets,
 };
@@ -15,7 +17,7 @@ use loom_core::{
     Rgb, SheetId, Status,
     story::{Story, ThreadId},
 };
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{collections::HashMap, ops::Range};
 
 /// Height of the bars.
 const GRAPH: f32 = 72.0;
@@ -36,6 +38,17 @@ enum By {
     Teller,
     Status,
     Book,
+}
+impl By {
+    const ALL: [Self; 3] = [Self::Teller, Self::Status, Self::Book];
+    /// Names it in the settings. Never change it.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Teller => "teller",
+            Self::Status => "status",
+            Self::Book => "book",
+        }
+    }
 }
 
 /// Someone who tells scenes.
@@ -289,10 +302,13 @@ impl Layer for Rhythm {
         }
     }
 
-    fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
+        let story = &line.story;
+        self.by = By::ALL.into_iter().find(|by| by.id() == cx.prefs.loom.rhythm).unwrap_or_default();
+        self.everyone = cx.prefs.loom.all.contains(self.about().id);
         let mut told: HashMap<SheetId, Vec<u32>> = HashMap::new();
-        for (i, s) in story.scenes.iter().enumerate() {
-            if let Some(who) = cx.book.node(s.id).pov.filter(|p| cx.book.sheets.contains_key(p)) {
+        for (i, node) in line.nodes.iter().enumerate() {
+            if let Some(who) = node.pov.filter(|p| cx.book.sheets.contains_key(p)) {
                 told.entry(who).or_default().push(i as u32);
             }
         }
@@ -334,6 +350,15 @@ impl Layer for Rhythm {
         self.top = written().fold(0.0, f32::max).clamp(self.mean * 1.6, self.mean * 3.0).max(1.0);
     }
 
+    fn brief(&self, story: &Story, _: &Cx) -> Vec<Mark> {
+        let ink = |scene: usize| match self.by {
+            By::Teller => self.tellers[scene].map_or(Ink::Quiet, |v| Ink::Of(self.voices[v].color)),
+            By::Status => Ink::Status(story.scenes[scene].status),
+            By::Book => Ink::Of(self.colors[story.scenes[scene].book]),
+        };
+        let high = |words: u32| (words as f32 / self.top).min(1.0);
+        story.scenes.iter().enumerate().map(|(i, s)| Mark { ink: ink(i), high: high(s.words) }).collect()
+    }
     fn height(&self) -> f32 {
         match (self.mean > 0.0 || !self.voices.is_empty(), self.shown()) {
             (false, _) => 0.0,
@@ -378,13 +403,18 @@ impl Layer for Rhythm {
 
     fn tools(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
+        if self.height() == 0.0 {
+            return;
+        }
         // From right to left, like the strip.
         let kinds = [
             (By::Book, "", tr("Book")),
             (By::Status, "", tr("Status")),
             (By::Teller, "", tr("Who tells it")),
         ];
-        widgets::segmented(ui, &t, &mut self.by, &kinds);
+        if widgets::segmented(ui, &t, &mut self.by, &kinds) {
+            cx.prefs.loom.rhythm = self.by.id().to_owned();
+        }
         if self.by == By::Teller && self.voices.len() > FEW {
             let label = if self.everyone {
                 tr("Show fewer").to_owned()
@@ -393,6 +423,7 @@ impl Layer for Rhythm {
             };
             if widgets::quiet(ui, &t, "", &label).clicked() {
                 self.everyone = !self.everyone;
+                cx.prefs.loom.set_all(self.about().id, self.everyone);
             }
         }
     }

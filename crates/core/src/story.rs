@@ -146,6 +146,7 @@ fn parents(book: &Book) -> HashMap<NodeId, Up> {
     let mut out = HashMap::new();
     for volume in book.volumes() {
         let mut up = Up { volume: *volume, part: None, chapter: None };
+        let mut level = 0;
         for (depth, id) in book.walk_in(*volume) {
             // Whatever stands directly in the book ends the part before it.
             if depth == 0 {
@@ -153,10 +154,10 @@ fn parents(book: &Book) -> HashMap<NodeId, Up> {
             }
             match book.node(id).kind {
                 NodeKind::Part => (up.part, up.chapter) = (Some(id), None),
-                NodeKind::Chapter => up.chapter = Some(id),
+                NodeKind::Chapter => (up.chapter, level) = (Some(id), depth),
                 NodeKind::Scene => {
-                    let parent = book.parent(id);
-                    up.chapter = up.chapter.filter(|c| parent == Some(*c));
+                    // A scene beside a chapter instead of in it ends the chapter.
+                    up.chapter = up.chapter.filter(|_| depth > level);
                     out.insert(id, up);
                 }
                 NodeKind::Volume => {}

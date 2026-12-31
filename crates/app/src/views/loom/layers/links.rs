@@ -8,13 +8,17 @@ use crate::{
     cx::Cx,
     i18n::tr,
     icons, tree,
-    views::loom::layer::{About, Detail, Layer, Pull, Stage, Target},
+    views::loom::{
+        brief::{Ink, Mark},
+        layer::{About, Detail, Layer, Pull, Stage, Target},
+        line::Line,
+    },
     widgets,
 };
 use arch::Arch;
 use eframe::egui::*;
 use loom_core::{Link, LinkId, NodeId, Rgb, story::Story};
-use std::{cmp::Reverse, collections::HashMap, rc::Rc};
+use std::{cmp::Reverse, collections::HashMap};
 
 /// Height of the highest arch.
 const HIGHEST: f32 = 84.0;
@@ -106,7 +110,8 @@ impl Layer for Links {
             hint: tr("What leads to what, across all books"),
         }
     }
-    fn prepare(&mut self, story: &Rc<Story>, cx: &Cx) {
+    fn prepare(&mut self, line: &Line, cx: &Cx) {
+        let story = &line.story;
         self.pulling = None;
         self.books = cx.book.volumes().iter().map(|v| tree::color_of(cx.book, *v)).collect();
         let happens: HashMap<_, _> = cx.book.story_order().iter().enumerate().map(|(i, s)| (*s, i)).collect();
@@ -125,6 +130,13 @@ impl Layer for Links {
             tie.reach = (far(tie) as f32).ln_1p() / most.ln_1p().max(0.1);
         }
         self.ties.sort_by_key(|t| Reverse(far(t)));
+    }
+    fn brief(&self, story: &Story, _: &Cx) -> Vec<Mark> {
+        let mut out = vec![Mark::NONE; story.scenes.len()];
+        for (tie, end, at) in self.ties.iter().flat_map(|t| [(t, 0, t.from), (t, 1, t.to)]) {
+            out[at] = Mark { ink: Ink::Of(tie.colors[end]), high: 0.8 };
+        }
+        out
     }
     fn height(&self) -> f32 {
         if self.ties.is_empty() { EMPTY } else { ABOVE + HIGHEST + 5.0 + BELOW }
