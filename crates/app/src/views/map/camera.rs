@@ -55,7 +55,7 @@ impl Camera {
     }
     /// One step of a soft move to `goal`; `None` once it is there.
     pub fn toward(&self, goal: &Camera, seconds: f32) -> Option<Camera> {
-        let part = 1.0 - (-seconds * 7.0).exp();
+        let part = 1.0 - (-seconds * 16.0).exp();
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let far = (goal.center[0] - self.center[0]).abs().max((goal.center[1] - self.center[1]).abs());
         let zoom = (goal.zoom / self.zoom).ln();
@@ -123,6 +123,6 @@ mod tests {
         let goal = Camera { center: [0.9, 0.1], zoom: 4.0 };
         let mut c = Camera::default();
         let steps = (0..200).take_while(|_| c.toward(&goal, 1.0 / 60.0).map(|n| c = n).is_some()).count();
-        assert!((20..120).contains(&steps), "{steps}");
+        assert!((8..45).contains(&steps), "{steps}");
     }
 }

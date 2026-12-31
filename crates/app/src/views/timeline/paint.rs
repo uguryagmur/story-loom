@@ -2,7 +2,7 @@
 
 use super::{
     grid::{CELLS, Grid, TITLES},
-    links::Curve,
+    links::Way,
     plan::{Key, Plan, scene_name},
 };
 use crate::{
@@ -25,6 +25,8 @@ pub struct Picture<'a> {
     pub dim: &'a [bool],
     pub selected: Option<usize>,
     pub now: Option<usize>,
+    /// Where the light of the moment is, on its way from the scene before.
+    pub light: f32,
     pub follow: Option<SheetId>,
     /// The card that is being dragged and drawn elsewhere.
     pub lifted: Option<usize>,
@@ -71,10 +73,11 @@ impl Picture<'_> {
         self.weft(&painter);
         self.warp(&painter);
         self.journey(&painter);
-        self.links(ui, &painter);
+        self.links(&painter);
         for i in self.grid.shown().filter(|i| self.lifted != Some(*i)) {
             self.card(ui, &painter, i, self.card_rect(i), self.dimmed(i));
         }
+        self.reasons(ui, &painter);
     }
 
     /// Lanes, chapters and beats behind everything.
@@ -101,8 +104,8 @@ impl Picture<'_> {
                 painter.vline(x, g.area.y_range(), Stroke::new(2.0, t.tint(stretch.book.color)));
             }
         }
-        if let Some(now) = self.now.filter(|n| *n < g.columns) {
-            let x = g.x(now as f32);
+        if self.now.is_some_and(|n| n < g.columns) {
+            let x = g.x(self.light);
             let band = Rect::from_x_y_ranges(x..=x + g.scale, g.area.y_range());
             painter.rect_filled(band, 0.0, t.selection.gamma_multiply(0.75));
             let later = g.area.with_min_x((x + g.scale).max(g.area.left())).with_max_x(last);
@@ -169,7 +172,7 @@ impl Picture<'_> {
             let (from, to) = (g.x(*first as f32 + 0.5), g.x(*last as f32 + 0.5));
             let color = t.tint(lane.color);
             let width = (g.row * 0.024).clamp(1.0, 2.4);
-            let now = self.now.map_or(to, |n| g.x(n as f32 + 0.5).clamp(from, to));
+            let now = self.now.map_or(to, |_| g.x(self.light + 0.5).clamp(from, to));
             let area = g.area.x_range();
             let stretch = |from: f32, to: f32, strength: f32| {
                 let (from, to) = (from.max(area.min), to.min(area.max));
@@ -240,45 +243,67 @@ impl Picture<'_> {
         }
     }
 
-    pub fn curve(&self, from: usize, to: usize) -> Curve {
-        Curve::between(&self.grid, self.card_rect(from), self.card_rect(to))
+    pub fn way(&self, link: usize) -> Way {
+        let l = &self.plan.links[link];
+        // Three lines fit beside each other between two lanes.
+        let aside = (link % 3) as f32 - 1.0;
+        Way::between(&self.grid, self.card_rect(l.from), self.card_rect(l.to), aside * 3.5)
     }
 
-    fn links(&self, ui: &Ui, painter: &Painter) {
-        let (t, g) = (&self.t, &self.grid);
-        let shown = g.shown();
-        for l in &self.plan.links {
+    /// The links on screen with their colour, and whether they stand out.
+    fn shown_links(&self) -> impl Iterator<Item = (usize, Color32, bool)> {
+        let (t, shown) = (&self.t, self.grid.shown());
+        self.plan.links.iter().enumerate().filter_map(move |(i, l)| {
             if l.from.max(l.to) < shown.start || l.from.min(l.to) >= shown.end {
-                continue;
+                return None;
             }
             let mine = self.selected.is_some_and(|s| s == l.from || s == l.to);
             let strong = mine || self.hovered_link == Some(l.id);
-            let color = if l.wrong {
-                t.danger
-            } else if strong {
-                t.accent
-            } else {
-                t.muted
+            let color = match (l.wrong, strong) {
+                (true, _) => t.danger,
+                (_, true) => t.accent,
+                _ => t.muted,
             };
             let strength = match (self.dimmed(l.from) || self.dimmed(l.to), strong) {
-                (true, _) => 0.22,
+                (true, false) => 0.25,
                 (_, true) => 1.0,
-                _ => 0.6,
+                _ => 0.75,
             };
-            let color = faded(color, t, strength);
-            let curve = self.curve(l.from, l.to);
-            let width = if strong { 2.0 } else { 1.5 };
-            curve.paint(painter, color, width, (g.scale * 0.07).clamp(4.0, 8.0));
-            let middle = curve.at(0.5);
+            Some((i, faded(color, t, strength), strong))
+        })
+    }
+    fn links(&self, painter: &Painter) {
+        for (i, color, strong) in self.shown_links() {
+            let width = if strong { 2.2 } else { 1.5 };
+            self.way(i).paint(painter, color, width, (self.grid.scale * 0.07).clamp(4.0, 8.0));
+        }
+    }
+    /// What leads from one scene to the other, in words on its line. They lie over the cards and
+    /// never over each other; the strong ones choose first.
+    fn reasons(&self, ui: &Ui, painter: &Painter) {
+        let (t, g) = (&self.t, &self.grid);
+        let mut taken: Vec<Rect> = vec![];
+        let mut links: Vec<_> = self.shown_links().collect();
+        links.sort_by_key(|l| !l.2);
+        for (i, color, strong) in links {
+            let l = &self.plan.links[i];
             if l.wrong {
-                painter.circle_filled(middle, 9.0, t.bg);
+                let at = self.way(i).spots()[0];
+                painter.circle_filled(at, 9.0, t.bg);
                 let icon = crate::icons::TRIANGLE_ALERT;
-                painter.text(middle, Align2::CENTER_CENTER, icon, FontId::proportional(13.0), color);
+                painter.text(at, Align2::CENTER_CENTER, icon, FontId::proportional(13.0), color);
             } else if !l.note.is_empty() && g.scale >= TITLES {
-                let note = widgets::line(ui, widgets::text(l.note.as_str(), 11.0, 500.0, color), 130.0);
-                let rect = Rect::from_center_size(middle, note.size() + vec2(12.0, 4.0));
-                painter.rect(rect, 8.0, t.bg, Stroke::new(1.0, faded(color, t, 0.35)), StrokeKind::Inside);
-                painter.galley(rect.min + vec2(6.0, 2.0), note, color);
+                let ink = if strong { t.text } else { color };
+                let note = widgets::line(ui, widgets::text(l.note.as_str(), 11.0, 550.0, ink), 150.0);
+                let size = note.size() + vec2(14.0, 3.0);
+                let spots = self.way(i).spots().map(|at| Rect::from_center_size(at, size));
+                let free = |r: &&Rect| {
+                    g.area.contains_rect(**r) && !taken.iter().any(|t| t.expand(3.0).intersects(**r))
+                };
+                let Some(rect) = spots.iter().find(free).copied() else { continue };
+                painter.rect(rect, 8.0, t.bg, Stroke::new(1.0, faded(color, t, 0.6)), StrokeKind::Inside);
+                painter.galley(rect.min + vec2(7.0, 1.5), note, ink);
+                taken.push(rect);
             }
         }
     }

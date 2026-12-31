@@ -1,6 +1,11 @@
 //! Plotlines and labels: the list on the left, and the page of one of them.
 
-use super::{Act, Item, count, list, story, typed};
+use super::{
+    Act, Item, count, list,
+    page::{GAP, WIDE, side},
+    picture::Pictures,
+    story, typed,
+};
 use crate::{cx::Cx, i18n::tr, icons, theme::Theme, widgets};
 use eframe::egui::*;
 use std::collections::HashMap;
@@ -94,6 +99,7 @@ pub fn page(
     cx: &mut Cx,
     item: Item,
     story: &story::Story,
+    pictures: &mut Pictures,
     all: &mut bool,
     write_name: bool,
 ) -> Option<Act> {
@@ -133,14 +139,43 @@ pub fn page(
     } else {
         tr("No scene has it yet. Choose it under Labels beside a scene, and the scene appears here.")
     };
-    widgets::card(&t).inner_margin(20).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        story::scenes(ui, cx, story, t.tint(named.color), hint, all);
+    let color = t.tint(named.color);
+    let width = ui.available_width();
+    if width < WIDE {
+        card(ui, &t, |ui| story::scenes(ui, cx, story, color, hint, all));
+        return who(ui, cx, story, pictures).or(act);
+    }
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        ui.vertical(|ui| {
+            ui.set_width(width - side(width) - GAP);
+            card(ui, &t, |ui| story::scenes(ui, cx, story, color, hint, all));
+        });
+        ui.vertical(|ui| {
+            ui.set_width(side(width));
+            act = who(ui, cx, story, pictures).or(act);
+        });
     });
+    act
+}
+
+fn card(ui: &mut Ui, t: &Theme, add: impl FnOnce(&mut Ui)) {
+    widgets::card(t).inner_margin(20).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
+    ui.add_space(GAP - 8.0);
+}
+
+/// Who is in the scenes, and the pages with the label.
+fn who(ui: &mut Ui, cx: &Cx, story: &story::Story, pictures: &mut Pictures) -> Option<Act> {
+    let t = cx.theme;
+    let mut act = None;
+    if story.has_company() {
+        card(ui, &t, |ui| act = story::company(ui, cx, story, pictures, tr("Who is in it")));
+    }
     if !story.sheets.is_empty() {
-        ui.add_space(8.0);
-        widgets::card(&t).inner_margin(20).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        card(ui, &t, |ui| {
             ui.label(widgets::title(tr("Pages with this label"), 17.0, t.text));
             for id in &story.sheets {
                 let Some(s) = cx.book.sheets.get(id) else { continue };

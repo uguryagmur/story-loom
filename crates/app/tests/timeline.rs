@@ -911,6 +911,8 @@ fn pictures_of_a_series() {
                 });
                 picture(&name("one"), wide, theme, sample::series(), reading, choose);
                 picture(&name("small"), vec2(820.0, 560.0), theme, sample::series(), playing, |_| {});
+                picture(&name("huge"), wide, theme, sample::huge(5), playing, |_| {});
+                picture(&name("none"), wide, theme, Book::default(), |_, _| {}, |_| {});
             });
         }
     });

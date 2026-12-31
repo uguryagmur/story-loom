@@ -14,16 +14,21 @@ pub struct Presence {
     pub new: bool,
     /// This scene is the last one.
     pub ending: bool,
+    /// The scene before was the last one.
+    pub ended: bool,
 }
 
 pub fn of(span: &Span, moment: &Moment) -> Presence {
     let Some(now) = moment.place() else {
-        return Presence { here: moment.line.touches(span), new: false, ending: false };
+        return Presence { here: moment.line.touches(span), new: false, ending: false, ended: false };
     };
     let (from, until) = moment.line.reach(span);
     let here = (from..=until).contains(&now);
     let scene = moment.scene();
-    Presence { here, new: here && span.from == scene, ending: here && span.until == scene }
+    let last = moment.now.and_then(|now| moment.line.shown.get(now.checked_sub(1)?)).copied();
+    // What ends before it starts was never there.
+    let ended = !here && from < now && last.is_some() && span.until == last;
+    Presence { here, new: here && span.from == scene, ending: here && span.until == scene, ended }
 }
 
 /// Why a span does not do what the author may expect.
@@ -82,31 +87,33 @@ mod tests {
         let s = b.scenes(); // the story starts with s[5]
         let states = |b: &Book, order: Order, span: Span| -> String {
             let line = line(b, order);
-            let state = |now| match of(&span, &Moment { line: line.clone(), now: Some(now) }) {
-                Presence { here: false, .. } => '.',
-                Presence { new: true, ending: true, .. } => '1',
-                Presence { new: true, .. } => 'n',
-                Presence { ending: true, .. } => 'e',
-                _ => '=',
-            };
+            let state =
+                |now| match of(&span, &Moment { line: line.clone(), now: Some(now), ..Moment::default() }) {
+                    Presence { here: false, ended: true, .. } => 'x',
+                    Presence { here: false, .. } => '.',
+                    Presence { new: true, ending: true, .. } => '1',
+                    Presence { new: true, .. } => 'n',
+                    Presence { ending: true, .. } => 'e',
+                    _ => '=',
+                };
             (0..line.shown.len()).map(state).collect()
         };
         let span = |from: usize, until: usize| Span { from: Some(s[from]), until: Some(s[until]) };
-        assert_eq!(states(&b, Order::Reading, span(1, 3)), ".n=e....");
-        assert_eq!(states(&b, Order::Story, span(1, 3)), "..n=e...");
-        assert_eq!(states(&b, Order::Reading, span(3, 5)), "...n=e..");
+        assert_eq!(states(&b, Order::Reading, span(1, 3)), ".n=ex...");
+        assert_eq!(states(&b, Order::Story, span(1, 3)), "..n=ex..");
+        assert_eq!(states(&b, Order::Reading, span(3, 5)), "...n=ex.");
         assert_eq!(states(&b, Order::Story, span(3, 5)), "........");
-        assert_eq!(states(&b, Order::Reading, span(2, 2)), "..1.....");
+        assert_eq!(states(&b, Order::Reading, span(2, 2)), "..1x....");
         assert_eq!(states(&b, Order::Reading, Span::default()), "========");
 
-        let reading = Moment { line: line(&b, Order::Reading), now: None };
-        let story = Moment { line: line(&b, Order::Story), now: None };
+        let reading = Moment { line: line(&b, Order::Reading), now: None, ..Moment::default() };
+        let story = Moment { line: line(&b, Order::Story), now: None, ..Moment::default() };
         assert_eq!((trouble(&span(3, 5), &reading), of(&span(3, 5), &story).here), (None, true));
         assert_eq!(trouble(&span(3, 5), &story), Some(Trouble::Backwards));
 
         b.trash_node(s[1]);
-        assert_eq!(states(&b, Order::Reading, span(1, 3)), "==e....", "a deleted end is open");
-        let reading = Moment { line: line(&b, Order::Reading), now: Some(0) };
+        assert_eq!(states(&b, Order::Reading, span(1, 3)), "==ex...", "a deleted end is open");
+        let reading = Moment { line: line(&b, Order::Reading), now: Some(0), ..Moment::default() };
         assert_eq!(trouble(&span(1, 3), &reading), Some(Trouble::SceneGone));
         assert_eq!(trouble(&Span::default(), &reading), None);
         assert_eq!(cast(&b, &reading).len(), 2);
@@ -119,10 +126,10 @@ mod tests {
         let scenes: Vec<_> = b.volumes().iter().map(|v| b.scenes_in(*v)).collect();
         let holds = |i: usize, span: Span| {
             let line = Arc::new(Line::new(&b, Order::Reading, Some(b.volumes()[i])));
-            of(&span, &Moment { line, now: None }).here
+            of(&span, &Moment { line, now: None, ..Moment::default() }).here
         };
         let span = |from, until| Span { from, until };
-        let all = Moment { line: line(&b, Order::Reading), now: None };
+        let all = Moment { line: line(&b, Order::Reading), now: None, ..Moment::default() };
         let within = |span: Span| {
             let shown = [0, 1, 2].map(|i| holds(i, span));
             let listed: Vec<bool> = books(&b, &span, &all).iter().map(|b| b.1).collect();

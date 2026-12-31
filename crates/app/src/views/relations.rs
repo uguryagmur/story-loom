@@ -5,6 +5,7 @@ mod details;
 mod edits;
 mod geometry;
 mod kinds;
+mod news;
 mod paint;
 mod people;
 mod popovers;
@@ -22,7 +23,7 @@ use crate::{
 };
 use canvas::Canvas;
 use eframe::egui::*;
-use loom_core::{RelationId, RelationKind, SheetId, SheetKind};
+use loom_core::{Book, RelationId, RelationKind, SheetId, SheetKind};
 use popovers::{Answer, Draft, Newcomer};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -64,6 +65,8 @@ enum Act {
     Name(Option<Pos2>),
     Add(SheetId, Option<Pos2>),
     AddEverybody,
+    /// Looks at one person while the story goes on, or at everybody again.
+    Follow(Option<SheetId>),
     Remove(BTreeSet<SheetId>),
     Tidy,
     Fit,
@@ -77,7 +80,23 @@ struct Look<'a> {
     fade: bool,
     moment: &'a Moment,
     cast: BTreeSet<SheetId>,
+    /// The person one looks at: followed through the story, or the only one chosen.
+    focus: Option<SheetId>,
     draft: Option<(SheetId, SheetId, RelationKind)>,
+}
+impl Look<'_> {
+    /// The person one looks at and everybody with a tie to her at the moment.
+    fn near(&self, book: &Book) -> Option<BTreeSet<SheetId>> {
+        let focus = self.focus?;
+        let mut near = BTreeSet::from([focus]);
+        for r in book.chart.relations.iter().filter(|r| r.from == focus || r.to == focus) {
+            let state = presence::of(&r.span, self.moment);
+            if (state.here || state.ended) && !self.hidden.contains(&r.kind) {
+                near.extend([r.from, r.to]);
+            }
+        }
+        Some(near)
+    }
 }
 
 pub struct RelationsView {
@@ -162,7 +181,13 @@ impl RelationsView {
         }
 
         CentralPanel::no_frame().frame(Frame::new().fill(t.bg)).show(ui, |ui| {
+            let on = |id: &SheetId| cx.book.chart.nodes.iter().any(|n| n.sheet == *id);
+            let one = match &self.selected {
+                Selection::People(who) if who.len() == 1 => who.first().copied(),
+                _ => None,
+            };
             let look = Look {
+                focus: one.or(cx.nav.playhead.follow.filter(on)).filter(|_| self.draft.is_none()),
                 selected: &self.selected,
                 hidden: &self.hidden,
                 fade: self.fade,
@@ -277,7 +302,7 @@ impl RelationsView {
                 }
             });
         });
-        playback::bar(ui, cx, false)
+        playback::bar(ui, cx)
     }
 
     fn empty(&self, ui: &mut Ui, cx: &Cx, acts: &mut Vec<Act>) {
@@ -396,6 +421,7 @@ impl RelationsView {
                 cx.edit("add to the chart", |b| edits::add(b, id, pos));
             }
             Act::AddEverybody => self.add_everybody(cx),
+            Act::Follow(who) => cx.nav.playhead.follow = who,
             Act::Remove(who) => {
                 let text = match (who.len(), who.first()) {
                     (1, Some(id)) => format!(

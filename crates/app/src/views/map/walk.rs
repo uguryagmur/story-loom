@@ -1,7 +1,7 @@
-//! The people of a scene on their way to the next stop.
+//! The people of a scene on their way from the last stop.
 
 use super::{camera::Share, path::Leg};
-use crate::{cx::Cx, playback::PACE, theme::Theme, widgets};
+use crate::{cx::Cx, theme::Theme, widgets};
 use eframe::egui::*;
 use loom_core::{Book, Node, SheetId, lang};
 
@@ -15,26 +15,19 @@ const FACES: usize = 4;
 pub struct Walk {
     /// The last stop so far, as a place in the order.
     pub stop: Option<usize>,
-    /// The way to the next scene if that is somewhere else.
+    /// The way on which they came to the current scene, if they were somewhere else before.
     pub leg: Option<Leg>,
 }
 impl Walk {
     pub fn at(stops: &[usize], at: &[Option<Share>], now: usize) -> Self {
         let next = stops.partition_point(|i| *i <= now);
         let stop = next.checked_sub(1).map(|i| stops[i]);
-        let leg = stop.zip(stops.get(next)).filter(|(_, n)| **n == now + 1).and_then(|(s, n)| {
-            let (from, to) = (at[s]?, at[*n]?);
-            (from != to).then_some(Leg { until: *n, from, to })
+        let leg = stop.filter(|s| *s == now).and_then(|s| {
+            let (from, to) = (at[*stops.get(next.checked_sub(2)?)?]?, at[s]?);
+            (from != to).then_some(Leg { until: s, from, to })
         });
         Self { stop, leg }
     }
-}
-
-/// How much of the way to the next stop is done, `seconds` after the scene came on.
-/// The people stay a little before they leave.
-pub fn progress(seconds: f64) -> f32 {
-    let t = ((seconds / PACE - 0.35) / 0.65).clamp(0.0, 1.0) as f32;
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// Who is in a scene, the one who tells it first.
@@ -113,22 +106,16 @@ mod tests {
     use crate::sample;
 
     #[test]
-    fn a_walk_stays_until_the_next_scene_is_elsewhere() {
+    fn a_walk_leads_to_the_scene_that_is_elsewhere() {
         let (a, b) = ([0.1; 2], [0.8; 2]);
         let at = [Some(a), Some(a), None, Some(b)];
         let stops = [0, 1, 3];
         assert_eq!(Walk::at(&stops, &at, 0), Walk { stop: Some(0), leg: None });
-        assert_eq!(Walk::at(&stops, &at, 1), Walk { stop: Some(1), leg: None }, "the next scene is nowhere");
+        assert_eq!(Walk::at(&stops, &at, 1), Walk { stop: Some(1), leg: None }, "they were here already");
+        assert_eq!(Walk::at(&stops, &at, 2), Walk { stop: Some(1), leg: None }, "this scene is nowhere");
         let leg = Leg { until: 3, from: a, to: b };
-        assert_eq!(Walk::at(&stops, &at, 2), Walk { stop: Some(1), leg: Some(leg) });
-        assert_eq!(Walk::at(&stops, &at, 3), Walk { stop: Some(3), leg: None });
+        assert_eq!(Walk::at(&stops, &at, 3), Walk { stop: Some(3), leg: Some(leg) });
         assert_eq!(Walk::at(&[3], &at, 1), Walk::default());
-    }
-
-    #[test]
-    fn people_wait_and_then_arrive_in_time() {
-        assert_eq!((progress(0.0), progress(PACE * 0.3), progress(PACE)), (0.0, 0.0, 1.0));
-        assert!(progress(PACE * 0.6) > 0.1);
     }
 
     #[test]

@@ -288,6 +288,11 @@ fn person_menu(ui: &mut Ui, cx: &Cx, id: SheetId, selected: &Selection, acts: &m
     if widgets::menu_item(ui, &t, icons::USER, tr("Open character page"), None).clicked() {
         acts.push(Act::Open(id));
     }
+    let on = cx.nav.playhead.follow == Some(id);
+    let label = if on { tr("Stop following") } else { tr("Follow through the story") };
+    if widgets::menu_item(ui, &t, icons::ROUTE, label, None).clicked() {
+        acts.push(Act::Follow((!on).then_some(id)));
+    }
     widgets::menu_line(ui, &t);
     if widgets::menu_item(ui, &t, icons::EYE_OFF, tr("Remove from chart"), None).clicked() {
         let who = match selected {

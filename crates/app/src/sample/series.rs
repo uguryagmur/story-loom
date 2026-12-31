@@ -1,7 +1,8 @@
 //! A series of three books, for the loom: tests, pictures and the website.
 
+use super::details;
 use loom_core::*;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Characters, plotlines and places by the short names used in [`BOOKS`].
 const PEOPLE: [(&str, &str, &str); 12] = [
@@ -205,6 +206,119 @@ const SENTENCES: [&str; 6] = [
     "By the time the lamp was lit, the tide had taken the lower path.",
 ];
 
+/// Where everybody stands in the chart of relations.
+const CHART: [(&str, [f32; 2]); 12] = [
+    ("a", [0.0, 0.0]),
+    ("f", [290.0, -30.0]),
+    ("m", [590.0, 0.0]),
+    ("o", [880.0, 20.0]),
+    ("s", [60.0, 230.0]),
+    ("e", [350.0, 210.0]),
+    ("i", [650.0, 230.0]),
+    ("n", [930.0, 250.0]),
+    ("v", [-60.0, 470.0]),
+    ("h", [220.0, 460.0]),
+    ("c", [510.0, 470.0]),
+    ("k", [800.0, 480.0]),
+];
+/// From, to, kind, label, and the first and last scene in which it holds.
+type Tie = (&'static str, &'static str, RelationKind, &'static str, Option<usize>, Option<usize>);
+const TIES: [Tie; 18] = [
+    ("e", "s", RelationKind::Family, "sisters", None, None),
+    ("f", "e", RelationKind::Family, "father", None, None),
+    ("f", "s", RelationKind::Family, "father", None, None),
+    ("a", "f", RelationKind::Family, "his sister", None, None),
+    ("i", "n", RelationKind::Family, "father", None, None),
+    ("e", "i", RelationKind::Friend, "trust", Some(3), Some(41)),
+    ("e", "i", RelationKind::Love, "in one boat", Some(42), None),
+    ("m", "f", RelationKind::Other, "kept his letters", None, None),
+    ("m", "e", RelationKind::Friend, "helps in secret", Some(6), None),
+    ("s", "h", RelationKind::Other, "owes money", Some(4), Some(33)),
+    ("s", "e", RelationKind::Rival, "not speaking", Some(9), Some(18)),
+    ("h", "e", RelationKind::Rival, "wants the map", Some(14), None),
+    ("h", "v", RelationKind::Command, "gives orders", None, Some(46)),
+    ("h", "c", RelationKind::Command, "pays him", Some(15), Some(42)),
+    ("v", "s", RelationKind::Friend, "allies", Some(28), None),
+    ("n", "k", RelationKind::Love, "in love", Some(24), None),
+    ("o", "m", RelationKind::Other, "knows her lie", Some(31), None),
+    ("c", "i", RelationKind::Rival, "wants the ferry", Some(5), Some(35)),
+];
+const PINS: [(&str, [f32; 2]); 7] = [
+    ("l", [0.2, 0.265]),
+    ("k", [0.364, 0.585]),
+    ("a", [0.472, 0.38]),
+    ("h", [0.692, 0.28]),
+    ("i", [0.705, 0.575]),
+    ("d", [0.55, 0.555]),
+    ("o", [0.61, 0.735]),
+];
+/// The pages of people and places: fields and notes.
+type Page = (&'static str, &'static [(&'static str, &'static str)], &'static str);
+const PERSON_PAGES: [Page; 12] = [
+    (
+        "e",
+        &[
+            ("Age", "31"),
+            ("Goal", "Find the island her father drew"),
+            ("Fear", "Open water"),
+            ("Voice", "Dry, precise"),
+            ("Change over the story", "Learns to trust what cannot be measured"),
+        ],
+        "She counts steps when she is afraid. Forty-one from the door to the lamp.\nNever says “home”; she says “the lighthouse”, until the last book.",
+    ),
+    (
+        "s",
+        &[("Age", "26"), ("Goal", "Sell the lighthouse"), ("Secret", "She burned the last letter")],
+        "Funny when she is angry, quiet when she lies.",
+    ),
+    (
+        "i",
+        &[("Goal", "Keep the ferry"), ("Habit", "Counts waves aloud")],
+        "He has seen the island once, as a boy, and was beaten for telling it.",
+    ),
+    (
+        "h",
+        &[("Goal", "Own the last map"), ("Voice", "Polite, never answers")],
+        "He is not evil. He has collected every map of these waters but one.",
+    ),
+    (
+        "f",
+        &[("Secret", "He is alive"), ("Goal", "Keep his daughters away from the island")],
+        "Seen only in letters until the third book.",
+    ),
+    (
+        "m",
+        &[("Occupation", "Archivist"), ("Secret", "There is a second archive")],
+        "Wears two pairs of glasses and is looking for a third.",
+    ),
+    ("c", &[("Goal", "A transfer to the capital")], "Correct on paper, tired in person."),
+    ("n", &[("Age", "19"), ("Goal", "Leave, or have a reason to stay")], "Swims better than she lies."),
+    ("a", &[("Voice", "Answers with a question")], "Her tea is a way to make people talk."),
+    ("k", &[("Occupation", "Diver"), ("Fear", "The bell")], "Never tells how long he was down."),
+    ("v", &[("Secret", "She keeps a second ledger")], "Looks away when her father laughs."),
+    ("o", &[("Age", "Nobody dares to ask")], "Still climbs the forty-one steps every evening."),
+];
+const PLACE_PAGES: [Page; 7] = [
+    (
+        "l",
+        &[
+            ("Mood", "Stubborn, a little proud"),
+            ("Sounds and smells", "Paraffin, salt, a door that never closes"),
+        ],
+        "Eleven rooms, nine of them leak.",
+    ),
+    (
+        "k",
+        &[("Mood", "Everybody watches"), ("Sounds and smells", "Diesel, fried fish, gulls")],
+        "Red rock in the evening sun; that is where the name comes from.",
+    ),
+    ("o", &[("Mood", "Wide awake")], "Every eleventh wave is the big one."),
+    ("a", &[("Mood", "Dust and patience")], "Two staircases, but only one of them on the plan."),
+    ("i", &[("Mood", "Holds its breath")], "There for one hour a day, at low tide."),
+    ("h", &[("Mood", "Cold, spotless")], "Forty clocks, and none of them agree."),
+    ("d", &[("Mood", "As if they had just left")], "Roofs, a church, a bell that rings before a storm."),
+];
+
 fn prose(words: usize, seed: usize) -> Text {
     let (mut out, mut count, mut i) = (String::new(), 0, seed);
     while count < words {
@@ -303,6 +417,24 @@ pub fn series() -> Book {
         let color = Rgb::nth(color);
         b.notes.insert(id, StoryNote { title: title.into(), text: text.into(), important, color, span });
     }
+    let scene = |i: Option<usize>| i.map(|i| all[i]);
+    let relations = TIES.map(|(from, to, kind, label, start, end)| Relation {
+        id: b.new_id(),
+        from: people[from],
+        to: people[to],
+        kind,
+        label: label.into(),
+        span: Span { from: scene(start), until: scene(end) },
+    });
+    let nodes = CHART.map(|(key, pos)| ChartNode { sheet: people[key], pos, span: Span::default() });
+    b.chart = Arc::new(Chart { nodes: nodes.into(), relations: relations.into() });
+    for (sheets, pages) in [(&people, PERSON_PAGES.as_slice()), (&places, &PLACE_PAGES)] {
+        for (key, fields, notes) in pages {
+            details::describe(&mut b, sheets[key], "", fields, notes);
+        }
+    }
+    let pins = PINS.map(|(key, pos)| (PinTarget::Place(places[key]), pos));
+    details::add_map(&mut b, "The father's chart", &pins);
     b
 }
 
@@ -376,6 +508,8 @@ mod tests {
         b.check();
         assert_eq!((b.volumes().len(), b.scenes().len()), (3, 55));
         assert_eq!((b.links.len(), b.notes.len()), (7, 7));
+        assert_eq!((b.chart.nodes.len(), b.maps[0].pins.len()), (PEOPLE.len(), PLACES.len()));
+        assert!(b.sheets.values().all(|s| !s.notes.is_empty() && !s.fields.is_empty()));
         for id in b.scenes() {
             let n = b.node(id);
             assert!(n.pov.is_some() && n.place.is_some() && !n.plotlines.is_empty(), "{}", n.title);

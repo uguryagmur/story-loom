@@ -10,7 +10,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{Book, Counts, NodeId, NodeKind, RelationKind, SheetId, SheetKind, lang};
+use loom_core::{Book, Counts, NodeId, NodeKind, RelationKind, Rgb, SheetId, lang};
 use std::collections::HashMap;
 
 /// Scenes shown before "Show all".
@@ -27,6 +27,16 @@ pub struct Seen {
     pov: bool,
 }
 
+/// One book of a series on the line of all scenes.
+#[derive(Clone, Debug, PartialEq)]
+struct Shelf {
+    /// Its first scene.
+    from: usize,
+    number: String,
+    title: String,
+    color: Rgb,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Bond {
     with: SheetId,
@@ -41,6 +51,8 @@ struct Bond {
 pub struct Story {
     /// All scenes of the book in reading order.
     order: Vec<NodeId>,
+    /// The books with scenes; none if there is only one book.
+    books: Vec<Shelf>,
     pub seen: Vec<Seen>,
     words: usize,
     /// Who shares most scenes, with how many.
@@ -62,7 +74,19 @@ impl Story {
                 _ => tree::name(book, r.id, r.number),
             }
         };
-        for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.kind == NodeKind::Scene) {
+        for (i, r) in rows.iter().enumerate() {
+            if r.kind == NodeKind::Volume && book.volumes().len() > 1 {
+                story.books.retain(|b| b.from < story.order.len());
+                story.books.push(Shelf {
+                    from: story.order.len(),
+                    number: r.number.map(|n| n.to_string()).unwrap_or_default(),
+                    title: tree::name(book, r.id, r.number),
+                    color: tree::color_of(book, r.id),
+                });
+            }
+            if r.kind != NodeKind::Scene {
+                continue;
+            }
             let (id, n) = (r.id, book.node(r.id));
             let at = story.order.len();
             story.order.push(id);
@@ -86,6 +110,7 @@ impl Story {
                 }
             }
         }
+        story.books.retain(|b| b.from < story.order.len());
         let name = |id: &SheetId| book.sheets.get(id).map_or("", |s| s.name.as_str());
         story.company = company.into_iter().collect();
         story
@@ -110,6 +135,10 @@ impl Story {
             Item::Plotline(_) => {}
         }
         story
+    }
+    /// Which book a scene on the line is in.
+    fn book_at(&self, at: usize) -> Option<usize> {
+        self.books.iter().rposition(|b| b.from <= at)
     }
     pub fn has_company(&self) -> bool {
         !self.company.is_empty()
@@ -148,7 +177,8 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
     });
     ui.add_space(4.0);
     strip(ui, cx, story, color);
-    if let [first, .., last] = &story.seen[..] {
+    let long = story.seen.len() > FEW + 2;
+    if let ([first, .., last], true) = (&story.seen[..], long) {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.spacing_mut().interact_size.y = 24.0;
         for (what, seen) in [(tr("First"), first), (tr("Last"), last)] {
@@ -174,12 +204,20 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
     }
     ui.add_space(8.0);
 
-    let few = !*all && story.seen.len() > FEW + 2;
+    let few = !*all && long;
     let shown = if few { &story.seen[..FEW] } else { &story.seen[..] };
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut chapter = "";
+        let mut book = None;
         for s in shown {
+            if story.book_at(s.at) != book {
+                book = story.book_at(s.at);
+                chapter = "";
+                if let Some(b) = book.map(|b| &story.books[b]) {
+                    book_line(ui, &t, b);
+                }
+            }
             if s.chapter != chapter {
                 chapter = &s.chapter;
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
@@ -192,7 +230,7 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
             scene_row(ui, cx, s);
         }
     });
-    if story.seen.len() > FEW + 2 {
+    if long {
         let label = if few {
             format!("{} {}", tr("Show all"), count(story.seen.len(), tr("scene"), tr("scenes")))
         } else {
@@ -203,6 +241,22 @@ pub fn scenes(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32, hint: &st
             *all = few;
         }
     }
+}
+
+/// The name of a book above its scenes.
+fn book_line(ui: &mut Ui, t: &Theme, book: &Shelf) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    let y = rect.center().y + 3.0;
+    ui.painter().text(
+        pos2(rect.left(), y),
+        Align2::LEFT_CENTER,
+        icons::BOOK_OPEN,
+        FontId::proportional(13.0),
+        t.tint(book.color),
+    );
+    let line = widgets::text(&book.title, 12.5, 600.0, t.tint(book.color));
+    let line = widgets::line(ui, line, rect.width() - 18.0);
+    widgets::paint_line(ui, rect.left() + 18.0, y, line);
 }
 
 fn scene_row(ui: &mut Ui, cx: &mut Cx, s: &Seen) {
@@ -243,18 +297,32 @@ fn scene_row(ui: &mut Ui, cx: &mut Cx, s: &Seen) {
     }
 }
 
-/// The whole book as a row of marks, tall where this one appears.
+/// The whole story as a row of marks, tall where this one appears, over the books of the series.
 fn strip(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32) {
     let t = cx.theme;
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+    let below = if story.books.is_empty() { 0.0 } else { 20.0 };
+    let size = vec2(ui.available_width(), 30.0 + below);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     let count = story.order.len().max(1);
     let step = rect.width() / count as f32;
     // In a short book the marks stand apart instead of growing into blocks.
     let width = if step > 6.0 { (step - 2.0).min(12.0) } else { step.max(1.0) };
     let middle = |at: usize| rect.left() + step * (at as f32 + 0.5);
-    let base = rect.bottom() - 2.0;
+    let base = rect.bottom() - 2.0 - below;
     let line = Rect::from_min_max(pos2(rect.left(), base - 3.0), pos2(rect.right(), base));
-    ui.painter().rect_filled(line, 1.5, t.line);
+    if story.books.is_empty() {
+        ui.painter().rect_filled(line, 1.5, t.line);
+    }
+    for (i, b) in story.books.iter().enumerate() {
+        let until = story.books.get(i + 1).map_or(count, |b| b.from);
+        let x = |at: usize| rect.left() + step * at as f32;
+        let part = Rect::from_x_y_ranges(x(b.from)..=x(until) - 2.0, line.y_range());
+        ui.painter().rect_filled(part, 1.5, t.tint(b.color).gamma_multiply(0.45));
+        let whole = widgets::line(ui, widgets::text(&b.title, 11.0, 500.0, t.muted), f32::INFINITY);
+        let name = if whole.size().x < part.width() - 4.0 { &b.title } else { &b.number };
+        let name = widgets::line(ui, widgets::text(name, 11.0, 500.0, t.muted), part.width().max(0.0));
+        widgets::paint_line(ui, part.center().x - name.size().x / 2.0, base + 11.0, name);
+    }
     let told = story.seen.iter().any(|s| s.pov);
     for s in &story.seen {
         let height = if s.pov { 25.0 } else { 15.0 };
@@ -278,17 +346,16 @@ fn strip(ui: &mut Ui, cx: &mut Cx, story: &Story, color: Color32) {
     }
 }
 
-/// Who shares the most scenes with a character, or is seen most in a place.
+/// Who shares the most scenes with a character, or is seen most in a place or on a plotline.
 pub(super) fn company(
     ui: &mut Ui,
     cx: &Cx,
     story: &Story,
     pictures: &mut Pictures,
-    kind: SheetKind,
+    head: &str,
 ) -> Option<Act> {
     let t = cx.theme;
     let mut act = None;
-    let head = if kind == SheetKind::Place { tr("Who is here") } else { tr("Most often with") };
     ui.label(widgets::title(head, 17.0, t.text));
     ui.spacing_mut().item_spacing.y = 0.0;
     for (id, n) in story.company.iter().take(5) {
@@ -384,7 +451,27 @@ mod tests {
         let company: Vec<_> = s.company.iter().map(|(id, n)| (b.sheets[id].name.as_str(), *n)).collect();
         assert_eq!(company, [("İlyas", 3), ("Suna Tuna", 3), ("Dr Holt", 1)]);
         let bonds: Vec<_> = s.bonds.iter().map(|b| (b.label.as_str(), b.incoming)).collect();
-        assert_eq!(bonds, [("wants the map", true), ("trust", false), ("sisters", false)]);
+        assert_eq!(
+            bonds,
+            [("wants the map", true), ("trust", false), ("sisters", false), ("not speaking", true)]
+        );
+        assert!(s.books.is_empty(), "one book needs no name");
+    }
+
+    #[test]
+    fn a_series_is_shown_book_by_book() {
+        let mut b = sample::series();
+        let ela = named(&b, "Ela Tuna");
+        let of = |b: &Book| Story::of(b, &mut Counts::default(), Item::Sheet(ela));
+        let s = of(&b);
+        let from: Vec<_> = s.books.iter().map(|b| b.from).collect();
+        let first = |v: &NodeId| s.order.iter().position(|id| b.scenes_in(*v).first() == Some(id)).unwrap();
+        assert_eq!(from, b.volumes().iter().map(first).collect::<Vec<_>>());
+        assert_eq!((s.book_at(from[1] - 1), s.book_at(from[1])), (Some(0), Some(1)));
+        for id in b.scenes_in(b.volumes()[1]) {
+            b.trash_node(id);
+        }
+        assert_eq!(of(&b).books.len(), 2, "a book without scenes has no place on the line");
     }
 
     #[test]
@@ -409,6 +496,6 @@ mod tests {
         b.trash_node(first);
         b.sheets.remove(&holt);
         let s = Story::of(&b, &mut Counts::default(), Item::Sheet(ela));
-        assert_eq!((s.seen.len(), s.company.len(), s.bonds.len()), (5, 2, 2));
+        assert_eq!((s.seen.len(), s.company.len(), s.bonds.len()), (5, 2, 3));
     }
 }

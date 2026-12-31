@@ -5,24 +5,22 @@ use super::{
     ask::Asking,
     camera::share,
     canvas::Look,
-    change, scene_name, sheet_name,
+    change,
+    layout::{Ink, Pin, Rest},
+    scene_name, sheet_name,
     side::target_key,
-    spots::{self, FIT, Label, Mark, PLACE, SCENE, Spot},
+    spots::{Mark, PLACE, SCENE},
 };
 use crate::{
     cx::{Command, Cx},
     i18n::tr,
     icons, playback,
-    theme::{Theme, mix, serif_italic},
+    theme::{Theme, mix},
     widgets,
 };
 use eframe::egui::*;
 use loom_core::{NodeId, PinTarget, StoryMap};
 use std::sync::Arc;
-
-/// How strongly pins show that are not part of the journey or of the story so far.
-const ASIDE: f32 = 0.38;
-const LATER: f32 = 0.6;
 
 impl MapView {
     fn target(&self, mark: Mark) -> PinTarget {
@@ -31,64 +29,25 @@ impl MapView {
             Mark::Scene(i) => PinTarget::Scene(self.stage.order[i]),
         }
     }
-    fn strength(&self, look: &Look, mark: Mark) -> f32 {
-        let scene = |i: usize| {
-            let journey = look.follow.and_then(|f| self.stage.journey(Some(f)));
-            if look.follow.is_some() && journey.is_none_or(|j| j.stops.binary_search(&i).is_err()) {
-                ASIDE
-            } else if look.now.is_some_and(|now| i > now) {
-                LATER
-            } else {
-                1.0
-            }
-        };
-        match mark {
-            Mark::Scene(i) => scene(i),
-            Mark::Place(_) if look.follow.is_none() => 1.0,
+    /// How a pin looks; `hot` is the one under the mouse.
+    pub(super) fn sign(&self, ink: &mut Ink, ui: &Ui, cx: &Cx, look: &Look, pin: &Pin, hot: bool) {
+        let strength = if hot { 1.0 } else { pin.strength };
+        match pin.mark {
             Mark::Place(id) => {
-                let here = |i: &usize| self.stage.host[*i] == Some(id);
-                (0..self.stage.order.len()).filter(here).map(scene).fold(ASIDE, f32::max)
+                let color = cx.book.sheets.get(&id).map_or(look.ink.muted, |s| look.ink.tint(s.color));
+                ink.medal(ui.painter(), &look.ink, pin.at, color, strength, hot);
+            }
+            Mark::Scene(i) => {
+                let now = look.now == Some(i);
+                ink.bead(ui, &look.ink, pin.at, &(i + 1).to_string(), strength, hot, now);
             }
         }
     }
 
-    /// Draws a spot with all its pins and returns the rooms they take.
-    pub(super) fn spot(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut Cx,
-        map: &StoryMap,
-        look: &Look,
-        spot: &Spot,
-    ) -> Vec<Rect> {
-        let mut rects = vec![];
-        let others = &spot.marks[1..];
-        let shown = if others.len() > FIT { FIT - 1 } else { others.len() };
-        let places = spots::around(others.len().min(FIT));
-        for (mark, by) in others[..shown].iter().zip(&places) {
-            rects.push(self.pin(ui, cx, map, look, *mark, spot.at + *by, false));
-        }
-        if others.len() > shown {
-            let at = spot.at + places[shown];
-            rects.push(self.rest(ui, cx, look, &spot.marks, &others[shown..], at));
-        }
-        rects.push(self.pin(ui, cx, map, look, spot.marks[0], spot.at, true));
-        rects
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn pin(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut Cx,
-        map: &StoryMap,
-        look: &Look,
-        mark: Mark,
-        at: Pos2,
-        middle: bool,
-    ) -> Rect {
+    /// What one can do with a pin, and its look while the mouse is on it.
+    pub(super) fn pin(&mut self, ui: &mut Ui, cx: &mut Cx, map: &StoryMap, look: &Look, pin: &Pin) {
+        let Pin { mark, at, radius, .. } = *pin;
         let target = self.target(mark);
-        let radius = if middle && matches!(mark, Mark::Place(_)) { PLACE } else { SCENE };
         let rect = Rect::from_center_size(at, Vec2::splat(radius * 2.0));
         // While something waits to be pinned, the click belongs to the map.
         let waiting = matches!(self.hand, Some(Hand::Click(_)));
@@ -96,21 +55,18 @@ impl MapView {
         let r = ui.interact(rect.expand(1.0), Id::unique(("map-pin", map.id, target_key(target))), sense);
         let held = matches!(self.hand, Some(Hand::Drag { target: t, .. }) if t == target);
         let hot = held || r.hovered() || r.context_menu_opened();
-        let strength = if hot { 1.0 } else { self.strength(look, mark) };
-        match mark {
-            Mark::Place(id) => {
-                let sheet = cx.book.sheets.get(&id);
-                let color = sheet.map_or(look.ink.muted, |s| look.ink.tint(s.color));
-                let chosen = hot || cx.nav.sheet == Some(id);
-                medal(ui.painter(), &look.ink, at, radius, color, strength, chosen);
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, sheet_name(cx.book, id)));
-            }
-            Mark::Scene(i) => {
-                bead(ui, &look.ink, at, &(i + 1).to_string(), strength, hot, look.now == Some(i));
-                let name = format!("{} {}", i + 1, scene_name(cx.book, self.stage.order[i]));
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-            }
+        if hot || matches!(mark, Mark::Place(id) if cx.nav.sheet == Some(id)) {
+            let mut ink = Ink::default();
+            self.sign(&mut ink, ui, cx, look, pin, true);
+            ink.paint(ui.painter());
         }
+        r.widget_info(|| {
+            let name = match mark {
+                Mark::Place(id) => sheet_name(cx.book, id).to_owned(),
+                Mark::Scene(i) => format!("{} {}", i + 1, scene_name(cx.book, self.stage.order[i])),
+            };
+            WidgetInfo::labeled(Role::Button, true, name)
+        });
 
         if r.drag_started_by(PointerButton::Primary)
             && let Some(p) = ui.input(|i| i.pointer.press_origin())
@@ -128,7 +84,7 @@ impl MapView {
         }
         // With hundreds of pins, what only the one under the mouse needs takes most of the time.
         if !hot && !r.secondary_clicked() {
-            return rect;
+            return;
         }
         Popup::context_menu(&r).show(|ui| {
             ui.set_min_width(220.0);
@@ -139,7 +95,6 @@ impl MapView {
         if self.hand.is_none() {
             r.on_hover_ui(|ui| self.hint(ui, cx, mark));
         }
-        rect
     }
 
     fn hint(&self, ui: &mut Ui, cx: &Cx, mark: Mark) {
@@ -153,7 +108,7 @@ impl MapView {
                 (format!("{}  {}", i + 1, scene_name(cx.book, id)), synopsis)
             }
             Mark::Place(id) => {
-                let count = self.stage.host.iter().filter(|h| **h == Some(id)).count();
+                let count = self.stage.guests.get(&id).map_or(0, Vec::len);
                 let count = format!("{count} {}", if count == 1 { tr("scene") } else { tr("scenes") });
                 let tagline = cx.book.sheets.get(&id).map_or("", |s| &s.tagline);
                 let body = if tagline.is_empty() { count } else { format!("{tagline}\n{count}") };
@@ -199,15 +154,20 @@ impl MapView {
     }
 
     /// One pin for all that do not fit; its menu lists every scene of the spot.
-    fn rest(&self, ui: &mut Ui, cx: &mut Cx, look: &Look, all: &[Mark], hidden: &[Mark], at: Pos2) -> Rect {
-        let t = cx.theme;
+    pub(super) fn rest(&self, ui: &mut Ui, cx: &mut Cx, look: &Look, rest: &Rest) {
+        let (t, Rest { at, all, hidden }) = (cx.theme, rest);
+        let at = *at;
         let rect = Rect::from_center_size(at, Vec2::splat(SCENE * 2.0));
         let id = Id::unique(("map-rest", target_key(self.target(all[0]))));
         let r = ui.interact(rect, id, Sense::CLICK);
-        let now = look.now.is_some_and(|now| hidden.contains(&Mark::Scene(now)));
-        bead(ui, &look.ink, at, "…", 1.0, r.hovered(), now);
         let name = format!("{} {}", hidden.len(), tr("more scenes here"));
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        if !r.hovered() && !Popup::is_id_open(ui.ctx(), Popup::default_response_id(&r)) {
+            return;
+        }
+        let mut ink = Ink::default();
+        rest.sign(&mut ink, ui, look, true);
+        ink.paint(ui.painter());
         let scenes: Vec<(usize, NodeId)> = all
             .iter()
             .filter_map(|m| match m {
@@ -226,62 +186,16 @@ impl MapView {
             });
         });
         r.on_hover_text(name);
-        rect
-    }
-
-    /// Names of the spots on screen, where there is room.
-    pub(super) fn names(&self, ui: &Ui, cx: &Cx, look: &Look, spots: &[Spot], mut taken: Vec<Rect>) {
-        let mut wanted = vec![];
-        for s in spots {
-            let mark = s.marks[0];
-            let color = look.ink.ink;
-            let (text, reach) = match mark {
-                Mark::Place(id) => (widgets::title(sheet_name(cx.book, id), 15.0, color), PLACE),
-                Mark::Scene(i) => {
-                    let name = scene_name(cx.book, self.stage.order[i]);
-                    let font = FontId::new(13.0, serif_italic());
-                    (RichText::new(name).font(font).color(color), SCENE)
-                }
-            };
-            let above = spots::around((s.marks.len() - 1).min(FIT));
-            let above = above.iter().map(|v| SCENE - v.y).fold(reach, f32::max);
-            let galley = widgets::line(ui, text, 180.0);
-            let current = look.now.is_some_and(|now| s.marks.contains(&Mark::Scene(now)));
-            let rank = (!current, matches!(mark, Mark::Scene(_)), usize::MAX - s.marks.len());
-            // The ring around the current stop needs room, too.
-            let reach = if current { reach + 8.0 } else { reach };
-            let label = Label { at: s.at, size: galley.size() + vec2(4.0, 0.0), reach, above };
-            wanted.push((rank, label, galley, self.strength(look, mark)));
-        }
-        wanted.sort_by_key(|w| w.0);
-        // Names stay on the paper: their colour is made for it.
-        let edge = look.view.intersect(look.picture);
-        for side in [
-            edge.with_min_y(edge.bottom()).with_max_y(edge.bottom() + 40.0),
-            edge.with_min_x(edge.right()).with_max_x(edge.right() + 200.0),
-            edge.with_max_x(edge.left()).with_min_x(edge.left() - 200.0),
-        ] {
-            taken.push(side);
-        }
-        let (mut labels, mut looks) = (vec![], vec![]);
-        for (_, label, galley, strength) in wanted {
-            labels.push(label);
-            looks.push((galley, strength));
-        }
-        for (rect, (galley, strength)) in spots::labels(&labels, &taken).into_iter().zip(looks) {
-            if let Some(rect) = rect {
-                written(ui.painter(), &look.ink, rect.min + vec2(2.0, 0.0), galley, strength);
-            }
-        }
     }
 
     /// What the mouse carries, if it is not on the map yet.
     pub(super) fn ghost(&self, ui: &Ui, cx: &Cx, look: &Look, target: PinTarget, at: Pos2) {
         let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("map-ghost")));
+        let mut ink = Ink::default();
         let name = match target {
             PinTarget::Place(id) => {
                 let color = cx.book.sheets.get(&id).map_or(look.ink.muted, |s| look.ink.tint(s.color));
-                medal(&painter, &look.ink, at, PLACE, color, 1.0, true);
+                ink.medal(&painter, &look.ink, at, color, 1.0, true);
                 sheet_name(cx.book, id)
             }
             PinTarget::Scene(id) => {
@@ -290,7 +204,8 @@ impl MapView {
             }
         };
         let name = widgets::line(ui, widgets::title(name, 15.0, look.ink.ink), 220.0);
-        written(&painter, &look.ink, at + vec2(-name.size().x / 2.0, PLACE + 3.0), name, 1.0);
+        ink.write(&look.ink, at + vec2(-name.size().x / 2.0, PLACE + 3.0), name, 1.0);
+        ink.paint(&painter);
     }
 }
 
@@ -308,39 +223,51 @@ fn open(cx: &mut Cx, target: PinTarget) {
     });
 }
 
-/// The sign of a place: its colour with a light rim, like a sealed button.
-fn medal(p: &Painter, ink: &Theme, at: Pos2, radius: f32, color: Color32, strength: f32, hot: bool) {
-    let fade = |c: Color32| mix(ink.page, c, strength);
-    p.circle_filled(at + vec2(0.0, 1.5), radius + 1.5, Color32::from_black_alpha((60.0 * strength) as u8));
-    p.circle(at, radius, fade(color), Stroke::new(1.0, fade(ink.ink)));
-    p.circle_stroke(at, radius - 1.6, Stroke::new(1.8, ink.page));
-    let (icon, font) = (icons::LANDMARK, FontId::proportional(radius * 0.98));
-    p.text(at, Align2::CENTER_CENTER, icon, font, ink.page);
-    if hot {
-        p.circle_stroke(at, radius + 3.0, Stroke::new(2.0, ink.accent));
+impl Rest {
+    pub fn sign(&self, ink: &mut Ink, ui: &Ui, look: &Look, hot: bool) {
+        let now = look.now.is_some_and(|now| self.hidden.contains(&Mark::Scene(now)));
+        ink.bead(ui, &look.ink, self.at, "…", 1.0, hot, now);
     }
 }
-/// The number of a scene on a small piece of paper.
-fn bead(ui: &Ui, ink: &Theme, at: Pos2, number: &str, strength: f32, hot: bool, now: bool) {
-    let p = ui.painter();
-    let (fill, text) = if now { (ink.accent, ink.page) } else { (ink.page, ink.ink) };
-    let fade = |c: Color32| mix(ink.page, c, strength);
-    p.circle(
-        at,
-        SCENE,
-        fill,
-        Stroke::new(if hot { 2.0 } else { 1.1 }, fade(if hot { ink.accent } else { ink.ink })),
-    );
-    let size = if number.len() > 2 { 9.0 } else { 11.0 };
-    let line = widgets::line(ui, widgets::text(number, size, 600.0, fade(text)), 40.0);
-    p.galley(at - line.size() / 2.0, line, text);
-}
-/// Writing on the picture, with a light edge around the letters.
-fn written(p: &Painter, ink: &Theme, at: Pos2, galley: Arc<Galley>, strength: f32) {
-    let edge = ink.page.gamma_multiply(0.4 * strength);
-    for i in 0..8 {
-        let by = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0) * 1.7;
-        p.galley_with_override_text_color(at + by, galley.clone(), edge);
+
+impl Ink {
+    /// The sign of a place: its colour with a light rim, like a sealed button.
+    pub fn medal(&mut self, p: &Painter, ink: &Theme, at: Pos2, color: Color32, strength: f32, hot: bool) {
+        const RADIUS: f32 = PLACE;
+        let fade = |c: Color32| mix(ink.page, c, strength);
+        let shade = Color32::from_black_alpha((60.0 * strength) as u8);
+        let outline = Stroke::new(1.0, fade(ink.ink));
+        self.shapes.extend([
+            Shape::circle_filled(at + vec2(0.0, 1.5), RADIUS + 1.5, shade),
+            epaint::CircleShape { center: at, radius: RADIUS, fill: fade(color), stroke: outline }.into(),
+            Shape::circle_stroke(at, RADIUS - 1.6, Stroke::new(1.8, ink.page)),
+        ]);
+        let font = FontId::proportional(RADIUS * 0.98);
+        let icon = p.layout_no_wrap(icons::LANDMARK.into(), font, ink.page);
+        self.letters.push(Shape::galley(at - icon.size() / 2.0, icon, ink.page));
+        if hot {
+            self.shapes.push(Shape::circle_stroke(at, RADIUS + 3.0, Stroke::new(2.0, ink.accent)));
+        }
     }
-    p.galley_with_override_text_color(at, galley, mix(ink.page, ink.ink, 0.35 + 0.65 * strength));
+    /// The number of a scene on a small piece of paper.
+    #[allow(clippy::too_many_arguments)]
+    fn bead(&mut self, ui: &Ui, ink: &Theme, at: Pos2, number: &str, strength: f32, hot: bool, now: bool) {
+        let (fill, text) = if now { (ink.accent, ink.page) } else { (ink.page, ink.ink) };
+        let fade = |c: Color32| mix(ink.page, c, strength);
+        let stroke = Stroke::new(if hot { 2.0 } else { 1.1 }, fade(if hot { ink.accent } else { ink.ink }));
+        self.shapes.push(epaint::CircleShape { center: at, radius: SCENE, fill, stroke }.into());
+        let size = if number.len() > 2 { 9.0 } else { 11.0 };
+        let line = widgets::line(ui, widgets::text(number, size, 600.0, fade(text)), 40.0);
+        self.letters.push(Shape::galley(at - line.size() / 2.0, line, text));
+    }
+    /// Writing on the picture, with a light edge around the letters.
+    pub fn write(&mut self, ink: &Theme, at: Pos2, galley: Arc<Galley>, strength: f32) {
+        let edge = ink.page.gamma_multiply(0.4 * strength);
+        for i in 0..8 {
+            let by = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0) * 1.7;
+            self.letters.push(Shape::galley_with_override_text_color(at + by, galley.clone(), edge));
+        }
+        let color = mix(ink.page, ink.ink, 0.35 + 0.65 * strength);
+        self.letters.push(Shape::galley_with_override_text_color(at, galley, color));
+    }
 }

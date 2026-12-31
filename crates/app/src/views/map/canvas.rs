@@ -3,12 +3,8 @@
 use super::{
     Hand, MapView,
     ask::Asking,
-    camera::{Camera, Share, on_screen, share},
+    camera::{Camera, share},
     change,
-    legend::journey_color,
-    path::{self, Lanes, Leg, RIM},
-    spots::{self, PLACE, Spot},
-    walk::{self, Walk},
 };
 use crate::{
     cx::Cx,
@@ -20,11 +16,6 @@ use crate::{
 };
 use eframe::egui::*;
 use loom_core::{PinTarget, SheetId, StoryMap};
-use std::collections::{BTreeSet, HashSet};
-
-/// Seconds of one slow pulse, and how many there are after a scene came on.
-const PULSE: f64 = 1.6;
-const PULSES: f64 = 3.0;
 
 /// What everything on the map needs to know in one frame.
 pub struct Look {
@@ -36,6 +27,8 @@ pub struct Look {
     pub ink: Theme,
     pub now: Option<usize>,
     pub follow: Option<SheetId>,
+    /// How much of the way to the current scene is done, 1 when they are there.
+    pub part: f32,
 }
 
 /// The longest side a texture needs to look sharp at this size on screen.
@@ -63,6 +56,8 @@ impl MapView {
             ink: Theme::of(ThemeKind::Parchment),
             now: moment.now,
             follow: cx.nav.playhead.follow.filter(|id| cx.book.sheets.contains_key(id)),
+            // Back to an earlier scene there is no way to go.
+            part: if moment.before < moment.now { moment.part } else { 1.0 },
         };
         self.paint_picture(ui, &t, &look, picture.as_ref());
         let carried = self.carry(ui, cx, map, &look, &r);
@@ -173,6 +168,7 @@ impl MapView {
                 if pinned {
                     if let Some(at) = at {
                         self.stage.moved(target, share(look.picture, at));
+                        self.layout = None;
                     }
                     return None;
                 }
@@ -209,121 +205,5 @@ impl MapView {
                 self.goal = Some(Camera::default());
             }
         });
-    }
-
-    // --- pins and journeys -----------------------------------------------------------------
-
-    fn on_the_map(&mut self, ui: &mut Ui, cx: &mut Cx, map: &StoryMap, look: &Look, image: Vec2) {
-        let time = ui.input(|i| i.time);
-        if self.now.0 != look.now {
-            self.now = (look.now, time);
-        }
-        let playhead = cx.nav.playhead;
-        let part = if playhead.playing { walk::progress(time - playhead.since) } else { 0.0 };
-        let story = self.stage.journey(look.follow).map_or(&[][..], |j| &j.stops);
-        let walk = look.now.map(|now| Walk::at(story, &self.stage.at, now)).unwrap_or_default();
-        let spot = walk.stop.and_then(|i| self.stage.at[i]);
-        self.lines(ui, cx, look, part);
-
-        let screen = |s: Share| on_screen(look.picture, s);
-        let places: Vec<_> = self.stage.places.iter().map(|(id, at)| (*id, screen(*at))).collect();
-        let scenes = self.stage.at.iter().zip(&self.stage.host).enumerate();
-        let scenes: Vec<_> = scenes.filter_map(|(i, (at, host))| Some((i, screen((*at)?), *host))).collect();
-        let near = look.view.expand(120.0);
-        let mut spots: Vec<Spot> = spots::gather(&places, &scenes);
-        spots.retain(|s| near.contains(s.at));
-
-        let stop = spot.map(screen);
-        if let Some(at) = stop {
-            self.pulse(ui, look, at, time, playhead.playing);
-        }
-        let mut taken: Vec<Rect> = spots.iter().flat_map(|s| self.spot(ui, cx, map, look, s)).collect();
-        let people = match (look.follow, walk.stop) {
-            (Some(who), Some(_)) => vec![who],
-            (None, Some(i)) => {
-                cx.book.get(self.stage.order[i]).map(|n| walk::people(cx.book, n)).unwrap_or_default()
-            }
-            _ => vec![],
-        };
-        // The flag hangs below the pin the people stand on.
-        let below = vec2(0.0, PLACE - 1.0);
-        if let Some(at) = stop.filter(|_| !people.is_empty()) {
-            taken.push(walk::marker_rect(at + below, people.len()));
-        }
-        self.names(ui, cx, look, &spots, taken);
-        if let Some(at) = stop {
-            let way = walk.leg.map(|leg| path::bow(at, screen(leg.to), 0));
-            let on_the_way = way.and_then(|w| path::piece(&w, 0.0, path::length(&w) * part).last().copied());
-            // On the way there is no pin to keep clear of.
-            let below = below * (2.0 * part - 1.0).powi(2);
-            walk::marker(ui, cx, &look.ink, on_the_way.unwrap_or(at) + below, &people);
-        }
-        self.card(ui, cx, look, &spots, stop);
-        let next = walk.leg.filter(|_| part > 0.0).map(|l| l.to).or(spot);
-        self.look_for(look, image, next.map(|s| (s, screen(s))));
-        if playhead.playing || self.goal.is_some() {
-            ui.ctx().request_repaint();
-        }
-    }
-
-    /// The journeys up to the scene of the moment; `part` is how much of the next leg is done.
-    fn lines(&self, ui: &Ui, cx: &Cx, look: &Look, part: f32) {
-        let shown = match look.follow {
-            Some(who) => BTreeSet::from([Some(who)]),
-            None => self.chosen(),
-        };
-        let mut lanes = Lanes::default();
-        let journeys = self.stage.journeys.iter().enumerate().filter(|(_, j)| shown.contains(&j.who));
-        let edge = look.ink.page.gamma_multiply(0.7);
-        let width = if look.follow.is_some() { 3.2 } else { 2.5 };
-        let bow = |leg: &Leg, lane| {
-            path::bow(on_screen(look.picture, leg.from), on_screen(look.picture, leg.to), lane)
-        };
-        for (n, journey) in journeys {
-            let color = journey_color(cx, &look.ink, journey.who);
-            let mut legs = path::legs(&journey.stops, &self.stage.at);
-            let lane: Vec<usize> = legs.iter().map(|l| lanes.of(n, l)).collect();
-            let next = look.now.and_then(|now| legs.iter().position(|l| l.until == now + 1));
-            if let Some(i) = next.filter(|_| part > 0.0) {
-                let way = bow(&legs[i], lane[i]);
-                let way = path::piece(&way, RIM, path::length(&way) * part);
-                path::paint(ui.painter(), &way, width, color, edge, false);
-            }
-            if let Some(now) = look.now {
-                legs.truncate(legs.partition_point(|l| l.until <= now));
-            }
-            // A way that is taken twice is one line, as strong as the last time.
-            let mut seen = HashSet::new();
-            let last: Vec<(usize, &Leg)> = legs
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, l)| seen.insert([l.from, l.to].map(|s| s.map(f32::to_bits))))
-                .collect();
-            for (i, leg) in last.into_iter().rev() {
-                let age = if look.now.is_some() { legs.len() - 1 - i } else { 0 };
-                let strength = (1.0 - age as f32 * 0.14).max(0.35);
-                let way = bow(leg, lane[i]);
-                let all = path::length(&way);
-                let rim = RIM.min(all * 0.25);
-                let way = path::piece(&way, rim, all - rim - 1.0);
-                let [color, edge] = [color, edge].map(|c| c.gamma_multiply(strength));
-                path::paint(ui.painter(), &way, width, color, edge, true);
-            }
-        }
-    }
-
-    /// A ring around the current stop that breathes for a while and then rests.
-    fn pulse(&self, ui: &Ui, look: &Look, at: Pos2, time: f64, playing: bool) {
-        let since = time - self.now.1;
-        let accent = look.ink.accent;
-        ui.painter().circle_filled(at, PLACE + 7.0, look.ink.page.gamma_multiply(0.75));
-        ui.painter().circle_stroke(at, PLACE + 5.0, Stroke::new(2.2, accent));
-        if playing || since < PULSE * PULSES {
-            let part = (since / PULSE).fract() as f32;
-            let ring = Stroke::new(2.5, accent.gamma_multiply(0.7 * (1.0 - part)));
-            ui.painter().circle_stroke(at, PLACE + 5.0 + part * 16.0, ring);
-            ui.ctx().request_repaint();
-        }
     }
 }

@@ -3,7 +3,7 @@
 use super::{
     TimelineView,
     canvas::{Drag, Hit, beside, hit},
-    links::Curve,
+    links::Way,
     paint::{self, Picture},
     plan::{Key, Plan, scene_name},
 };
@@ -43,7 +43,7 @@ impl TimelineView {
             Some(Drag::Link(from)) => {
                 let Some(c) = picture.plan.column(from) else { return };
                 let start = picture.card_rect(c).right_center();
-                Curve::loose(start, at).paint(&painter, t.accent, 2.0, 8.0);
+                Way::loose(start, at).paint(&painter, t.accent, 2.0, 8.0);
                 if let Hit::Card(c) | Hit::Handle(c) = hit(picture, at) {
                     let rect = picture.card_rect(c).expand(3.0);
                     painter.rect_stroke(rect, 11.0, Stroke::new(2.0, t.accent), StrokeKind::Outside);
@@ -79,7 +79,7 @@ impl TimelineView {
         if let Some(from) = self.linking.and_then(|id| plan.column(id)) {
             if let Some(p) = pointer {
                 let start = picture.card_rect(from).right_center();
-                Curve::loose(start, p).paint(&painter, t.accent, 2.0, 8.0);
+                Way::loose(start, p).paint(&painter, t.accent, 2.0, 8.0);
             }
             ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
             return;

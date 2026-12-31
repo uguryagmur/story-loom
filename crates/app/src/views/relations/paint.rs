@@ -15,14 +15,14 @@ pub struct Person {
     pub alpha: f32,
     /// Can be clicked: is there, or is shown faintly.
     pub shown: bool,
-    /// 1 when the person has just come into the story, fading to 0.
-    pub glow: f32,
+    /// Comes into the story in this scene.
+    pub new: bool,
     pub in_scene: bool,
     pub selected: bool,
     pub name: Option<Arc<Galley>>,
 }
 impl Person {
-    fn name_rect(&self) -> Option<Rect> {
+    pub fn name_rect(&self) -> Option<Rect> {
         let size = self.name.as_ref()?.size() + vec2(8.0, 2.0);
         Some(Rect::from_center_size(self.at + vec2(0.0, self.radius + 7.0 + size.y / 2.0), size))
     }
@@ -41,7 +41,11 @@ pub struct Line {
     pub points: Vec<Pos2>,
     pub alpha: f32,
     pub shown: bool,
-    pub glow: f32,
+    /// Starts in this scene, or was over after the one before.
+    pub new: bool,
+    pub ended: bool,
+    /// Not there, or aside of the person one looks at; its label comes last.
+    pub weak: bool,
     pub selected: bool,
     pub label: Option<Arc<Galley>>,
     /// The box of the sign and the label; empty when the chart is too small for them.
@@ -92,13 +96,13 @@ fn faded(painter: &Painter, alpha: f32) -> Painter {
     p
 }
 
-pub fn person(painter: &Painter, cx: &mut Cx, p: &Person, target: bool) {
+/// `part` is how much of the way into the scene is done.
+pub fn person(painter: &Painter, cx: &mut Cx, p: &Person, target: bool, part: f32) {
     let t = cx.theme;
     let painter = &faded(painter, p.alpha);
     let r = p.radius;
-    if p.glow > 0.0 {
-        let halo = t.accent.gamma_multiply(0.35 * p.glow);
-        painter.circle_filled(p.at, r + 8.0 + 14.0 * (1.0 - p.glow), halo);
+    if p.new {
+        painter.circle_filled(p.at, r + 10.0 + 14.0 * (1.0 - part), t.accent.gamma_multiply(0.22 * part));
     }
     if p.selected || target {
         painter.circle(p.at, r + 8.0, t.selection, Stroke::new(1.5, t.accent));
@@ -115,15 +119,17 @@ pub fn person(painter: &Painter, cx: &mut Cx, p: &Person, target: bool) {
     }
 }
 
-pub fn line(painter: &Painter, t: &Theme, l: &Line, zoom: f32, hovered: bool) {
+/// A new line grows from one to the other while the scene comes on.
+pub fn line(painter: &Painter, t: &Theme, l: &Line, zoom: f32, hovered: bool, part: f32) {
     let painter = &faded(painter, l.alpha);
     let size = zoom.clamp(0.6, 1.4);
-    if l.selected || l.glow > 0.0 {
-        let glow = if l.selected { 1.0 } else { l.glow };
-        painter.line(l.points.clone(), Stroke::new(10.0 * size, t.selection.gamma_multiply(glow)));
+    let there = if l.new { (l.points.len() as f32 * part).ceil() as usize } else { l.points.len() };
+    let points = &l.points[..there.min(l.points.len())];
+    if l.selected || l.new {
+        painter.line(points.to_vec(), Stroke::new(10.0 * size, t.selection));
     }
     let color = kinds::color(t, l.kind);
-    kinds::paint(painter, &l.points, l.kind, color, if hovered { size * 1.35 } else { size });
+    kinds::paint(painter, points, l.kind, color, if hovered { size * 1.35 } else { size });
 }
 
 /// Room for the sign and the label. Without a label there is only the sign.
@@ -132,17 +138,18 @@ pub fn chip_size(label: Option<&Galley>, zoom: f32) -> Vec2 {
     vec2(label.map_or(22.0 * k, |g| g.size().x + 32.0 * k), 22.0 * k)
 }
 /// Labels grow with the chart, but only a little, and never get too small to read.
-fn chip_scale(zoom: f32) -> f32 {
+pub fn chip_scale(zoom: f32) -> f32 {
     ((23.0 * zoom).round() / 23.0).clamp(1.0, 1.35)
 }
 
-pub fn chip(painter: &Painter, t: &Theme, l: &Line, zoom: f32, hovered: bool) {
+pub fn chip(painter: &Painter, t: &Theme, l: &Line, zoom: f32, hovered: bool, part: f32) {
     let k = chip_scale(zoom);
     if !l.chip.is_positive() {
         return;
     }
-    let painter = &faded(painter, l.alpha);
+    let painter = &faded(painter, if l.new { l.alpha * part } else { l.alpha });
     let color = kinds::color(t, l.kind);
+    let label = l.label.as_ref().filter(|_| l.chip.width() > l.chip.height() + 1.0);
     let fill = if l.selected {
         t.selection
     } else if hovered {
@@ -150,17 +157,16 @@ pub fn chip(painter: &Painter, t: &Theme, l: &Line, zoom: f32, hovered: bool) {
     } else {
         t.raised
     };
-    if l.glow > 0.0 {
-        let halo = t.accent.gamma_multiply(0.5 * l.glow);
-        painter.rect_filled(l.chip.expand(3.0 + 5.0 * (1.0 - l.glow)), 16.0, halo);
-    }
-    let edge = if l.selected || l.glow > 0.0 { t.accent } else { crate::theme::mix(t.line, color, 0.35) };
+    let edge = if l.selected || l.new { t.accent } else { crate::theme::mix(t.line, color, 0.35) };
     painter.rect(l.chip, 11.0 * k, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
-    let sign = l.chip.left_center() + vec2(if l.label.is_some() { 13.0 } else { 11.0 } * k, 0.0);
+    let sign = l.chip.left_center() + vec2(if label.is_some() { 13.0 } else { 11.0 } * k, 0.0);
     painter.text(sign, Align2::CENTER_CENTER, kinds::icon(l.kind), FontId::proportional(11.5 * k), color);
-    if let Some(label) = &l.label {
+    if let Some(label) = label {
         let at = pos2(l.chip.left() + 23.0 * k, l.chip.center().y - label.size().y / 2.0);
         painter.galley(at, label.clone(), t.text);
+        if l.ended {
+            painter.hline(at.x..=at.x + label.size().x, l.chip.center().y, Stroke::new(1.2, t.text));
+        }
     }
 }
 

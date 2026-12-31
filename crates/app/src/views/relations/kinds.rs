@@ -47,6 +47,9 @@ pub fn color(t: &Theme, kind: RelationKind) -> Color32 {
     )
 }
 
+/// Points of one wave in the line between rivals.
+const POINTS: usize = 8;
+
 /// Paints a line in the style of its kind. `size` is 1 for the normal width.
 pub fn paint(painter: &Painter, line: &[Pos2], kind: RelationKind, color: Color32, size: f32) {
     let (Some(&end), Some(&before)) = (line.last(), line.iter().rev().nth(2)) else { return };
@@ -62,16 +65,12 @@ pub fn paint(painter: &Painter, line: &[Pos2], kind: RelationKind, color: Color3
             painter.extend(Shape::dashed_line(line, stroke(1.8), 9.0 * size, 5.0 * size));
         }
         RelationKind::Rival => {
-            // Evenly spaced corners, whatever the length of the line.
+            // Even waves, whatever the length of the line; they end on the line itself.
             let length: f32 = line.windows(2).map(|w| w[0].distance(w[1])).sum();
-            let teeth = ((length / (5.0 * size)) as usize).clamp(2, 400);
-            let even = evenly(line, length, teeth);
-            let side = |i: usize| match i {
-                _ if i == 0 || i == teeth => 0.0,
-                _ if i.is_multiple_of(2) => 2.6 * size,
-                _ => -2.6 * size,
-            };
-            painter.line(beside(&even, side), stroke(1.5));
+            let waves = (length / (11.0 * size)).round().clamp(1.0, 200.0);
+            let even = evenly(line, length, waves as usize * POINTS);
+            let turn = std::f32::consts::TAU / POINTS as f32;
+            painter.line(beside(&even, |i| (i as f32 * turn).sin() * 2.7 * size), stroke(1.7));
         }
         RelationKind::Command => {
             let d = (end - before).normalized();

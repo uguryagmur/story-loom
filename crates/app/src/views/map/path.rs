@@ -71,6 +71,12 @@ pub fn piece(line: &[Pos2], from: f32, to: f32) -> Vec<Pos2> {
 
 /// Paints a line over a lighter edge that keeps it readable on any picture.
 pub fn paint(painter: &Painter, line: &[Pos2], width: f32, color: Color32, edge: Color32, arrow: bool) {
+    let mut out = vec![];
+    shapes(&mut out, line, width, color, edge, arrow);
+    painter.extend(out);
+}
+/// What [`paint`] paints.
+pub fn shapes(out: &mut Vec<Shape>, line: &[Pos2], width: f32, color: Color32, edge: Color32, arrow: bool) {
     let all = length(line);
     let head = if arrow { (width * 4.2).min(all * 0.6) } else { 0.0 };
     let shaft = piece(line, 0.0, all - head * 0.8);
@@ -83,13 +89,11 @@ pub fn paint(painter: &Painter, line: &[Pos2], width: f32, color: Color32, edge:
         let side = way.rot90() * (head * 0.46 + grow);
         Some(vec![tip + way * grow * 1.6, base - way * grow + side, base - way * grow - side])
     };
-    painter.line(shaft.clone(), Stroke::new(width + 3.0, edge));
-    if arrow && let Some(points) = triangle(1.5) {
-        painter.add(Shape::convex_polygon(points, edge, Stroke::NONE));
-    }
-    painter.line(shaft, Stroke::new(width, color));
-    if arrow && let Some(points) = triangle(0.0) {
-        painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    for (grow, wide, color) in [(1.5, width + 3.0, edge), (0.0, width, color)] {
+        out.push(Shape::line(shaft.clone(), Stroke::new(wide, color)));
+        if arrow && let Some(points) = triangle(grow) {
+            out.push(Shape::convex_polygon(points, color, Stroke::NONE));
+        }
     }
 }
 
