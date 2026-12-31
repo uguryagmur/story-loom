@@ -150,6 +150,7 @@ impl Changes {
 /// before the first one.
 pub fn place(change: Option<&mut Edit>, text: &str, at: usize) -> Range<usize> {
     const BREAK: char = '\u{2028}';
+    let at = text.floor_char_boundary(at);
     let start = text[..at].rfind(BREAK).map_or(0, |i| i + BREAK.len_utf8());
     let end = text[at..].find(BREAK).map_or(text.len(), |i| at + i);
     let (before, after) = (&text[start..at], &text[at..end]);

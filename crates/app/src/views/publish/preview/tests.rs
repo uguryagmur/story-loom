@@ -84,11 +84,18 @@ fn novel(language: Language) -> Book {
 
 /// The words of a PDF: page, left, top, right, bottom in points, and the word.
 type Word = (usize, [f32; 4], String);
+/// `None` without the `pdftotext` of poppler. Git for Windows brings that of xpdf, which has no places.
 fn printed(name: &str, bytes: &[u8]) -> Option<(Vec2, Vec<Word>)> {
+    let version = Command::new("pdftotext").arg("-v").output();
+    if !version.is_ok_and(|v| String::from_utf8_lossy(&[v.stderr, v.stdout].concat()).contains("Poppler")) {
+        let needed = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
+        assert!(!needed, "pdftotext of poppler is missing: install poppler-utils");
+        return None;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(name);
     std::fs::write(&path, bytes).unwrap();
-    let out = Command::new("pdftotext").args(["-bbox"]).arg(&path).arg("-").output().ok()?;
+    let out = Command::new("pdftotext").args(["-bbox"]).arg(&path).arg("-").output().unwrap();
     let html = String::from_utf8(out.stdout).unwrap();
     let number = |line: &str, name: &str| -> f32 {
         let at = line.find(&format!("{name}=\"")).unwrap() + name.len() + 2;

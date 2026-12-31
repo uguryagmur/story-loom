@@ -53,11 +53,12 @@ fn front_matter(lines: &[(bool, String)]) -> Option<usize> {
         return None;
     }
     let end = lines.iter().skip(1).position(|l| matches!(l.1.trim_end(), "---" | "..."))? + 1;
-    let is_property = |l: &str| {
-        let name = l.split_once(':').map_or("", |p| p.0);
-        l.starts_with([' ', '-', '#']) || (!name.is_empty() && !name.contains(' '))
-    };
-    (end > 1 && lines[1..end].iter().all(|l| is_property(&l.1))).then_some(end)
+    let is_named =
+        |l: &str| l.split_once(':').is_some_and(|(name, _)| !name.is_empty() && !name.contains(' '));
+    // What belongs to a property stands below one; without any, these are words between two lines.
+    let is_property = |l: &str| l.starts_with([' ', '-', '#']) || is_named(l);
+    let first = |l: &str| is_named(l) && !l.starts_with(['-', '#']);
+    (first(&lines[1].1) && lines[1..end].iter().all(|l| is_property(&l.1))).then_some(end)
 }
 
 #[derive(Default)]
@@ -132,7 +133,8 @@ impl Markdown {
         }
         // Below a sentence, a line is a break and not the underline of a heading.
         let sentence = self.para.ends_with(['.', '!', '?', '…', ',', '"', '”', '’', '»', '*', '_']);
-        if !self.para.is_empty() && is_underline(words) && !(sentence && words.starts_with('-')) {
+        let body = !self.para.is_empty() && self.kind == ParaKind::Body;
+        if body && is_underline(words) && !(sentence && words.starts_with('-')) {
             let role = Role::Heading(if words.starts_with('=') { 1 } else { 2 });
             let text = std::mem::take(&mut self.para);
             self.push(role, ParaKind::Body, &text);
@@ -351,5 +353,9 @@ mod tests {
         assert_eq!(read_markdown("# Salt\n\n## One\na\n\n## The Sea\nb").title, "Salt");
         assert!(read_markdown("").chapters.is_empty());
         assert_eq!(plain(&read_markdown("---\nHe left: gone.\n---\nx")), [["He left: gone.", "x"]]);
+        for opening in ["# Bölüm\n- merhaba dedi", "- merhaba dedi", "  Merhaba."] {
+            let m = read_markdown(&format!("---\n{opening}\n---\n\nson"));
+            assert_eq!((m.word_count() > 1, m.notes.len()), (true, 0), "{opening}");
+        }
     }
 }

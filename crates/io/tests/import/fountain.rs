@@ -117,3 +117,99 @@ fn broken_screenplays_never_panic() {
         );
     }
 }
+
+/// Lines whose words do not say what they are, in every script.
+#[test]
+fn an_exported_screenplay_comes_back_with_the_same_lines() {
+    use Screen::*;
+    let line = |kind, words: &str| Para::of(ParaKind::Screen(kind), words);
+    let film = |native: &str| {
+        vec![
+            line(Scene, "INT. EV - GECE"),
+            line(Action, "Yağmur."),
+            line(Scene, &format!("“{native}”")),
+            line(Scene, "12 KIZGIN ADAM"),
+            line(Action, "KAPI ÇALAR:"),
+            line(Action, "INT. yazar levhada."),
+            line(Action, "#1 numara = @ev a_b_c 2*3*4 \\*"),
+            line(Action, "Date: yarın"),
+            line(Action, "...ve > sonra"),
+            line(Character, native),
+            line(Dialogue, "#merhaba"),
+            line(Dialogue, "= mi?"),
+            line(Dialogue, "(güler)"),
+            line(Parenthetical, "(sessizce)"),
+            line(Dialogue, "DUR!"),
+            line(Character, "ELİF"),
+            line(Dialogue, "*Yıldız* ~ _alt_"),
+            line(Character, "23"),
+            line(Transition, "sonra"),
+            line(Transition, "KESME:"),
+            Para { align: Align::Center, ..line(Action, "SON") },
+        ]
+    };
+    for (language, native) in [
+        (Language::Turkish, "ışıl"),
+        (Language::EnglishUs, "McCoy"),
+        (Language::Arabic, "ليلى"),
+        (Language::Japanese, "花子"),
+        (Language::Hindi, "मीरा"),
+    ] {
+        let mut book = Book::new("Tuz", "Ada", language);
+        let (v, chapter, scene) = (book.first(), book.children(book.first())[0], book.scenes()[0]);
+        book.node_mut(chapter).title = "Perde".into();
+        book.node_mut(scene).text = film(native).into();
+        let second = book.add_node(chapter, 1, loom_core::NodeKind::Scene, "").unwrap();
+        book.node_mut(second).text = film(native).into();
+        let file = loom_io::export::text(&book, v);
+        for m in [read_text(file.as_bytes()), read_fountain(file.as_bytes())] {
+            m.chapters.iter().flat_map(|c| &c.scenes).for_each(|s| s.check());
+            assert_eq!((m.title.as_str(), m.author.as_str(), m.chapters.len()), ("Tuz", "Ada", 1), "{file}");
+            assert_eq!(m.chapters[0].title, "Perde");
+            let all: Vec<Para> = [film(native), film(native)].concat();
+            let wanted = all.iter().map(|p| match p.kind {
+                ParaKind::Screen(s @ (Scene | Character | Transition)) => {
+                    (Some(s), loom_core::lang::upper(language, &p.text))
+                }
+                ParaKind::Screen(s) => (Some(s), p.text.clone()),
+                _ => unreachable!(),
+            });
+            let got = kinds(&m).into_iter().map(|(k, t)| (k, t.to_owned())).collect::<Vec<_>>();
+            assert_eq!(got, wanted.collect::<Vec<_>>(), "{file}");
+            assert_eq!(paras(&m).last().unwrap().align, Align::Center);
+        }
+    }
+}
+
+/// The slowest of these once took a minute.
+#[test]
+#[ignore = "timing: tools/test.py --speed"]
+fn speed_of_many_notes() {
+    for piece in ["/*", "[[", "/* a */", "[[a]]", "[[a]]b", "[[a]] b ", "[[a /* b\n", "x /*\n\n"] {
+        let source = format!("INT. EV\n\n{}\n\n[[ /* */", piece.repeat(100_000));
+        let start = std::time::Instant::now();
+        assert!(!read_fountain(source.as_bytes()).chapters.is_empty());
+        println!("{piece:?}: {:?}", start.elapsed());
+        assert!(start.elapsed().as_secs_f32() < 1.5, "{piece:?}: {:?}", start.elapsed());
+    }
+}
+
+/// No sign makes a scene of them, but they must not become a chapter or a comment.
+#[test]
+fn a_scene_that_begins_with_a_sign_stays_in_the_story() {
+    let mut book = Book::new("Tuz", "Ada", Language::Turkish);
+    let scene = book.scenes()[0];
+    let line = |kind, words: &str| Para::of(ParaKind::Screen(kind), words);
+    let film = vec![
+        line(Screen::Scene, "INT. EV"),
+        line(Screen::Character, "ELA"),
+        line(Screen::Dialogue, "Gel."),
+        line(Screen::Scene, "# SAHİL"),
+        line(Screen::Scene, "= DENİZ"),
+    ];
+    book.node_mut(scene).text = film.into();
+    let m = read_text(loom_io::export::text(&book, book.first()).as_bytes());
+    let words: Vec<_> = kinds(&m).into_iter().map(|(_, t)| t.to_owned()).collect();
+    assert_eq!(words, ["INT. EV", "ELA", "Gel.", "# SAHİL", "= DENİZ"]);
+    assert!(m.comments.is_empty());
+}

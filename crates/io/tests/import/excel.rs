@@ -343,3 +343,14 @@ fn numbers_have_the_comma_of_their_language() {
     assert_eq!(cell(&["Height", "Name", "Age"]), "1.5");
     assert_eq!(cell(&["身長", "名前"]), "1.5");
 }
+
+/// Excel does not know it, but texts from other programs bring it along.
+#[test]
+fn the_sign_of_a_footnote_does_not_come_from_a_cell() {
+    let lines = rows(&[&["Ad", "Notlar"], &["Ela\u{fffc}", "Uzun\u{fffc} boylu"]]);
+    let comment = "<comments><commentList><comment ref='B2'><text><t>Emin\u{fffc} misin?</t></text></comment></commentList></comments>";
+    let sheet = format!("<worksheet><sheetData>{lines}</sheetData></worksheet>");
+    let parts = [("comments1.xml", "comments", comment)];
+    let book = read_xlsx(&workbook_with("<sst/>", &sheet, &parts)).unwrap();
+    assert_eq!(book.sheets[0].rows, [["Ela", "Uzun boylu", "Notlar: Emin misin?"]]);
+}

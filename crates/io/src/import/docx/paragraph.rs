@@ -26,6 +26,14 @@ pub struct Open {
     pub ends_section: bool,
 }
 
+impl Open {
+    /// Takes the text away. Remarks on places in it are on the start of what follows.
+    fn take_text(&mut self) -> Para {
+        self.places.iter_mut().for_each(|(at, _)| *at = 0);
+        std::mem::take(&mut self.para)
+    }
+}
+
 impl Document {
     fn open(&mut self) -> &mut Open {
         // Text goes on after a paragraph inside a paragraph, as in shapes from PowerPoint.
@@ -126,8 +134,8 @@ impl Document {
         let Some(p) = &mut self.para else { return Ok(()) };
         if p.para.text.trim().is_empty() && p.before.is_empty() && p.after.is_empty() {
             // Spaces and empty lines before a new page say nothing.
-            self.waiting.extend(self.remarks.taken_from(&p.para).iter().map(|on| on.remark));
-            p.para = Para::default();
+            let spaces = p.take_text();
+            self.waiting.extend(self.remarks.taken_from(&spaces).iter().map(|on| on.remark));
             self.new_page = true;
             return Ok(());
         }
@@ -149,7 +157,7 @@ impl Document {
     pub fn push_picture(&mut self, line: Line) {
         let p = self.open();
         if p.para.text.trim().is_empty() {
-            let spaces = std::mem::take(&mut p.para);
+            let spaces = p.take_text();
             p.before.push(line);
             self.waiting.extend(self.remarks.taken_from(&spaces).iter().map(|on| on.remark));
         } else {
@@ -171,7 +179,7 @@ impl Document {
         let mut on = vec![];
         let waiting = self.waiting.drain(..).map(|remark| (0, remark));
         for (at, remark) in waiting.chain(p.places.drain(..)) {
-            let word = place(self.remarks.change(remark), &p.para.text, at.min(p.para.text.len()));
+            let word = place(self.remarks.change(remark), &p.para.text, at);
             self.budget.take(word.len())?;
             on.push((word, remark));
         }

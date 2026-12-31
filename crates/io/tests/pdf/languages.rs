@@ -1,6 +1,6 @@
 //! Books in all languages: the right letters, in the right order, in the right place.
 
-use super::{THEMES, file, read, squeezed, tool};
+use super::{THEMES, file, has_poppler, read, squeezed, tool};
 use loom_core::{Book, Language, NodeId, NodeKind, Para, ParaKind, Script, Style, TextRef};
 use loom_io::{
     FontFile,
@@ -146,7 +146,10 @@ fn each_script_has_its_font_and_only_the_letters_it_uses() {
         let bytes = pdf(&book, book.first(), &PdfOptions::default(), &fonts()).unwrap();
         assert!(bytes.len() < 400_000, "{language:?}: {}", bytes.len());
         let path = file(&format!("fonts-{language:?}.pdf"), &bytes);
-        let Ok(list) = Command::new("pdffonts").arg(&path).output() else { return };
+        if !has_poppler() {
+            return;
+        }
+        let list = Command::new("pdffonts").arg(&path).output().unwrap();
         let list = String::from_utf8_lossy(&list.stdout);
         assert!(list.contains(name), "{language:?}: {list}");
         for font in list.lines().skip(2) {

@@ -8,7 +8,7 @@ use super::dates::{self, Moment};
 use super::notice::{Office, Problem, damaged};
 use super::words::{self, fold, squeeze};
 use calamine::{Data, DataRef, Reader, SheetType, Xlsx};
-use loom_core::{Language, SheetKind};
+use loom_core::{Language, NOTE, SheetKind};
 use names::Meaning;
 use std::{collections::BTreeMap, io::Cursor};
 
@@ -191,6 +191,7 @@ fn cell_text(value: &Data, code: Option<&str>, language: Language) -> String {
         Data::Empty | Data::Error(_) => String::new(),
         Data::String(s) => loom_core::lang::composed(s)
             .replace("_x000D_", "")
+            .replace(NOTE, "")
             .replace("\r\n", "\n")
             .replace('\r', "\n")
             .trim()

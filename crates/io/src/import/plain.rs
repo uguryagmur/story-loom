@@ -1,6 +1,6 @@
 use super::split::{self, Line};
 use super::{Manuscript, encoding, fountain, remarks::Remarks, words};
-use loom_core::Para;
+use loom_core::{NOTE, Para};
 
 /// Bytes of a text file in any of the usual encodings: a manuscript, or a screenplay.
 pub fn read_text(bytes: &[u8]) -> Manuscript {
@@ -11,13 +11,14 @@ pub fn read_text(bytes: &[u8]) -> Manuscript {
     split::split(unwrap_lines(source_lines(&source)), &mut Remarks::default())
 }
 
-/// Lines without line ends and control characters; `true` for the first one of a page.
+/// Lines without line ends, control characters and the sign of a footnote, which only stands for one
+/// in the book; `true` for the first one of a page.
 pub fn source_lines(source: &str) -> Vec<(bool, String)> {
     let source = loom_core::lang::composed(&source.replace("\r\n", "\n"));
     let mut out = vec![];
     for (n, page) in source.split('\u{c}').enumerate() {
         for (i, l) in page.split(['\n', '\r', '\u{b}', '\u{85}', '\u{2028}', '\u{2029}']).enumerate() {
-            out.push((n > 0 && i == 0, l.replace(|c: char| c.is_control() && c != '\t', "")));
+            out.push((n > 0 && i == 0, l.replace(|c: char| c.is_control() && c != '\t' || c == NOTE, "")));
         }
     }
     out
@@ -90,5 +91,24 @@ mod tests {
         let apart = read_text("Bo\u{308}lu\u{308}m 1\n\nKıs\u{327} geldi.".as_bytes());
         assert_eq!(plain(&apart), plain(&read_text("Bölüm 1\n\nKış geldi.".as_bytes())));
         assert!(!read_text(&[0, 1, 2, 0xFF, 0xD8, 200, 13, 10]).chapters.is_empty());
+    }
+
+    /// Programs from Apple leave it in a text where a picture was.
+    #[test]
+    fn the_sign_of_a_footnote_comes_only_with_one() {
+        let source = "# Bir\u{fffc}\n\nİki \u{fffc} üç[^1].\n\n```\n\u{fffc}x\n```\n\n[^1]: Not\u{fffc}.";
+        let film = "Title: \u{fffc}A\n\nINT. EV\u{fffc}\n\nELA\nGel\u{fffc}. [[Not\u{fffc}]]\n\n= Özet\u{fffc}\n\nSon.";
+        for m in [
+            read_text(source.as_bytes()),
+            crate::import::read_markdown(source),
+            fountain::read_fountain(film.as_bytes()),
+        ] {
+            m.chapters.iter().flat_map(|c| &c.scenes).for_each(|s| s.check());
+            let titles = m.chapters.iter().map(|c| &c.title).chain([&m.title]);
+            assert!(
+                titles.chain(m.comments.iter().map(|c| &c.text)).all(|t| !t.contains('\u{fffc}')),
+                "{m:?}"
+            );
+        }
     }
 }

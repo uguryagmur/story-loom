@@ -112,8 +112,8 @@ fn is_shouted(s: &str) -> bool {
 }
 
 /// A scene heading without the number of the scene, which the app counts itself: `#12A#` at the
-/// end, or "12." in front and maybe "12" at the end, as on paper.
-pub fn without_number(line: &str) -> &str {
+/// end.
+pub fn without_mark(line: &str) -> &str {
     let line = line.trim();
     if let Some((words, number)) = line.strip_suffix('#').and_then(|l| l.rsplit_once('#'))
         && !words.trim().is_empty()
@@ -121,6 +121,16 @@ pub fn without_number(line: &str) -> &str {
         && number.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c))
     {
         return words.trim();
+    }
+    line
+}
+
+/// Also without "12." in front and maybe "12" at the end, as on paper.
+pub fn without_number(line: &str) -> &str {
+    let whole = line.trim();
+    let line = without_mark(whole);
+    if line.len() < whole.len() {
+        return line;
     }
     let Some((number, rest)) = line.split_once([' ', '\t']) else { return line };
     let digits = number.trim_end_matches('.');
