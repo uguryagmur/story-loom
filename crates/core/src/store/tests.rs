@@ -1,0 +1,730 @@
+use super::*;
+use crate::*;
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use std::{
+    io::{Cursor, Write},
+    sync::{Arc, mpsc},
+    time::Duration,
+};
+use tempfile::TempDir;
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+/// A book that uses every part of the model.
+fn sample() -> Book {
+    let mut b = Book::new("Kış Güneşi", "Işıl Çağlar", Language::Turkish);
+    b.uid = "0123456789abcdef".into();
+    let chapter = b.roots()[0];
+    let first = b.scenes()[0];
+    let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "İkinci 👩‍🚀").unwrap();
+    let gone = b.add_node(None, 1, NodeKind::Chapter, "çöp").unwrap();
+    b.add_node(Some(gone), 0, NodeKind::Scene, "gone").unwrap();
+    b.trash_node(gone);
+    b.move_in_story(second, 0);
+    let image = b.add_asset("Ev.png", "image/png", vec![7; 300].into());
+    b.add_asset("photo", "image/jpeg", Arc::from([0xff, 0xd8, 0, 1]));
+    b.add_asset("empty", "image/png", Arc::from([]));
+    let comment = b.new_id();
+    b.comments.insert(comment, Comment { text: "Neden?".into(), ..Comment::default() });
+    let mut bold = Para::plain("Yağmur ");
+    bold.push(
+        "ığdır",
+        Format { style: Style::BOLD, highlight: Some(Highlight::Pink), comment: Some(comment) },
+    );
+    b.node_mut(first).text = vec![
+        Para::of(ParaKind::Heading(2), "Gece"),
+        bold,
+        Para::of(ParaKind::SceneBreak, ""),
+        Para::of(ParaKind::Image(image), "ev"),
+    ]
+    .into();
+    let ada = b.add_sheet(SheetKind::Character, "Ada");
+    let ev = b.add_sheet(SheetKind::Place, "Ev");
+    b.sheet_mut(ada).unwrap().image = Some(image);
+    b.node_mut(first).characters.insert(ada);
+    b.node_mut(second).place = Some(ev);
+    let (l, r, m, p, f, s) = (b.new_id(), b.new_id(), b.new_id(), b.new_id(), b.new_id(), b.new_id());
+    b.links.push(Link { id: l, from: first, to: second, note: "çünkü".into() });
+    let chart = Arc::make_mut(&mut b.chart);
+    chart.nodes.push(ChartNode { sheet: ada, pos: [-12.5, 0.1], span: Span::default() });
+    let kind = RelationKind::Other;
+    chart.relations.push(Relation {
+        id: r,
+        from: ada,
+        to: ada,
+        kind,
+        label: String::new(),
+        span: Span::default(),
+    });
+    let pins = vec![Pin { id: p, target: PinTarget::Place(ev), pos: [0.25, 0.75] }];
+    b.maps.push(StoryMap { id: m, name: "Köy".into(), image, pins });
+    let beats = vec![Beat { name: "Midpoint".into(), hint: String::new(), at: 0.5 }];
+    b.structure = Some(Structure { name: "Three acts".into(), beats });
+    b.filters.push(SavedFilter { id: f, name: "Ada".into(), filter: Filter::default() });
+    let scenes = vec![(first, "old".into(), Text::from("eski\nmetin"))];
+    b.snapshots.push(Arc::new(Snapshot { id: s, name: "v1".into(), created: String::new(), scenes }));
+    b.days.insert("2027-01-31".into(), Day { net: -3, added: 5, minutes: 9 });
+    b.dictionary.insert("İnci".into());
+    b.check();
+    b
+}
+
+fn retitled(title: &str) -> Book {
+    let mut b = sample();
+    b.info.title = title.into();
+    b
+}
+
+fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(vec![]));
+    for (name, bytes) in files {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+/// Reads the sample after a change of its `book.json`, without its images.
+fn edited(change: impl FnOnce(&mut Value)) -> Result<Book, StoreError> {
+    let mut book = sample();
+    book.assets.clear();
+    let mut json = json!({ "format": 1, "book": book });
+    change(&mut json);
+    let book = format::decode(&archive(&[("book.json", json.to_string().as_bytes())]));
+    if let Ok(book) = &book {
+        book.check();
+    }
+    book
+}
+
+/// Whether nothing but the given files is in the folder.
+fn only(dir: &Path, names: &[&str]) -> bool {
+    let mut found: Vec<_> =
+        fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    found.sort();
+    found == names
+}
+
+fn new_file(key: Option<Key>) -> (TempDir, PathBuf, BookFile) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Kitabım.loom");
+    let file = BookFile::create(&path, &mut sample(), key, false).unwrap();
+    (dir, path, file)
+}
+
+fn title(path: &Path, password: Option<&str>) -> String {
+    BookFile::open(path, password).unwrap().1.info.title
+}
+
+// --- format ------------------------------------------------------------------------------
+
+#[test]
+fn everything_comes_back() {
+    for password in [None, Some("şifre"), Some("")] {
+        let (_dir, path, file) = new_file(password.map(Key::cheap));
+        drop(file);
+        let (file, book) = BookFile::open(&path, password).unwrap();
+        book.check();
+        assert_eq!(book, sample());
+        assert_eq!((file.path(), file.key.is_some()), (path.as_path(), password.is_some()));
+    }
+}
+
+#[test]
+fn a_plain_book_can_be_read_without_the_app() {
+    let bytes = format::encode(&sample()).unwrap();
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+    let mut text = |name| std::io::read_to_string(zip.by_name(name).unwrap()).unwrap();
+    assert!(text("README.txt").contains("StoryLoom"));
+    let json = text("book.json");
+    assert!(json.contains("Yağmur ığdır") && json.lines().count() > 100);
+    let photo = zip.file_names().filter(|n| n.as_ref().unwrap().ends_with(".jpg")).count();
+    assert_eq!((photo, zip.len()), (1, 5));
+    for i in 2..5 {
+        assert_eq!(zip.by_index(i).unwrap().compression(), zip::CompressionMethod::Stored);
+    }
+}
+
+#[test]
+fn other_files_are_no_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.loom");
+    let docx = archive(&[("word/document.xml", b"<w/>")]);
+    for bytes in [docx.as_slice(), b"Once upon a time", b"L", &[0; 5000]] {
+        fs::write(&path, bytes).unwrap();
+        assert!(matches!(BookFile::open(&path, None), Err(StoreError::NotABook)));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    assert!(matches!(BookFile::open(dir.path(), None), Err(StoreError::NotABook)));
+    fs::write(&path, "").unwrap();
+    assert!(matches!(BookFile::open(&path, None), Err(StoreError::Damaged(_))));
+    let missing = BookFile::open(&dir.path().join("y.loom"), None);
+    assert!(matches!(missing, Err(StoreError::Io(e)) if e.kind() == ErrorKind::NotFound));
+}
+
+#[test]
+fn newer_books_are_recognised() {
+    assert!(matches!(edited(|j| j["format"] = 2.into()), Err(StoreError::TooNew)));
+    assert!(matches!(edited(|j| *j = json!({ "format": 9, "book": "changed" })), Err(StoreError::TooNew)));
+    assert!(matches!(edited(|j| j["book"] = "changed".into()), Err(StoreError::Damaged(_))));
+    assert!(matches!(edited(|j| j["format"] = Value::Null), Err(StoreError::Damaged(_))));
+}
+
+#[test]
+fn a_broken_structure_is_refused() {
+    let chapter = |b: &Value| b["roots"][0].to_string();
+    let cases: [fn(&mut Value, &str); 7] = [
+        |b, _| b["roots"] = json!([]),
+        |b, _| b["roots"].as_array_mut().unwrap().push(999.into()),
+        |b, _| b["story"] = json!([]),
+        |b, _| b["story"][0] = b["story"][1].clone(),
+        |b, c| b["trash"] = b["nodes"][c]["children"].clone(),
+        |b, c| b["nodes"][c]["children"][0] = c.parse::<u64>().unwrap().into(),
+        |b, c| b["nodes"][c]["kind"] = "Scene".into(),
+    ];
+    for (i, case) in cases.iter().enumerate() {
+        let result = edited(|j| {
+            let c = chapter(&j["book"]);
+            case(&mut j["book"], &c);
+        });
+        assert!(matches!(result, Err(StoreError::Damaged(_))), "case {i}");
+    }
+    let huge = edited(|j| j["book"]["labels"] = json!({ u64::MAX.to_string(): {} }));
+    assert!(matches!(huge, Err(StoreError::Damaged(_))));
+}
+
+#[test]
+fn harmless_damage_is_mended() {
+    for next in [json!(0), json!(2), json!(u64::MAX)] {
+        let mut book = edited(|j| j["book"]["next_id"] = next).unwrap();
+        let id: u64 = book.new_id();
+        assert_eq!(id, book.snapshots[0].id.0 + 1);
+    }
+    for uid in ["", "../../etc", "a/b", "ş"] {
+        let book = edited(|j| j["book"]["uid"] = uid.into()).unwrap();
+        assert!(is_safe_uid(&book.uid) && book.uid != uid);
+    }
+    let book = edited(|j| {
+        let bold = |start: u64, end: u64| json!({ "start": start, "end": end, "style": 1 });
+        j["book"]["matter"]["epigraph"] = json!([
+            { "text": "a\nşb", "marks": [bold(3, 99), bold(0, 1), bold(0, 4), { "start": 4, "end": 5 }] },
+            { "text": "words", "kind": "SceneBreak" },
+            { "text": "h", "kind": { "Heading": 200 } },
+        ]);
+        j["book"]["matter"]["dedication"] = json!([]);
+        j["book"]["structure"]["beats"][0]["at"] = 1e300.into();
+    })
+    .unwrap();
+    let text = &book.matter.epigraph;
+    text.check();
+    assert_eq!(text.plain(), "a şb\nwords\nh");
+    assert_eq!((text.para(1).kind, text.para(2).kind), (ParaKind::Body, ParaKind::Heading(3)));
+    assert_eq!(book.matter.dedication, Text::default());
+    assert_eq!(book.structure.unwrap().beats[0].at, 0.0);
+}
+
+#[test]
+fn positions_that_are_no_numbers_do_not_make_a_file_unreadable() {
+    let mut book = sample();
+    Arc::make_mut(&mut book.chart).nodes[0].pos[0] = f32::NAN;
+    book.maps[0].pins[0].pos[1] = f32::INFINITY;
+    let back = format::decode(&format::encode(&book).unwrap()).unwrap();
+    assert_eq!((back.chart.nodes[0].pos, back.maps[0].pins[0].pos), ([0.0, 0.1], [0.25, 0.0]));
+}
+
+#[test]
+fn a_missing_picture_is_reported() {
+    let json = json!({ "format": 1, "book": sample() }).to_string();
+    let result = format::decode(&archive(&[("book.json", json.as_bytes())]));
+    assert!(matches!(result, Err(StoreError::Damaged(what)) if what.contains("Ev.png")));
+}
+
+// --- damage ------------------------------------------------------------------------------
+
+/// Opens bytes as a file would be. Whatever is accepted must be the whole, right book.
+fn read(bytes: &[u8]) -> Result<Book, StoreError> {
+    let mut bytes = bytes.to_vec();
+    if crypto::is_encrypted(&bytes) {
+        format::decode(crypto::open(&mut bytes, Some("p"))?.0)
+    } else {
+        format::decode(&bytes)
+    }
+}
+
+fn plain_and_encrypted() -> [Vec<u8>; 2] {
+    let plain = format::encode(&sample()).unwrap().to_vec();
+    let mut body = plain.clone();
+    let header = crypto::seal(&Key::cheap("p"), &mut body).unwrap();
+    [plain, [header.as_slice(), &body].concat()]
+}
+
+#[test]
+fn cut_off_files_are_refused() {
+    for bytes in plain_and_encrypted() {
+        assert_eq!(read(&bytes).unwrap(), sample());
+        for end in (0..bytes.len()).step_by(7).chain(bytes.len() - 40..bytes.len()) {
+            assert!(read(&bytes[..end]).is_err(), "cut at {end} of {}", bytes.len());
+        }
+    }
+}
+
+#[test]
+fn flipped_bits_never_give_a_wrong_book() {
+    let [plain, encrypted] = plain_and_encrypted();
+    for at in 0..plain.len() {
+        let mut bytes = plain.clone();
+        bytes[at] ^= 1 << (at % 8);
+        if let Ok(book) = read(&bytes) {
+            assert_eq!(book, sample(), "byte {at}");
+        }
+    }
+    for at in 0..encrypted.len() {
+        let mut bytes = encrypted.clone();
+        bytes[at] ^= 1 << (at % 8);
+        let result = read(&bytes);
+        assert!(result.is_err(), "byte {at}");
+        if at >= 10 {
+            assert!(matches!(result, Err(StoreError::Damaged(_))), "byte {at}: {result:?}");
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn random_bytes_give_errors(
+        bytes in prop::collection::vec(any::<u8>(), 0..400), start in 0usize..4, at in any::<prop::sample::Index>()
+    ) {
+        let [plain, encrypted] = plain_and_encrypted();
+        let mut mixed = match start {
+            0 => vec![],
+            1 => crypto::MAGIC.to_vec(),
+            2 => plain,
+            _ => encrypted,
+        };
+        // In the middle of a good file, or after the magic bytes.
+        let from = if start < 2 { mixed.len() } else { at.index(mixed.len()) };
+        let to = mixed.len().min(from + bytes.len());
+        mixed.splice(from..to, bytes);
+        if let Ok(book) = read(&mixed) {
+            prop_assert_eq!(book, sample());
+        }
+    }
+}
+
+// --- password ----------------------------------------------------------------------------
+
+#[test]
+fn passwords() {
+    let (_dir, path, file) = new_file(Some(Key::cheap("doğru")));
+    drop(file);
+    let open = |password| BookFile::open(&path, password).map(|_| ());
+    assert!(matches!(open(None), Err(StoreError::NeedsPassword)));
+    for wrong in ["", "dogru", "doğru "] {
+        assert!(matches!(open(Some(wrong)), Err(StoreError::WrongPassword)));
+    }
+    open(Some("doğru")).unwrap();
+}
+
+#[test]
+fn the_real_key_is_slow_and_says_nothing() {
+    let key = Key::new("gizli");
+    assert_eq!(format!("{key:?}"), "Key");
+    let (_dir, path, file) = new_file(Some(key));
+    drop(file);
+    let bytes = fs::read(&path).unwrap();
+    let numbers: Vec<_> =
+        bytes[10..22].chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    assert_eq!(numbers, [64 * 1024, 3, 1]);
+    assert_eq!(title(&path, Some("gizli")), "Kış Güneşi");
+}
+
+#[test]
+fn an_encrypted_file_shows_nothing_and_never_repeats() {
+    let (_dir, path, mut file) = new_file(Some(Key::cheap("p")));
+    let first = fs::read(&path).unwrap();
+    file.save(&sample()).unwrap();
+    let second = fs::read(&path).unwrap();
+    assert_eq!(first[..54], second[..54]);
+    let same = first[54..].iter().zip(&second[54..]).filter(|(a, b)| a == b).count();
+    assert!(same < first.len() / 50, "{same} of {} bytes are the same", first.len());
+    for word in [&b"book.json"[..], b"PK\x03\x04", b"README", &[7; 20]] {
+        assert!(!first.windows(word.len()).any(|w| w == word));
+    }
+}
+
+#[test]
+fn hostile_password_settings_are_refused_at_once() {
+    let [_, good] = plain_and_encrypted();
+    for (at, value) in [(10, u32::MAX), (14, 1 << 30), (18, 5), (10, 0), (14, 0), (18, 0)] {
+        let mut bytes = good.clone();
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        let sum = disk::hash(&[&bytes[..46]]).to_le_bytes();
+        bytes[46..54].copy_from_slice(&sum);
+        assert!(matches!(read(&bytes), Err(StoreError::Damaged(_))));
+    }
+    let mut newer = good;
+    newer[8] = 2;
+    assert!(matches!(read(&newer), Err(StoreError::TooNew)));
+}
+
+#[test]
+fn the_password_can_be_added_changed_and_removed() {
+    let (_dir, path, mut file) = new_file(None);
+    for password in [Some("bir"), Some("iki"), None] {
+        file.key = password.map(Key::cheap);
+        file.save(&sample()).unwrap();
+        drop(file);
+        file = BookFile::open(&path, password).unwrap().0;
+        assert_eq!(crypto::is_encrypted(&fs::read(&path).unwrap()), password.is_some());
+    }
+}
+
+// --- saving ------------------------------------------------------------------------------
+
+#[test]
+fn creating() {
+    let (dir, path, file) = new_file(None);
+    let again = |replace| BookFile::create(&path, &mut retitled("New"), None, replace);
+    assert!(matches!(again(true), Err(StoreError::AlreadyOpen)));
+    drop(file);
+    assert!(matches!(again(false), Err(StoreError::Io(e)) if e.kind() == ErrorKind::AlreadyExists));
+    assert_eq!(title(&path, None), "Kış Güneşi");
+    drop(again(true).unwrap());
+    assert_eq!(title(&path, None), "New");
+    assert!(only(dir.path(), &["Kitabım.loom"]));
+
+    let mut books = [Book::new("a", "", Language::Turkish), Book::new("b", "", Language::Turkish)];
+    for (i, book) in books.iter_mut().enumerate() {
+        BookFile::create(&dir.path().join(i.to_string()), book, None, false).unwrap();
+        assert!(is_safe_uid(&book.uid) && book.uid.len() == 32);
+    }
+    assert_ne!(books[0].uid, books[1].uid);
+}
+
+#[test]
+fn a_missing_folder_is_an_error() {
+    let (dir, path, mut file) = new_file(None);
+    let nowhere = dir.path().join("no/book.loom");
+    let result = BookFile::create(&nowhere, &mut sample(), None, false);
+    assert!(matches!(result, Err(StoreError::Io(e)) if e.kind() == ErrorKind::NotFound));
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir(dir.path()).unwrap();
+    assert!(matches!(file.save(&sample()), Err(StoreError::Io(_))));
+    // The folder comes back, for example with the memory stick it is on.
+    fs::create_dir(dir.path()).unwrap();
+    file.save(&retitled("Back")).unwrap();
+    drop(file);
+    assert_eq!(title(&path, None), "Back");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_folder_is_an_error_and_keeps_the_book() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, path, mut file) = new_file(None);
+    let allow = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o500);
+    if File::create(dir.path().join("probe")).is_ok() {
+        return; // The administrator may write everywhere.
+    }
+    let result = file.save(&retitled("New"));
+    assert!(matches!(result, Err(StoreError::Io(e)) if e.kind() == ErrorKind::PermissionDenied));
+    drop(file);
+    let (mut file, book) = BookFile::open(&path, None).unwrap();
+    assert_eq!(book, sample());
+    allow(0o700);
+    file.save(&retitled("New")).unwrap();
+    assert!(only(dir.path(), &["Kitabım.loom"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn permissions_and_symlinks_stay() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (dir, path, file) = new_file(None);
+    drop(file);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("link.loom");
+    symlink(&path, &link).unwrap();
+    let (mut file, _) = BookFile::open(&link, None).unwrap();
+    assert!(matches!(BookFile::open(&path, None), Err(StoreError::AlreadyOpen)));
+    file.save(&retitled("New")).unwrap();
+    drop(file);
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(title(&path, None), "New");
+    assert!(only(links.path(), &["link.loom"]) && only(dir.path(), &["Kitabım.loom"]));
+}
+
+#[test]
+fn leftovers_of_a_crash_are_removed_once_the_book_is_open() {
+    let (dir, path, file) = new_file(Some(Key::cheap("p")));
+    drop(file);
+    let temp = dir.path().join(".Kitabım.loom.saving");
+    fs::write(&temp, "half a book").unwrap();
+    assert!(BookFile::open(&path, Some("x")).is_err());
+    assert!(temp.exists());
+    BookFile::open(&path, Some("p")).unwrap();
+    assert!(only(dir.path(), &["Kitabım.loom"]));
+}
+
+#[test]
+fn changes_from_outside_are_noticed_and_kept() {
+    let (dir, path, mut file) = new_file(None);
+    let theirs = format::encode(&retitled("Theirs")).unwrap();
+    fs::write(&path, &theirs).unwrap();
+    for _ in 0..2 {
+        assert!(matches!(file.save(&retitled("Mine")), Err(StoreError::ChangedOutside)));
+        assert_eq!(fs::read(&path).unwrap(), *theirs);
+        assert!(only(dir.path(), &["Kitabım.loom"]));
+    }
+    file.save_over(&retitled("Mine")).unwrap();
+    // Nothing to keep this time, then once more within the same minute.
+    file.save_over(&retitled("Mine 2")).unwrap();
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    fs::write(&path, &theirs).unwrap();
+    file.save_over(&retitled("Mine 3")).unwrap();
+    file.save(&retitled("Mine 4")).unwrap();
+    drop(file);
+    assert_eq!(title(&path, None), "Mine 4");
+    let others: Vec<_> =
+        fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path()).filter(|p| *p != path).collect();
+    assert_eq!(others.len(), 2);
+    for other in others {
+        let name = other.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("Kitabım (other version 20") && name.ends_with(".loom"), "{name}");
+        assert_eq!(title(&other, None), "Theirs");
+    }
+}
+
+#[test]
+fn a_new_date_alone_is_no_change() {
+    let (_dir, path, mut file) = new_file(Some(Key::cheap("p")));
+    let touch = |seconds| {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+    };
+    touch(1_000_000_000);
+    file.save(&sample()).unwrap();
+    // The same size with another content is one.
+    let mut bytes = fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&path, bytes).unwrap();
+    touch(1_000_000_000);
+    assert!(matches!(file.save(&sample()), Err(StoreError::ChangedOutside)));
+}
+
+#[test]
+fn a_file_that_disappeared_is_written_again() {
+    let (_dir, path, mut file) = new_file(None);
+    fs::remove_file(&path).unwrap();
+    file.save(&retitled("Back")).unwrap();
+    drop(file);
+    assert_eq!(title(&path, None), "Back");
+}
+
+#[test]
+fn a_book_opens_only_once() {
+    let (_dir, path, file) = new_file(None);
+    assert!(matches!(BookFile::open(&path, None), Err(StoreError::AlreadyOpen)));
+    drop(file);
+    let first = BookFile::open(&path, None).unwrap();
+    assert!(matches!(BookFile::open(&path, None), Err(StoreError::AlreadyOpen)));
+    drop(first);
+    BookFile::open(&path, None).unwrap();
+}
+
+// --- saver -------------------------------------------------------------------------------
+
+fn wait(saver: &Saver, ready: &mpsc::Receiver<()>) -> Saved {
+    ready.recv_timeout(Duration::from_secs(20)).expect("a result comes");
+    saver.poll().expect("notify is called when a result is there")
+}
+
+fn saver(file: BookFile, backups: Option<Backups>) -> (Saver, mpsc::Receiver<()>) {
+    let (send, ready) = mpsc::channel();
+    (Saver::new(file, backups, move || _ = send.send(())), ready)
+}
+
+#[test]
+fn the_newest_request_wins() {
+    let (_dir, path, file) = new_file(None);
+    let (saver, ready) = saver(file, None);
+    for revision in 1..=50 {
+        saver.save(retitled(&revision.to_string()), revision);
+    }
+    let mut seen = 0;
+    while seen < 50 {
+        let saved = wait(&saver, &ready);
+        assert!(saved.result.is_ok() && saved.backup_error.is_none() && saved.revision > seen);
+        seen = saved.revision;
+    }
+    assert!(saver.poll().is_none());
+    assert!(matches!(BookFile::open(&path, None), Err(StoreError::AlreadyOpen)));
+    saver.finish().unwrap();
+    assert_eq!(title(&path, None), "50");
+}
+
+#[test]
+fn finishing_and_dropping_write_what_is_queued() {
+    let (_dir, path, file) = new_file(None);
+    let (first, _ready) = saver(file, None);
+    first.save(retitled("one"), 1);
+    first.set_key(Some(Key::cheap("p")));
+    first.save(retitled("two"), 2);
+    first.finish().unwrap();
+    assert_eq!(title(&path, Some("p")), "two");
+    let (second, _ready) = saver(BookFile::open(&path, Some("p")).unwrap().0, None);
+    second.save(retitled("three"), 3);
+    drop(second);
+    assert_eq!(title(&path, Some("p")), "three");
+    let (idle, _ready) = saver(BookFile::open(&path, Some("p")).unwrap().0, None);
+    idle.finish().unwrap();
+}
+
+#[test]
+fn failures_come_back_and_are_tried_again_at_the_end() {
+    let (dir, path, file) = new_file(None);
+    let (first, ready) = saver(file, None);
+    let theirs = format::encode(&retitled("Theirs")).unwrap();
+    fs::write(&path, &theirs).unwrap();
+    first.save(retitled("one"), 1);
+    let saved = wait(&first, &ready);
+    assert!(matches!(saved.result, Err(StoreError::ChangedOutside)));
+    assert!(matches!(first.finish(), Err(StoreError::ChangedOutside)));
+    assert_eq!(fs::read(&path).unwrap(), *theirs);
+
+    let (second, ready) = saver(BookFile::open(&path, None).unwrap().0, None);
+    let away = dir.path().with_extension("away");
+    fs::rename(dir.path(), &away).unwrap();
+    second.save(retitled("two"), 2);
+    assert!(matches!(wait(&second, &ready).result, Err(StoreError::Io(_))));
+    fs::rename(&away, dir.path()).unwrap();
+    second.finish().unwrap();
+    assert_eq!(title(&path, None), "two");
+}
+
+#[test]
+fn saving_over_stays_decided_when_newer_text_comes() {
+    let (dir, path, file) = new_file(None);
+    fs::write(&path, format::encode(&retitled("Theirs")).unwrap().as_slice()).unwrap();
+    let (saver, _ready) = saver(file, None);
+    saver.save_over(retitled("one"), 1);
+    saver.save(retitled("two"), 2);
+    saver.finish().unwrap();
+    assert_eq!(title(&path, None), "two");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+// --- backups -----------------------------------------------------------------------------
+
+fn backups(dir: &TempDir) -> (Backups, String) {
+    (Backups { dir: dir.path().join("backups") }, sample().uid)
+}
+
+#[test]
+fn opening_makes_a_backup_only_if_something_is_new() {
+    let (dir, path, file) = new_file(Some(Key::cheap("p")));
+    let (store, uid) = backups(&dir);
+    assert!(store.list(&uid).is_empty());
+    saver(file, Some(store.clone())).0.finish().unwrap();
+    let first = store.list(&uid);
+    assert_eq!(first.len(), 1);
+    assert_eq!(fs::read(&first[0].path).unwrap(), fs::read(&path).unwrap());
+    assert_eq!(first[0].bytes, fs::metadata(&path).unwrap().len());
+    assert_eq!(first[0].created.len(), 16);
+    saver(BookFile::open(&path, Some("p")).unwrap().0, Some(store.clone())).0.finish().unwrap();
+    assert_eq!(store.list(&uid), first);
+
+    // Saved within the ten minutes: no new backup until the book is opened again.
+    let (third, _ready) = saver(BookFile::open(&path, Some("p")).unwrap().0, Some(store.clone()));
+    third.save(retitled("New"), 1);
+    third.finish().unwrap();
+    assert_eq!(store.list(&uid), first);
+    saver(BookFile::open(&path, Some("p")).unwrap().0, Some(store.clone())).0.finish().unwrap();
+    let both = store.list(&uid);
+    assert_eq!((both.len(), &both[1]), (2, &first[0]));
+    assert!(both[0].created > both[1].created);
+    assert_eq!(title(&both[0].path, Some("p")), "New");
+}
+
+#[test]
+fn a_failing_backup_is_reported_and_does_not_stop_the_save() {
+    let (dir, path, file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    fs::write(&store.dir, "a file where the folder should be").unwrap();
+    let (saver, ready) = saver(file, Some(store.clone()));
+    for revision in 1..3 {
+        saver.save(retitled("New"), revision);
+        let saved = wait(&saver, &ready);
+        assert!(saved.result.is_ok() && saved.backup_error.is_some());
+    }
+    fs::remove_file(&store.dir).unwrap();
+    saver.save(retitled("Newer"), 3);
+    assert!(wait(&saver, &ready).backup_error.is_none());
+    assert_eq!(store.list(&uid).len(), 1);
+    saver.finish().unwrap();
+    assert_eq!(title(&path, None), "Newer");
+}
+
+#[test]
+fn old_backups_go_and_other_files_stay() {
+    let (dir, path, _file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    let folder = store.dir.join(&uid);
+    fs::create_dir_all(&folder).unwrap();
+    let names = ["2020-05-01T10-00.loom", "2020-05-01T11-00.loom", "2020-05-01T11-00 copy.loom", "notes.txt"];
+    for name in names {
+        fs::write(folder.join(name), name).unwrap();
+    }
+    fs::write(folder.join(".2027-01-31T18-10.loom.saving"), "half").unwrap();
+    let now = jiff::civil::date(2027, 1, 31).at(18, 20, 59, 0);
+    store.add(&uid, &path, now).unwrap();
+    store.add(&uid, &path, now).unwrap();
+    assert!(only(&folder, &[names[2], names[1], "2027-01-31T18-20.loom", names[3]]));
+    assert_eq!(store.list(&uid)[0].created, "2027-01-31T18:20");
+}
+
+#[test]
+fn a_uid_cannot_lead_out_of_the_backup_folder() {
+    let (dir, path, _file) = new_file(None);
+    let (store, _) = backups(&dir);
+    let now = jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0);
+    for uid in ["", ".", "..", "../x", "/tmp", "a\\b", "c:x"] {
+        assert!(store.add(uid, &path, now).is_err());
+        assert!(store.list(uid).is_empty());
+    }
+    assert!(!store.dir.exists());
+}
+
+#[test]
+fn readable_backups_can_be_encrypted_later() {
+    let (dir, path, mut file) = new_file(None);
+    let (store, uid) = backups(&dir);
+    let now = jiff::civil::date(2027, 1, 31).at(18, 20, 0, 0);
+    let key = Key::cheap("p");
+    store.encrypt_all(&uid, &key).unwrap();
+    for hour in 0..3 {
+        file.save(&retitled(&hour.to_string())).unwrap();
+        store.add(&uid, &path, now + jiff::Span::new().hours(hour)).unwrap();
+    }
+    file.key = Some(Key::cheap("older password"));
+    file.save(&retitled("3")).unwrap();
+    store.add(&uid, &path, now + jiff::Span::new().hours(3)).unwrap();
+    let folder = store.dir.join(&uid);
+    fs::write(folder.join(".2027-01-31T18-10.loom.saving"), "half").unwrap();
+    fs::write(folder.join("notes.txt"), "mine").unwrap();
+
+    store.encrypt_all(&uid, &key).unwrap();
+    store.encrypt_all(&uid, &key).unwrap();
+    let all = store.list(&uid);
+    assert_eq!(all.len(), 4);
+    assert_eq!(title(&all[0].path, Some("older password")), "3");
+    for (hour, backup) in all[1..].iter().rev().enumerate() {
+        assert!(matches!(BookFile::open(&backup.path, None), Err(StoreError::NeedsPassword)));
+        assert_eq!(title(&backup.path, Some("p")), hour.to_string());
+    }
+    assert_eq!(fs::read(folder.join("notes.txt")).unwrap(), b"mine");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 5);
+}

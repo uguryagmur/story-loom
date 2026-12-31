@@ -1,0 +1,183 @@
+//! Saving on a thread of its own.
+
+use super::{Backups, BookFile, Key, StoreError};
+use crate::Book;
+use std::{
+    collections::VecDeque,
+    io,
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+const BACKUP_EVERY: Duration = Duration::from_secs(10 * 60);
+
+/// Result of a background save. `revision` is the number given to [`Saver::save`].
+#[derive(Debug)]
+pub struct Saved {
+    pub revision: u64,
+    pub result: Result<(), StoreError>,
+    /// Why the last backup failed. The book itself is not affected.
+    pub backup_error: Option<String>,
+}
+
+/// Saves in the background so that typing never waits for the disk.
+/// Dropping it writes what is queued, too, but nobody learns of a failure.
+pub struct Saver {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<Result<(), StoreError>>>,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    next: Option<Request>,
+    key: Option<Option<Key>>,
+    done: VecDeque<Saved>,
+    closing: bool,
+}
+
+struct Request {
+    book: Book,
+    revision: u64,
+    over: bool,
+}
+
+impl Request {
+    /// Newer text wins, but a decision to save over another version stays.
+    fn after(mut self, older: Option<Request>) -> Self {
+        self.over |= older.is_some_and(|o| o.over);
+        self
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Saver {
+    /// `notify` is called from the background thread whenever a result is ready.
+    /// `backups` gets a dated copy now and when the last one is older than ten minutes.
+    pub fn new(file: BookFile, backups: Option<Backups>, notify: impl Fn() + Send + 'static) -> Self {
+        Self::start(file, backups, BACKUP_EVERY, notify)
+    }
+
+    fn start(
+        file: BookFile,
+        backups: Option<Backups>,
+        every: Duration,
+        notify: impl Fn() + Send + 'static,
+    ) -> Self {
+        let shared = Arc::new(Shared::default());
+        let work = Worker { shared: shared.clone(), file, backups, every, last_backup: None };
+        Self { shared, thread: Some(thread::spawn(move || work.run(notify))) }
+    }
+
+    /// Queues a save. A newer request replaces one that has not started.
+    pub fn save(&self, book: Book, revision: u64) {
+        self.queue(Request { book, revision, over: false });
+    }
+    /// Like [`BookFile::save_over`].
+    pub fn save_over(&self, book: Book, revision: u64) {
+        self.queue(Request { book, revision, over: true });
+    }
+    fn queue(&self, request: Request) {
+        let mut state = self.shared.lock();
+        let older = state.next.take();
+        state.next = Some(request.after(older));
+        self.shared.wake.notify_one();
+    }
+
+    /// Sets the password for every save that has not started.
+    pub fn set_key(&self, key: Option<Key>) {
+        self.shared.lock().key = Some(key);
+    }
+    pub fn poll(&self) -> Option<Saved> {
+        self.shared.lock().done.pop_front()
+    }
+
+    /// Waits until everything queued is on disk and closes the file. If the last save had
+    /// failed, it is tried once more.
+    pub fn finish(mut self) -> Result<(), StoreError> {
+        self.close()
+    }
+
+    fn close(&mut self) -> Result<(), StoreError> {
+        self.shared.lock().closing = true;
+        self.shared.wake.notify_one();
+        let stopped = |_| Err(io::Error::other("saving stopped unexpectedly").into());
+        self.thread.take().map_or(Ok(()), |t| t.join().unwrap_or_else(stopped))
+    }
+}
+
+impl Drop for Saver {
+    fn drop(&mut self) {
+        _ = self.close();
+    }
+}
+
+struct Worker {
+    shared: Arc<Shared>,
+    file: BookFile,
+    backups: Option<Backups>,
+    every: Duration,
+    last_backup: Option<Instant>,
+}
+
+impl Worker {
+    fn run(mut self, notify: impl Fn()) -> Result<(), StoreError> {
+        let mut opening_error = self.back_up();
+        let mut failed: Option<Request> = None;
+        loop {
+            let mut state = self.shared.lock();
+            while state.next.is_none() && !state.closing {
+                state = self.shared.wake.wait(state).unwrap_or_else(PoisonError::into_inner);
+            }
+            let (next, key, closing) = (state.next.take(), state.key.take(), state.closing);
+            drop(state);
+            if let Some(key) = key {
+                self.file.key = key;
+            }
+            let request = match (next, failed.take()) {
+                (Some(next), older) => next.after(older),
+                (None, Some(older)) => older,
+                (None, None) => return Ok(()),
+            };
+            let result =
+                if request.over { self.file.save_over(&request.book) } else { self.file.save(&request.book) };
+            let error = if result.is_ok() { self.back_up() } else { None };
+            if closing {
+                return result;
+            }
+            let revision = request.revision;
+            if result.is_err() {
+                failed = Some(request);
+            }
+            let backup_error = opening_error.take().or(error);
+            self.shared.lock().done.push_back(Saved { revision, result, backup_error });
+            notify();
+        }
+    }
+
+    /// Copies the file if it is time. After a failure the next save tries again.
+    fn back_up(&mut self) -> Option<String> {
+        let backups = self.backups.as_ref()?;
+        if self.last_backup.is_some_and(|t| t.elapsed() < self.every) {
+            return None;
+        }
+        match backups.add(&self.file.uid, &self.file.real, jiff::Zoned::now().datetime()) {
+            Ok(()) => {
+                self.last_backup = Some(Instant::now());
+                None
+            }
+            Err(e) => Some(e.to_string()),
+        }
+    }
+}
