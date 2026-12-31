@@ -320,8 +320,8 @@ fn pictures() {
     let inside = |name, size, act| {
         let mut book = sample::book();
         book.dictionary.extend(["Kızılada", "İlyas", "Tuna"].map(String::from));
-        let chapter = book.roots()[0];
-        book.add_node(Some(chapter), 9, NodeKind::Scene, "").unwrap();
+        let chapter = book.children(book.first())[0];
+        book.add_node(chapter, 9, NodeKind::Scene, "").unwrap();
         Shot { name, size, prefs: many_books(), book: Some(book), act }
     };
     let settings = |h: &mut Ui| press(h, Modifiers::COMMAND, Key::Comma);

@@ -98,10 +98,10 @@ fn undo(h: &mut Ui) {
 }
 /// The scenes of a chapter by title.
 fn scenes(b: &Book, chapter: usize) -> Vec<&str> {
-    b.scenes_in(b.roots()[chapter]).into_iter().map(|s| b.node(s).title.as_str()).collect()
+    b.scenes_in(b.children(b.first())[chapter]).into_iter().map(|s| b.node(s).title.as_str()).collect()
 }
 fn chapters(b: &Book) -> Vec<&str> {
-    b.roots().iter().map(|c| b.node(*c).title.as_str()).collect()
+    b.children(b.first()).iter().map(|c| b.node(*c).title.as_str()).collect()
 }
 fn search(h: &mut Ui, text: &str) {
     h.get_by_label("Search scenes").click();
@@ -164,9 +164,9 @@ fn a_chapter_is_dragged_by_its_heading() {
 #[test]
 fn with_a_filter_a_card_lands_beside_the_neighbours_on_screen() {
     let mut b = sample::book();
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     for (i, title) in ["One", "Two", "Hidden", "Three"].into_iter().enumerate() {
-        let id = b.add_node(Some(first), i, NodeKind::Scene, title).unwrap();
+        let id = b.add_node(first, i, NodeKind::Scene, title).unwrap();
         b.node_mut(id).synopsis = if title == "Hidden" { "" } else { "zeytin" }.into();
     }
     let mut h = open(b);
@@ -307,18 +307,18 @@ fn size_and_colour_change() {
 #[test]
 fn chapters_outside_of_the_parts_stay_reachable() {
     let mut b = sample::book();
-    let part = b.add_node(None, 0, NodeKind::Part, "Birinci Kısım").unwrap();
-    let chapter = b.roots()[1];
-    b.move_node(chapter, Some(part), 0).unwrap();
+    let part = b.add_node(b.first(), 0, NodeKind::Part, "Birinci Kısım").unwrap();
+    let chapter = b.children(b.first())[1];
+    b.move_node(chapter, part, 0).unwrap();
     let mut h = open(b);
     assert!(h.query_by_role_and_label(Role::Heading, "Birinci Kısım").is_some());
     click(&mut h, "Add a chapter to Birinci Kısım");
     write(&mut h, "Yeni");
-    assert_eq!(book(&h).children(Some(part)).len(), 2);
+    assert_eq!(book(&h).children(part).len(), 2);
     let from = h.get_by_role_and_label(Role::Heading, "Kızılada").rect();
     let to = h.get_by_role_and_label(Role::Heading, "The Letter").rect();
     drag(&mut h, from.left_center() + vec2(40.0, 0.0), to.left_center() + vec2(40.0, 2.0));
-    assert_eq!(book(&h).children(Some(part)).len(), 3, "into the part");
+    assert_eq!(book(&h).children(part).len(), 3, "into the part");
     book(&h).check();
 }
 
@@ -519,12 +519,12 @@ fn a_card_that_scrolls_into_view_can_be_edited() {
 #[test]
 fn scrolling_does_not_end_the_input() {
     let mut book = Book::default();
-    let part = book.add_node(None, 0, NodeKind::Part, "Kısım").unwrap();
+    let part = book.add_node(book.first(), 0, NodeKind::Part, "Kısım").unwrap();
     for c in 0..6 {
         let title = format!("Bölüm {c}");
-        let chapter = book.add_node(Some(part), usize::MAX, NodeKind::Chapter, &title).unwrap();
+        let chapter = book.add_node(part, usize::MAX, NodeKind::Chapter, &title).unwrap();
         for s in 0..9 {
-            book.add_node(Some(chapter), usize::MAX, NodeKind::Scene, &format!("Sahne {c}.{s}")).unwrap();
+            book.add_node(chapter, usize::MAX, NodeKind::Scene, &format!("Sahne {c}.{s}")).unwrap();
         }
     }
     for (mode, titles) in [("Cards", ["Sahne 1.1", "Bölüm 1"]), ("Outline", ["Sahne 1.1", "Bölüm 1"])] {
@@ -534,7 +534,7 @@ fn scrolling_does_not_end_the_input() {
                 click(&mut h, mode);
             }
             let id = book.scenes()[10];
-            let id = if title == "Bölüm 1" { book.children(Some(part))[1] } else { id };
+            let id = if title == "Bölüm 1" { book.children(part)[1] } else { id };
             h.state_mut().as_mut().unwrap().session.as_mut().unwrap().nav.node = Some(id);
             settle(&mut h);
             press(&mut h, Modifiers::NONE, Key::F2);
@@ -570,8 +570,8 @@ fn deleted_things_long_names_and_loose_scenes_do_no_harm() {
     b.node_mut(ids[1]).synopsis = "ığüşöç".repeat(300);
     let ela = b.node(ids[2]).pov.unwrap();
     b.sheet_mut(ela).unwrap().name = "Uzunisimoğlu".repeat(20);
-    b.add_node(None, 1, NodeKind::Scene, "Başıboş").unwrap();
-    b.add_node(None, 0, NodeKind::Part, "").unwrap();
+    b.add_node(b.first(), 1, NodeKind::Scene, "Başıboş").unwrap();
+    b.add_node(b.first(), 0, NodeKind::Part, "").unwrap();
     let filter = Filter { characters: [SheetId(9999)].into(), ..Filter::default() };
     let id = b.new_id();
     b.filters.push(SavedFilter { id, name: "Eski".into(), filter });
@@ -587,7 +587,7 @@ fn deleted_things_long_names_and_loose_scenes_do_no_harm() {
 
 fn big_book() -> Book {
     let mut b = Book::new("Uzun", "", Language::Turkish);
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     b.trash_node(first);
     b.empty_trash();
     let model = sample::book();
@@ -596,9 +596,9 @@ fn big_book() -> Book {
     b.plotlines.clone_from(&model.plotlines);
     let nodes: Vec<_> = model.scenes().into_iter().map(|s| model.node(s).clone()).collect();
     for c in 0..40 {
-        let chapter = b.add_node(None, usize::MAX, NodeKind::Chapter, "").unwrap();
+        let chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "").unwrap();
         for s in 0..15 {
-            let id = b.add_node(Some(chapter), usize::MAX, NodeKind::Scene, "").unwrap();
+            let id = b.add_node(chapter, usize::MAX, NodeKind::Scene, "").unwrap();
             let mut n = nodes[(c + s) % nodes.len()].clone();
             n.title = format!("Bölüm {c} Sahne {s} ışık");
             n.text = "Şule kıyıda uzun uzun bekledi. ".repeat(50).as_str().into();
@@ -698,10 +698,10 @@ fn save(h: &mut Ui, name: &str) {
 /// A book with parts, goals and more on the cards than the sample has.
 fn rich_book() -> Book {
     let mut b = sample::book();
-    let part = b.add_node(None, 0, NodeKind::Part, "The Mainland").unwrap();
+    let part = b.add_node(b.first(), 0, NodeKind::Part, "The Mainland").unwrap();
     for _ in 0..2 {
-        let chapter = b.roots()[1];
-        b.move_node(chapter, Some(part), usize::MAX).unwrap();
+        let chapter = b.children(b.first())[1];
+        b.move_node(chapter, part, usize::MAX).unwrap();
     }
     let labels: Vec<_> = b.labels.keys().copied().collect();
     for (i, s) in b.scenes().into_iter().enumerate() {
@@ -713,7 +713,7 @@ fn rich_book() -> Book {
     }
     for title in ["Işığın altında çok uzun bir başlık, iki satıra sığmayacak kadar uzun", "", "Vapur"]
     {
-        b.add_node(Some(b.children(Some(part))[0]), usize::MAX, NodeKind::Scene, title).unwrap();
+        b.add_node(Some(b.children(part)[0]), usize::MAX, NodeKind::Scene, title).unwrap();
     }
     b
 }

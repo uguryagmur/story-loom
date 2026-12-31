@@ -1,6 +1,6 @@
 //! The book as the reader gets it: a flat list of sections, shared by all exports.
 
-use loom_core::{Book, Language, NodeKind, Para, ParaKind, Text};
+use loom_core::{Book, Info, Language, NodeId, NodeKind, Para, ParaKind, Text, Volume};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,14 +46,17 @@ impl Section {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edition {
     pub language: Language,
+    /// The volume it was made of.
+    pub volume: NodeId,
+    pub info: Info,
     pub sections: Vec<Section>,
 }
 
 impl Edition {
-    /// Leaves out the trash, everything marked `exclude`, empty pages, and empty lines and
+    /// One book of the project, ready to publish. Leaves out the trash, everything marked `exclude`, empty pages, and empty lines and
     /// breaks at the start and end of a scene or page.
     /// Scenes outside any chapter form a chapter without a heading.
-    pub fn of(book: &Book) -> Self {
+    pub fn of(book: &Book, volume: NodeId) -> Self {
         let tr = book.language == Language::Turkish;
         let word = |en: &'static str, turkish: &'static str| if tr { turkish } else { en };
         let mut sections = vec![];
@@ -63,7 +66,7 @@ impl Edition {
                 sections.push(Section { kind, number: String::new(), title: title.into(), paras });
             }
         };
-        let m = &book.matter;
+        let Volume { info, matter: m, .. } = book.volume(volume);
         page(SectionKind::Copyright, "", &m.copyright);
         page(SectionKind::Dedication, "", &m.dedication);
         page(SectionKind::Epigraph, "", &m.epigraph);
@@ -78,7 +81,7 @@ impl Edition {
         let (mut parts, mut chapters) = (0, 0);
         let mut skip_below: Option<usize> = None;
         let mut fresh = true; // the next scene opens its section
-        for (depth, id) in book.walk() {
+        for (depth, id) in book.walk_in(volume) {
             if skip_below.is_some_and(|d| depth > d) {
                 continue;
             }
@@ -88,6 +91,7 @@ impl Edition {
                 continue;
             }
             match n.kind {
+                NodeKind::Volume => {}
                 NodeKind::Part => {
                     parts += 1;
                     let number = format!("{} {parts}", word("Part", "Kısım"));
@@ -136,7 +140,7 @@ impl Edition {
         };
         page(SectionKind::Acknowledgements, word("Acknowledgements", "Teşekkür"), &m.acknowledgements);
         page(SectionKind::AboutAuthor, word("About the Author", "Yazar Hakkında"), &m.about_author);
-        Self { language: book.language, sections }
+        Self { language: book.language, volume, info: info.clone(), sections }
     }
 }
 
@@ -156,22 +160,22 @@ mod tests {
     #[test]
     fn a_turkish_book_with_every_kind_of_page() {
         let mut b = Book::new("Gece", "Yazar", Language::Turkish);
-        let c1 = b.roots()[0];
+        let c1 = b.children(b.first())[0];
         let s1 = b.scenes()[0];
         b.node_mut(c1).title = "Mektup".into();
         b.node_mut(s1).text = "Bir.".into();
-        let s2 = b.add_node(Some(c1), 1, NodeKind::Scene, "").unwrap();
+        let s2 = b.add_node(c1, 1, NodeKind::Scene, "").unwrap();
         b.node_mut(s2).text = "İki.".into();
-        let hidden = b.add_node(Some(c1), 2, NodeKind::Scene, "").unwrap();
+        let hidden = b.add_node(c1, 2, NodeKind::Scene, "").unwrap();
         b.node_mut(hidden).text = "Not.".into();
         b.node_mut(hidden).exclude = true;
-        let part = b.add_node(None, 9, NodeKind::Part, "").unwrap();
-        let loose = b.add_node(Some(part), 0, NodeKind::Scene, "").unwrap();
+        let part = b.add_node(b.first(), 9, NodeKind::Part, "").unwrap();
+        let loose = b.add_node(part, 0, NodeKind::Scene, "").unwrap();
         b.node_mut(loose).text = "Üç.".into();
-        b.matter.dedication = "Işıl'a".into();
-        b.matter.about_author = "Yazar.".into();
+        b.volume_mut(b.first()).matter.dedication = "Işıl'a".into();
+        b.volume_mut(b.first()).matter.about_author = "Yazar.".into();
 
-        let e = Edition::of(&b);
+        let e = Edition::of(&b, b.first());
         let got: Vec<_> = e.sections.iter().map(|s| (s.kind, s.heading(), s.paras.len())).collect();
         use SectionKind::*;
         assert_eq!(
@@ -192,27 +196,27 @@ mod tests {
     #[test]
     fn an_excluded_chapter_takes_its_scenes_with_it() {
         let mut b = Book::new("", "", Language::EnglishUs);
-        let (c, s) = (b.roots()[0], b.scenes()[0]);
+        let (c, s) = (b.children(b.first())[0], b.scenes()[0]);
         b.node_mut(s).text = "Hidden".into();
         b.node_mut(c).exclude = true;
-        assert!(Edition::of(&b).sections.iter().all(|s| s.paras.is_empty()));
+        assert!(Edition::of(&b, b.first()).sections.iter().all(|s| s.paras.is_empty()));
     }
 
     #[test]
     fn empty_lines_around_a_scene_and_empty_scenes_leave_no_trace() {
         let mut b = Book::new("", "", Language::EnglishUs);
-        let (c, s) = (b.roots()[0], b.scenes()[0]);
+        let (c, s) = (b.children(b.first())[0], b.scenes()[0]);
         let mut text = Text::from("\nOne.\n\nTwo.\n \n");
         text.replace(text.end()..text.end(), &vec![Para::of(ParaKind::SceneBreak, "")].into());
         b.node_mut(s).text = text;
-        let s2 = b.add_node(Some(c), 1, NodeKind::Scene, "").unwrap();
+        let s2 = b.add_node(c, 1, NodeKind::Scene, "").unwrap();
         b.node_mut(s2).text = "\n\n".into();
-        let s3 = b.add_node(Some(c), 2, NodeKind::Scene, "").unwrap();
+        let s3 = b.add_node(c, 2, NodeKind::Scene, "").unwrap();
         b.node_mut(s3).text = "Three.".into();
-        b.add_node(None, 1, NodeKind::Scene, "").unwrap();
-        b.matter.dedication = " \n".into();
+        b.add_node(b.first(), 1, NodeKind::Scene, "").unwrap();
+        b.volume_mut(b.first()).matter.dedication = " \n".into();
 
-        let e = Edition::of(&b);
+        let e = Edition::of(&b, b.first());
         assert_eq!(e.sections.len(), 3, "title, contents and one chapter");
         let got: Vec<_> = e.sections[2].paras.iter().map(|p| (p.kind, p.text.as_str())).collect();
         use ParaKind::*;

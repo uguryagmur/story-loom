@@ -531,9 +531,9 @@ fn many_scenes_at_one_place_can_all_be_reached() {
     let mut b = Book::new("Uzun", "", Language::Turkish);
     let name = "Çok uzun adlı bir köy, dağların arkasında ve denizden uzak";
     let village = b.add_sheet(SheetKind::Place, name);
-    let chapter = b.roots()[0];
+    let chapter = b.children(b.first())[0];
     for i in 0..600 {
-        let id = b.add_node(Some(chapter), usize::MAX, NodeKind::Scene, &format!("Sahne {i}")).unwrap();
+        let id = b.add_node(chapter, usize::MAX, NodeKind::Scene, &format!("Sahne {i}")).unwrap();
         b.node_mut(id).place = Some(village);
     }
     add_map(&mut b, "", picture(400), &[(PinTarget::Place(village), [0.5, 0.5])]);
@@ -606,7 +606,7 @@ fn parchment(island: bool) -> Vec<u8> {
 /// Nine places, eighteen scenes and five people.
 fn rich(bytes: Vec<u8>) -> Book {
     let mut b = Book::new("The Salt Road", "Defne Aydın", Language::EnglishUk);
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     b.trash_node(first);
     b.empty_trash();
     let people = ["Ela Tuna", "Suna Tuna", "İlyas", "Dr Holt", "Meryem Aksoy"];
@@ -659,7 +659,7 @@ fn rich(bytes: Vec<u8>) -> Book {
     let mut pins: Vec<_> = places.iter().map(|(id, at)| (PinTarget::Place(*id), *at)).collect();
     for (i, (title, synopsis, place, who)) in scenes.into_iter().enumerate() {
         if i % 5 == 0 {
-            chapter = b.add_node(None, usize::MAX, NodeKind::Chapter, "").ok();
+            chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "").ok();
         }
         let id = b.add_node(chapter, usize::MAX, NodeKind::Scene, title).unwrap();
         let n = b.node_mut(id);

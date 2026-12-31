@@ -237,7 +237,7 @@ fn a_file_that_cannot_be_written_says_why() {
 fn the_checklist_leads_to_the_place() {
     let mut b = sample::book();
     b.info.author.clear();
-    let (first, scenes) = (b.roots()[0], b.scenes());
+    let (first, scenes) = (b.children(b.first())[0], b.scenes());
     for id in &scenes {
         b.node_mut(*id).status = Status::Done;
     }
@@ -365,9 +365,9 @@ fn isbn_and_language() {
 fn very_long_names_stay_inside() {
     let mut b = sample::book();
     b.info.title = "Çok uzun bir başlık ".repeat(30);
-    let chapter = b.roots()[0];
+    let chapter = b.children(b.first())[0];
     b.node_mut(chapter).title = "Şiirsel ".repeat(60);
-    b.add_node(Some(chapter), 0, NodeKind::Scene, &"Işık ".repeat(80)).unwrap();
+    b.add_node(chapter, 0, NodeKind::Scene, &"Işık ".repeat(80)).unwrap();
     let mut h = open_with(b, silent(), SMALL, ThemeKind::Parchment);
     pick(&mut h, Role::RadioButton, "Print book (PDF)");
     let right = h.get_by_label("Romantic").rect().right();

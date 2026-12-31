@@ -58,7 +58,7 @@ pub fn add_scene(book: &mut Book, order: Order, at: Option<Beside>, lane: Key) -
             let chapter =
                 book.walk().into_iter().rev().find(|(_, id)| book.node(*id).kind == NodeKind::Chapter);
             let chapter = chapter.map(|(_, id)| id);
-            let new = || book.add_node(None, usize::MAX, NodeKind::Chapter, "").ok();
+            let new = || book.add_node(book.first(), usize::MAX, NodeKind::Chapter, "").ok();
             (Some(chapter.or_else(new)?), usize::MAX)
         }
     };
@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(b.scenes().last(), Some(&id));
         let mut empty = Book::default();
         add_scene(&mut empty, Order::Story, None, Key::Without).unwrap();
-        assert_eq!((empty.roots().len(), empty.scenes().len()), (1, 1));
+        assert_eq!((empty.children(empty.first()).len(), empty.scenes().len()), (1, 1));
         b.check();
         empty.check();
     }

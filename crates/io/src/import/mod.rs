@@ -53,11 +53,13 @@ impl Manuscript {
     pub fn word_count(&self) -> usize {
         self.chapters.iter().flat_map(|c| &c.scenes).map(Text::word_count).sum()
     }
-    /// Adds everything after the existing chapters and returns the new top-level nodes.
-    /// A book that is still empty takes over title and author and loses its empty chapter.
-    pub fn add_to_book(self, book: &mut Book) -> Vec<NodeId> {
-        if clear_if_empty(book) {
-            for (own, new) in [(&mut book.info.title, self.title), (&mut book.info.author, self.author)] {
+    /// Adds everything after the existing chapters of a volume and returns the new parts and
+    /// chapters on its top level. A volume that is still empty takes over title and author and
+    /// loses its empty chapter.
+    pub fn add_to_book(self, book: &mut Book, volume: NodeId) -> Vec<NodeId> {
+        if clear_if_empty(book, volume) {
+            let info = &mut book.volume_mut(volume).info;
+            for (own, new) in [(&mut info.title, self.title), (&mut info.author, self.author)] {
                 if !new.is_empty() {
                     *own = new;
                 }
@@ -79,16 +81,16 @@ impl Manuscript {
         let mut part = None;
         for chapter in self.chapters {
             if let Some(title) = chapter.part {
-                part = Some(add(book, None, NodeKind::Part, &title));
+                part = Some(add(book, volume, NodeKind::Part, &title));
                 added.extend(part);
             }
-            let id = add(book, part, NodeKind::Chapter, &chapter.title);
+            let id = add(book, part.unwrap_or(volume), NodeKind::Chapter, &chapter.title);
             if part.is_none() {
                 added.push(id);
             }
             for mut text in chapter.scenes {
                 renumber(&mut text, &images, &comments);
-                let scene = add(book, Some(id), NodeKind::Scene, "");
+                let scene = add(book, id, NodeKind::Scene, "");
                 book.node_mut(scene).text = text;
             }
         }
@@ -97,7 +99,7 @@ impl Manuscript {
 }
 
 /// Adds a node at the end of `parent`, which takes this kind.
-fn add(book: &mut Book, parent: Option<NodeId>, kind: NodeKind, title: &str) -> NodeId {
+fn add(book: &mut Book, parent: NodeId, kind: NodeKind, title: &str) -> NodeId {
     book.add_node(parent, usize::MAX, kind, title).expect("the parent takes this kind")
 }
 
@@ -119,16 +121,16 @@ fn renumber(text: &mut Text, images: &[AssetId], comments: &[CommentId]) {
     }
 }
 
-/// Removes the blank chapter of a book in which nothing was written yet.
-fn clear_if_empty(book: &mut Book) -> bool {
+/// Removes the blank chapter of a volume in which nothing was written yet.
+fn clear_if_empty(book: &mut Book, volume: NodeId) -> bool {
     let blank = |id: &NodeId| {
         let n = book.node(*id);
         *n == Node { kind: n.kind, children: n.children.clone(), ..Node::default() }
     };
-    let empty = book.walk().iter().all(|(_, id)| blank(id));
+    let empty = book.walk_in(volume).iter().all(|(_, id)| blank(id));
     if empty {
         let had_trash = !book.trash().is_empty();
-        for id in book.roots().to_vec() {
+        for id in book.children(volume).to_vec() {
             book.trash_node(id);
         }
         // Something the author deleted herself stays in the trash.
@@ -169,11 +171,12 @@ mod tests {
     #[test]
     fn an_empty_book_becomes_the_manuscript() {
         let mut b = Book::new("", "Ela", Language::Turkish);
-        let added = manuscript().add_to_book(&mut b);
+        let v = b.first();
+        let added = manuscript().add_to_book(&mut b, v);
         b.check();
-        assert_eq!((b.info.title.as_str(), b.info.author.as_str()), ("Tuz", "Ela"));
-        assert_eq!(b.roots(), added);
-        assert_eq!((added.len(), b.children(Some(added[1])).len(), b.scenes().len()), (2, 2, 6));
+        assert_eq!((b.volume(v).info.title.as_str(), b.volume(v).info.author.as_str()), ("Tuz", "Ela"));
+        assert_eq!(b.children(b.first()), added);
+        assert_eq!((added.len(), b.children(added[1]).len(), b.scenes().len()), (2, 2, 6));
         assert!(b.trash().is_empty());
         let text = &b.node(b.scenes()[2]).text;
         let id = text.para(0).marks[0].format.comment.unwrap();
@@ -185,13 +188,14 @@ mod tests {
     #[test]
     fn a_started_book_keeps_everything() {
         let mut b = Book::new("Mine", "", Language::EnglishUs);
-        let (old, scene) = (b.roots()[0], b.scenes()[0]);
+        let (old, scene) = (b.children(b.first())[0], b.scenes()[0]);
         b.node_mut(scene).text = "Words".into();
-        let first = manuscript().add_to_book(&mut b);
-        let second = manuscript().add_to_book(&mut b);
+        let v = b.first();
+        let first = manuscript().add_to_book(&mut b, v);
+        let second = manuscript().add_to_book(&mut b, v);
         b.check();
-        assert_eq!(b.info.title, "Mine");
-        assert_eq!(b.roots(), [&[old][..], &first, &second].concat());
+        assert_eq!(b.volume(b.first()).info.title, "Mine");
+        assert_eq!(b.children(b.first()), [&[old][..], &first, &second].concat());
         assert_eq!((b.comments.len(), b.assets.len()), (2, 2));
     }
 }

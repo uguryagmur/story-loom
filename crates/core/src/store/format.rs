@@ -206,11 +206,20 @@ fn validate(book: &Book, nodes: usize) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     let mut scenes = BTreeSet::new();
     let top = |ids: &[NodeId], live| ids.iter().map(|id| (*id, None, live)).collect::<Vec<_>>();
-    let mut todo = [top(book.roots(), true), top(book.trash(), false)].concat();
+    if book.volumes().is_empty() {
+        return Err("there is no book in it".into());
+    }
+    let mut todo = [top(book.volumes(), true), top(book.trash(), false)].concat();
     while let Some((id, parent, live)) = todo.pop() {
         let node = book.get(id).ok_or("a chapter or scene is missing")?;
         if parent.is_some_and(|p| node.kind <= p) {
             return Err("a chapter or scene is at the wrong level".into());
+        }
+        if parent.is_none() && live && node.kind != NodeKind::Volume {
+            return Err("a chapter or scene is outside the book".into());
+        }
+        if (node.kind == NodeKind::Volume) != book.get_volume(id).is_some() {
+            return Err("the details of a book are missing".into());
         }
         if !seen.insert(id) {
             return Err("a chapter or scene is in the book twice".into());
@@ -254,7 +263,13 @@ fn mend_texts<'a>(book: &mut Book, nodes: impl Iterator<Item = &'a NodeId>) {
     for snapshot in &mut book.snapshots {
         Arc::make_mut(snapshot).scenes.iter_mut().for_each(|(_, _, text)| mend_text(text));
     }
-    let m = &mut book.matter;
+    let volumes = [book.volumes(), book.trash()].concat();
+    for v in volumes.into_iter().filter(|v| book.get_volume(*v).is_some()).collect::<Vec<_>>() {
+        mend_matter(&mut book.volume_mut(v).matter);
+    }
+}
+
+fn mend_matter(m: &mut Matter) {
     for text in
         [&mut m.copyright, &mut m.dedication, &mut m.epigraph, &mut m.acknowledgements, &mut m.about_author]
     {

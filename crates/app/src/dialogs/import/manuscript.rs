@@ -424,7 +424,7 @@ impl Plan {
 fn rows(chapters: &[Item], book: &Book, fills: bool) -> Vec<Row> {
     // The book decides which chapters count: "Prologue" does not.
     let mut probe = Book::new("", "", book.language);
-    let place = probe.roots()[0];
+    let place = probe.children(probe.first())[0];
     let mut counts = |title: &str| {
         probe.node_mut(place).title = title.into();
         probe.is_numbered(place)

@@ -124,7 +124,7 @@ const HOLT_ELA: &str = "Dr Holt and Ela Tuna: wants the map";
 fn house_of_salt() -> Book {
     let mut b = Book::new("House of Salt", "Defne Aydın", Language::EnglishUk);
     b.uid = "salt".into();
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     b.trash_node(first);
     b.empty_trash();
     let mut scenes: Vec<NodeId> = vec![];
@@ -134,9 +134,9 @@ fn house_of_salt() -> Book {
         ("The Breach", ["Bread for the south gate", "Yusuf opens the door", "The queen's last letter"]),
         ("The Tide", ["Two crowns", "Mercy", "The empty chair"]),
     ] {
-        let c = b.add_node(None, usize::MAX, NodeKind::Chapter, chapter).unwrap();
+        let c = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, chapter).unwrap();
         for t in titles {
-            scenes.push(b.add_node(Some(c), usize::MAX, NodeKind::Scene, t).unwrap());
+            scenes.push(b.add_node(c, usize::MAX, NodeKind::Scene, t).unwrap());
         }
     }
     let people = [

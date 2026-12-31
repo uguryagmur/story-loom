@@ -49,7 +49,7 @@ pub fn book() -> Book {
     let turn: LabelId = b.new_id();
     b.labels.insert(turn, Named { name: "Turning point".into(), color: Rgb::nth(4) });
 
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     b.trash_node(first);
     b.empty_trash();
     type Row<'a> = (
@@ -184,9 +184,9 @@ pub fn book() -> Book {
     ];
     let mut scenes = vec![];
     for (title, rows) in chapters {
-        let c = b.add_node(None, usize::MAX, NodeKind::Chapter, title).expect("the root takes chapters");
+        let c = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, title).expect("the root takes chapters");
         for (title, synopsis, status, when, pov, who, place, lines, label, text) in rows {
-            let id = b.add_node(Some(c), usize::MAX, NodeKind::Scene, title).expect("chapters take scenes");
+            let id = b.add_node(c, usize::MAX, NodeKind::Scene, title).expect("chapters take scenes");
             let n = b.node_mut(id);
             n.synopsis = (*synopsis).into();
             n.status = *status;

@@ -413,7 +413,7 @@ fn add(cx: &mut Cx, kind: NodeKind) {
     let new = cx.edit(label, |b| {
         let id = b.add_node(parent, index, kind, "").ok()?;
         if kind == NodeKind::Chapter {
-            b.add_node(Some(id), 0, NodeKind::Scene, "").ok()?;
+            b.add_node(id, 0, NodeKind::Scene, "").ok()?;
         }
         Some(id)
     });
@@ -427,7 +427,7 @@ fn place(book: &Book, selected: Option<NodeId>, kind: NodeKind) -> (Option<NodeI
     let last_chapter =
         |ids: &[NodeId]| ids.iter().rev().find(|c| book.node(**c).kind == NodeKind::Chapter).copied();
     let Some(mut at) = selected.filter(|id| book.is_live(*id)) else {
-        let home = (kind == NodeKind::Scene).then(|| last_chapter(book.roots())).flatten();
+        let home = (kind == NodeKind::Scene).then(|| last_chapter(book.children(book.first()))).flatten();
         return (home, usize::MAX);
     };
     if book.node(at).kind < kind {
@@ -490,11 +490,11 @@ mod tests {
     #[test]
     fn untitled_things_have_a_name() {
         let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
-        let part = b.add_node(None, 1, NodeKind::Part, "Kış").unwrap();
-        let hidden = b.add_node(Some(part), 0, NodeKind::Chapter, " ").unwrap();
+        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
+        let part = b.add_node(b.first(), 1, NodeKind::Part, "Kış").unwrap();
+        let hidden = b.add_node(part, 0, NodeKind::Chapter, " ").unwrap();
         b.node_mut(hidden).exclude = true;
-        let last = b.add_node(Some(part), 1, NodeKind::Chapter, "").unwrap();
+        let last = b.add_node(part, 1, NodeKind::Chapter, "").unwrap();
         let t = titles(&b);
         let of = |id| (t[&id].name.as_str(), t[&id].up.as_str());
         assert_eq!(of(chapter), ("Chapter 1", ""));
@@ -506,8 +506,8 @@ mod tests {
     #[test]
     fn new_things_go_where_the_author_is() {
         let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
-        let part = b.add_node(None, 1, NodeKind::Part, "").unwrap();
+        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
+        let part = b.add_node(b.first(), 1, NodeKind::Part, "").unwrap();
         assert_eq!(place(&b, Some(scene), NodeKind::Scene), (Some(chapter), 1));
         assert_eq!(place(&b, Some(scene), NodeKind::Chapter), (None, 1));
         assert_eq!(place(&b, Some(chapter), NodeKind::Scene), (Some(chapter), usize::MAX));

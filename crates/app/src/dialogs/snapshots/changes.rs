@@ -139,8 +139,8 @@ mod tests {
     #[test]
     fn scenes_know_what_became_of_them() {
         let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, first) = (b.roots()[0], b.scenes()[0]);
-        let mut add = |title| b.add_node(Some(chapter), 9, loom_core::NodeKind::Scene, title).unwrap();
+        let (chapter, first) = (b.children(b.first())[0], b.scenes()[0]);
+        let mut add = |title| b.add_node(chapter, 9, loom_core::NodeKind::Scene, title).unwrap();
         let (second, third) = (add("İki"), add("Üç"));
         snapshots::take(&mut b, "", "", &[first, second, third]);
         b.node_mut(second).title = "Yeni".into();

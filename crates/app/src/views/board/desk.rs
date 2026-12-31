@@ -169,7 +169,7 @@ impl Desk {
         let new = cx.edit(label, |b| {
             let id = b.add_node(parent, index, kind, "").ok()?;
             let scene = match kind {
-                NodeKind::Chapter => b.add_node(Some(id), 0, NodeKind::Scene, "").ok()?,
+                NodeKind::Chapter => b.add_node(id, 0, NodeKind::Scene, "").ok()?,
                 _ => id,
             };
             Some((id, scene))

@@ -230,7 +230,7 @@ fn chapters_are_renamed_joined_and_left_out_before_the_import() {
     import(&mut h);
     let b = book(&h);
     assert_eq!(titles(b, NodeKind::Chapter), ["Işığın Ağıdı", "Deniz & Ada"]);
-    assert_eq!((b.scenes_in(b.roots()[0]).len(), titles(b, NodeKind::Part).len()), (3, 2));
+    assert_eq!((b.scenes_in(b.children(b.first())[0]).len(), titles(b, NodeKind::Part).len()), (3, 2));
 }
 
 #[test]

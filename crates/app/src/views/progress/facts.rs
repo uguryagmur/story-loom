@@ -218,7 +218,7 @@ mod tests {
 
         let ela = *b.sheets.keys().next().unwrap();
         b.sheets.remove(&ela); // still named by scenes
-        let loose = b.add_node(None, 0, NodeKind::Scene, "").unwrap();
+        let loose = b.add_node(b.first(), 0, NodeKind::Scene, "").unwrap();
         b.node_mut(loose).text = "tek başına".into();
         let f = facts(&b);
         assert_eq!(f.povs[1], Share { name: "Not chosen yet".into(), color: None, scenes: 6 });

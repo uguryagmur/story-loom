@@ -326,7 +326,7 @@ mod tests {
         let copy = duplicate(&mut b, ids[1], Some(ids[0]), 1).unwrap();
         b.check();
         assert_eq!(b.scenes().len(), 6);
-        let text = &b.node(b.children(Some(copy))[0]).text;
+        let text = &b.node(b.children(copy)[0]).text;
         let new = text.para(0).marks[0].format.comment.unwrap();
         assert_ne!(new, note);
         assert_eq!(b.comments[&new], b.comments[&note]);

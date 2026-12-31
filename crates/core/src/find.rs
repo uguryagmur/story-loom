@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn only_changed_scenes_are_touched() {
         let (mut b, first) = book_with(Text::from("Deniz\nkum"), Turkish);
-        let second = b.add_node(None, 1, NodeKind::Scene, "").unwrap();
+        let second = b.add_node(b.first(), 1, NodeKind::Scene, "").unwrap();
         b.node_mut(second).text = "Güneş".into();
         let before = b.clone();
         let same = |b: &Book, id| Arc::ptr_eq(b.get(id).unwrap(), before.get(id).unwrap());

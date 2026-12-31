@@ -53,7 +53,7 @@ pub fn add(cx: &mut Cx, at: Option<NodeId>, kind: NodeKind) -> bool {
     let new = cx.edit(label, |b| {
         let id = b.add_node(parent, index, kind, "").ok()?;
         if kind == NodeKind::Chapter {
-            b.add_node(Some(id), 0, NodeKind::Scene, "").ok()?;
+            b.add_node(id, 0, NodeKind::Scene, "").ok()?;
         }
         Some(id)
     });

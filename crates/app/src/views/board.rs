@@ -41,7 +41,7 @@ impl BoardView {
             *self = Self { book: cx.book.uid.clone(), ..Self::default() };
         }
         let t = cx.theme;
-        if cx.book.roots().is_empty() {
+        if cx.book.children(cx.book.first()).is_empty() {
             let head = tr("Nothing planned yet");
             let body = tr("Every scene is a card. Add a scene and move the cards until the story works.");
             let action = Some((icons::PLUS, tr("Add a chapter")));

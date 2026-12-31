@@ -10,9 +10,9 @@ use std::collections::{HashMap, HashSet};
 /// Longer summaries of sheets go to their notes, because cards show one line.
 const TAGLINE: usize = 120;
 
-/// Adds the rows to the book and returns how many. A sheet or scene with the same name is
-/// completed instead of added twice.
-pub fn apply(book: &mut Book, sheet: &Sheet, mapping: &Mapping) -> usize {
+/// Adds the rows to the project and returns how many; scenes go into `volume`. A sheet or scene
+/// with the same name is completed instead of added twice.
+pub fn apply(book: &mut Book, volume: NodeId, sheet: &Sheet, mapping: &Mapping) -> usize {
     let rows = sheet.rows.iter().map(|r| Row::read(r, &mapping.columns)).filter(|r| *r != Row::default());
     let rows: Vec<Row> = rows.collect();
     if rows.is_empty() {
@@ -24,7 +24,7 @@ pub fn apply(book: &mut Book, sheet: &Sheet, mapping: &Mapping) -> usize {
             let mut names = Names::of(book);
             rows.into_iter().filter(|r| add_sheet(book, &mut names, kind, r)).count()
         }
-        Target::Scenes => add_scenes(book, &rows),
+        Target::Scenes => add_scenes(book, volume, &rows),
     }
 }
 
@@ -212,10 +212,10 @@ struct Scenes {
     order: Vec<(NodeId, NodeId, String)>,
 }
 
-fn add_scenes(book: &mut Book, rows: &[Row]) -> usize {
-    clear_if_empty(book);
+fn add_scenes(book: &mut Book, volume: NodeId, rows: &[Row]) -> usize {
+    clear_if_empty(book, volume);
     let mut by_title: HashMap<String, Vec<NodeId>> = HashMap::new();
-    for id in book.scenes() {
+    for id in book.scenes_in(volume) {
         by_title.entry(key(&book.node(id).title)).or_default().push(id);
     }
     let mut all = Scenes { names: Names::of(book), by_title, added: HashSet::new(), order: vec![] };
@@ -223,12 +223,12 @@ fn add_scenes(book: &mut Book, rows: &[Row]) -> usize {
     let mut count = 0;
     for row in rows {
         if !row.chapter.is_empty() {
-            chapter = Some(find_chapter(book, &row.chapter));
+            chapter = Some(find_chapter(book, volume, &row.chapter));
         }
         // An empty chapter cell means the one above; without any, the end of the book.
         let place = chapter.unwrap_or_else(|| {
-            let last = chapters(book).last().copied();
-            last.unwrap_or_else(|| add(book, None, NodeKind::Chapter, ""))
+            let last = chapters(book, volume).last().copied();
+            last.unwrap_or_else(|| add(book, volume, NodeKind::Chapter, ""))
         });
         let mut row = row.clone();
         let mut in_grid = false;
@@ -258,7 +258,7 @@ fn add_scenes(book: &mut Book, rows: &[Row]) -> usize {
             count += 1;
         }
     }
-    order_story(book, &all.order);
+    order_story(book, volume, &all.order);
     count
 }
 
@@ -270,15 +270,15 @@ impl Scenes {
         let title = if named { row.name.clone() } else { first_words(&row.text()) };
         let fits = |id: &&NodeId| {
             let same_text = named || book.node(**id).synopsis == row.summary;
-            same_text && (!self.added.contains(*id) || book.children(Some(chapter)).contains(*id))
+            same_text && (!self.added.contains(*id) || book.children(chapter).contains(*id))
         };
         let same = self.by_title.get(&key(&title)).filter(|_| !title.is_empty());
         let known = same.and_then(|ids| {
-            let here = ids.iter().filter(fits).find(|id| book.children(Some(chapter)).contains(id));
+            let here = ids.iter().filter(fits).find(|id| book.children(chapter).contains(id));
             here.or_else(|| ids.iter().find(fits)).copied()
         });
         let id = known.unwrap_or_else(|| {
-            let id = add(book, Some(chapter), NodeKind::Scene, &title);
+            let id = add(book, chapter, NodeKind::Scene, &title);
             self.by_title.entry(key(&title)).or_default().push(id);
             self.added.insert(id);
             id
@@ -318,15 +318,15 @@ impl Scenes {
     }
 }
 
-/// Chapters in reading order.
-fn chapters(book: &Book) -> Vec<NodeId> {
-    let all = book.walk().into_iter().map(|(_, id)| id);
+/// Chapters of a volume in reading order.
+fn chapters(book: &Book, volume: NodeId) -> Vec<NodeId> {
+    let all = book.walk_in(volume).into_iter().map(|(_, id)| id);
     all.filter(|id| book.node(*id).kind == NodeKind::Chapter).collect()
 }
 
 /// The chapter called "3", "Bölüm 3", "3. Deniz" or "Deniz"; makes it if it is missing.
-fn find_chapter(book: &mut Book, name: &str) -> NodeId {
-    let all = chapters(book);
+fn find_chapter(book: &mut Book, volume: NodeId, name: &str) -> NodeId {
+    let all = chapters(book, volume);
     let with_title = |book: &Book, title: &str| {
         all.iter().copied().find(|id| !title.is_empty() && key(&book.node(*id).title) == key(title))
     };
@@ -346,7 +346,7 @@ fn find_chapter(book: &mut Book, name: &str) -> NodeId {
         |book: &Book, id: NodeId| words::heading(&book.node(id).title).is_some_and(|h| h.kind == Kind::Named);
     let mut counted: Vec<NodeId> = all.iter().copied().filter(|id| !is_named(book, *id)).collect();
     // New chapters go on in the last part.
-    let parent = all.last().and_then(|id| book.parent(*id));
+    let parent = all.last().and_then(|id| book.parent(*id)).unwrap_or(volume);
     if let Some(n) = number.map(|n| n as usize).filter(|n| (1..=counted.len() + 100).contains(n)) {
         while counted.len() < n {
             counted.push(add(book, parent, NodeKind::Chapter, ""));
@@ -363,9 +363,9 @@ fn find_chapter(book: &mut Book, name: &str) -> NodeId {
 }
 
 /// Sets the story order from a table that is sorted by story date and not by chapter.
-fn order_story(book: &mut Book, order: &[(NodeId, NodeId, String)]) {
+fn order_story(book: &mut Book, volume: NodeId, order: &[(NodeId, NodeId, String)]) {
     let dates = || order.iter().map(|o| o.2.as_str()).filter(|d| !d.is_empty());
-    let reading: HashMap<NodeId, usize> = chapters(book).into_iter().zip(0..).collect();
+    let reading: HashMap<NodeId, usize> = chapters(book, volume).into_iter().zip(0..).collect();
     let by_chapter = order.iter().map(|o| reading.get(&o.1)).is_sorted();
     if by_chapter || dates().count() * 2 < order.len() || !dates::ascending(dates()) {
         return;
@@ -388,7 +388,8 @@ mod tests {
     fn run(book: &mut Book, target: Target, columns: &[Column], rows: &[&[&str]]) -> usize {
         let rows = rows.iter().map(|r| r.iter().map(|c| (*c).to_owned()).collect()).collect();
         let sheet = Sheet { name: String::new(), header: vec![String::new(); columns.len()], rows };
-        let n = apply(book, &sheet, &Mapping { target, columns: columns.to_vec() });
+        let volume = book.first();
+        let n = apply(book, volume, &sheet, &Mapping { target, columns: columns.to_vec() });
         book.check();
         n
     }
@@ -397,10 +398,9 @@ mod tests {
     }
     /// `title[scene|scene]` for every chapter.
     fn shape(book: &Book) -> Vec<String> {
-        let chapter = |id: &NodeId| {
-            format!("{}[{}]", book.node(*id).title, titles(book, book.children(Some(*id))).join("|"))
-        };
-        chapters(book).iter().map(chapter).collect()
+        let chapter =
+            |id: &NodeId| format!("{}[{}]", book.node(*id).title, titles(book, book.children(*id)).join("|"));
+        chapters(book, book.first()).iter().map(chapter).collect()
     }
     fn new_book() -> Book {
         Book::new("", "", Language::EnglishUs)
@@ -471,9 +471,10 @@ mod tests {
 
         // Without a chapter they go to the end. A prologue is not counted.
         let mut b = new_book();
-        let c = b.roots()[0];
+        let c = b.children(b.first())[0];
         b.node_mut(c).title = "Prolog".into();
-        add(&mut b, None, NodeKind::Chapter, "Deniz");
+        let v = b.first();
+        add(&mut b, v, NodeKind::Chapter, "Deniz");
         let rows: &[&[&str]] = &[&["", "x", ""], &["1", "y", ""], &["DENİZ", "z", ""]];
         run(&mut b, Target::Scenes, &[Chapter, Name, Summary], rows);
         assert_eq!(shape(&b), ["Prolog[]", "Deniz[x|y|z]"]);

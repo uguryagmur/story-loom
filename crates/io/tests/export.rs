@@ -13,12 +13,12 @@ const NOW: &str = "2027-01-31T18:20:00Z";
 const LANGUAGES: [Language; 3] = [Language::Turkish, Language::EnglishUs, Language::EnglishUk];
 
 fn word(book: &Book, style: DocxStyle) -> Files {
-    let files = files(&docx(book, style).unwrap());
+    let files = files(&docx(book, book.first(), style).unwrap());
     well_formed(&files);
     files
 }
 fn ebook(book: &Book) -> Files {
-    let files = files(&epub(book, NOW).unwrap());
+    let files = files(&epub(book, book.first(), NOW).unwrap());
     well_formed(&files);
     files
 }
@@ -78,14 +78,14 @@ fn ugly_books() -> Vec<(&'static str, Book)> {
     let bare = Book::new("", "", Language::Turkish);
 
     let mut nothing = Book::default();
-    nothing.matter.title_page = false;
+    nothing.volume_mut(nothing.first()).matter.title_page = false;
 
     let mut no_chapters = Book::new("Loose", "A", Language::EnglishUs);
-    let chapter = no_chapters.roots()[0];
+    let chapter = no_chapters.children(no_chapters.first())[0];
     no_chapters.trash_node(chapter);
-    let scene = no_chapters.add_node(None, 0, NodeKind::Scene, "").unwrap();
+    let scene = no_chapters.add_node(no_chapters.first(), 0, NodeKind::Scene, "").unwrap();
     no_chapters.node_mut(scene).text = "Only a scene.".into();
-    no_chapters.matter.title_page = false;
+    no_chapters.volume_mut(no_chapters.first()).matter.title_page = false;
 
     let nasty = "<b>&amp; \"it's\" ]]> \u{0}\u{1}\u{b}\u{FFFE}\u{85}👩‍🚀 İı\ttab";
     let mut broken = Book::new(nasty, nasty, Language::EnglishUk);
@@ -107,7 +107,8 @@ fn ugly_books() -> Vec<(&'static str, Book)> {
     text.format(Pos::new(3, 0)..Pos::new(4, 5), |f| f.comment = Some(missing));
     broken.node_mut(scene).text = text;
     broken.uid = nasty.into();
-    let info = &mut broken.info;
+    let v = broken.first();
+    let info = &mut broken.volume_mut(v).info;
     for field in
         [&mut info.subtitle, &mut info.series, &mut info.publisher, &mut info.isbn, &mut info.contact]
     {
@@ -126,13 +127,13 @@ fn ugly_books() -> Vec<(&'static str, Book)> {
 
 fn long(scenes: usize, words: usize) -> Book {
     let mut b = Book::new("Uzun", "Işıl Yılmaz", Language::Turkish);
-    let mut chapter = b.roots()[0];
+    let mut chapter = b.children(b.first())[0];
     let line = "Gece çöktü, ışıklar söndü ve kimse konuşmadı. ".repeat(6);
     for i in 0..scenes {
         if i % 12 == 0 {
-            chapter = b.add_node(None, usize::MAX, NodeKind::Chapter, "Yol").unwrap();
+            chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "Yol").unwrap();
         }
-        let s = b.add_node(Some(chapter), usize::MAX, NodeKind::Scene, "").unwrap();
+        let s = b.add_node(chapter, usize::MAX, NodeKind::Scene, "").unwrap();
         let mut text: Text = vec![Para::plain(line.trim()); words.div_ceil(42)].into();
         text.format(Pos::new(0, 5)..Pos::new(0, 12), |f| f.style = Style::ITALIC);
         b.node_mut(s).text = text;
@@ -147,17 +148,17 @@ fn ugly_books_give_whole_files() {
             word(&book, style);
         }
         ebook(&book);
-        markdown(&book);
-        text(&book);
+        markdown(&book, book.first());
+        text(&book, book.first());
     }
 }
 
 #[test]
 fn equal_books_give_equal_files() {
     let (a, b) = (rich_book(Language::Turkish), rich_book(Language::Turkish));
-    assert_eq!(epub(&a, NOW).unwrap(), epub(&b, NOW).unwrap());
+    assert_eq!(epub(&a, a.first(), NOW).unwrap(), epub(&b, b.first(), NOW).unwrap());
     for style in [DocxStyle::Manuscript, DocxStyle::Reading] {
-        assert_eq!(docx(&a, style).unwrap(), docx(&b, style).unwrap());
+        assert_eq!(docx(&a, a.first(), style).unwrap(), docx(&b, b.first(), style).unwrap());
     }
 }
 
@@ -288,7 +289,7 @@ fn reading_style_is_a_clean_book() {
 #[test]
 fn epub_has_everything_shops_ask_for() {
     let book = rich_book(Language::Turkish);
-    let bytes = epub(&book, NOW).unwrap();
+    let bytes = epub(&book, book.first(), NOW).unwrap();
     assert_eq!(&bytes[30..58], b"mimetypeapplication/epub+zip");
     let f = ebook(&book);
     has(
@@ -366,7 +367,10 @@ fn epubcheck_finds_nothing() {
             let jar = &jar;
             scope.spawn(move || {
                 let path = format!("{}/{}.epub", env!("CARGO_TARGET_TMPDIR"), name.replace(' ', "-"));
-                std::fs::File::create(&path).unwrap().write_all(&epub(book, NOW).unwrap()).unwrap();
+                std::fs::File::create(&path)
+                    .unwrap()
+                    .write_all(&epub(book, book.first(), NOW).unwrap())
+                    .unwrap();
                 let run =
                     Command::new("java").args(["-jar", jar, "--failonwarnings", &path]).output().unwrap();
                 let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
@@ -387,10 +391,10 @@ fn write_examples() {
     for (name, book) in books {
         let name = name.replace(' ', "-");
         let files = [
-            ("manuscript.docx", docx(&book, DocxStyle::Manuscript).unwrap()),
-            ("reading.docx", docx(&book, DocxStyle::Reading).unwrap()),
-            ("md", markdown(&book).into_bytes()),
-            ("txt", text(&book).into_bytes()),
+            ("manuscript.docx", docx(&book, book.first(), DocxStyle::Manuscript).unwrap()),
+            ("reading.docx", docx(&book, book.first(), DocxStyle::Reading).unwrap()),
+            ("md", markdown(&book, book.first()).into_bytes()),
+            ("txt", text(&book, book.first()).into_bytes()),
         ];
         for (file, bytes) in files {
             std::fs::write(format!("{folder}/{name}.{file}"), bytes).unwrap();
@@ -412,11 +416,11 @@ fn speed_of_150_000_words() {
         println!("{name}: {:?}, {bytes} bytes, {words} words", start.elapsed());
         assert!(start.elapsed().as_secs_f32() < 1.0, "{name}");
     };
-    time("manuscript", &|| docx(&book, DocxStyle::Manuscript).unwrap().len());
-    time("reading", &|| docx(&book, DocxStyle::Reading).unwrap().len());
-    time("epub", &|| epub(&book, NOW).unwrap().len());
-    time("markdown", &|| markdown(&book).len());
-    time("text", &|| text(&book).len());
+    time("manuscript", &|| docx(&book, book.first(), DocxStyle::Manuscript).unwrap().len());
+    time("reading", &|| docx(&book, book.first(), DocxStyle::Reading).unwrap().len());
+    time("epub", &|| epub(&book, book.first(), NOW).unwrap().len());
+    time("markdown", &|| markdown(&book, book.first()).len());
+    time("text", &|| text(&book, book.first()).len());
 }
 
 // --- Markdown and text ---------------------------------------------------------------------
@@ -429,7 +433,8 @@ fn one_scene(paras: Vec<Para>) -> Book {
 }
 /// The Markdown of the first scene.
 fn md(paras: Vec<Para>) -> String {
-    markdown(&one_scene(paras)).split_once("## Chapter 1\n\n").unwrap().1.trim_end().into()
+    let book = one_scene(paras);
+    markdown(&book, book.first()).split_once("## Chapter 1\n\n").unwrap().1.trim_end().into()
 }
 fn styled(parts: &[(&str, Style)]) -> Vec<Para> {
     let mut p = Para::default();
@@ -452,17 +457,17 @@ fn markdown_of_a_book() {
         Para::of(ParaKind::Image(AssetId(7)), ""),
         Para::plain("End."),
     ]);
-    let c = b.roots()[0];
+    let c = b.children(b.first())[0];
     b.node_mut(c).title = "The *Star*".into();
-    let s = b.add_node(Some(c), 1, NodeKind::Scene, "").unwrap();
+    let s = b.add_node(c, 1, NodeKind::Scene, "").unwrap();
     b.node_mut(s).text = "Two.".into();
     assert_eq!(
-        markdown(&b),
+        markdown(&b, b.first()),
         "# Title\n\nAuthor\n\n## Chapter 1: The \\*Star\\*\n\nOne.\n\n### Inside\n\n> Q1\n>\n> Q2\n\n\
          - a\n- b\n\n1. c\n2. d\n\nThe caption\n\nEnd.\n\n* * *\n\nTwo.\n"
     );
     assert_eq!(
-        text(&b),
+        text(&b, b.first()),
         "Title\n\nAuthor\n\n\nChapter 1: The *Star*\n\nOne.\n\nInside\n\n    Q1\n\n    Q2\n\n\
          • a\n• b\n\n1. c\n2. d\n\nThe caption\n\nEnd.\n\n* * *\n\nTwo.\n"
     );
@@ -513,8 +518,63 @@ fn a_shared_image_is_stored_once() {
     let id = b.add_asset("wrong name.gif", "image/jpeg", bytes);
     let s = b.scenes()[0];
     b.node_mut(s).text = vec![Para::of(ParaKind::Image(id), "a"), Para::of(ParaKind::Image(id), "b")].into();
-    b.info.cover = Some(id);
+    b.volume_mut(b.first()).info.cover = Some(id);
     let count = |f: &Files| f.keys().filter(|n| n.ends_with(".png")).count();
     assert_eq!(count(&word(&b, DocxStyle::Reading)), 1);
     assert_eq!(count(&ebook(&b)), 2, "the cover and the image");
+}
+
+/// Two books in one series: `Salt` with two chapters and `Ash` with one.
+fn series() -> (Book, NodeId, NodeId) {
+    let mut b = Book::new("Salt", "Ada", Language::EnglishUs);
+    let one = b.first();
+    let s = b.scenes()[0];
+    b.node_mut(s).text = "First words of salt.".into();
+    let c = b.add_node(one, usize::MAX, NodeKind::Chapter, "").unwrap();
+    let s = b.add_node(c, usize::MAX, NodeKind::Scene, "").unwrap();
+    b.node_mut(s).text = "More salt.".into();
+    let two = b.add_volume(1, "Ash");
+    let c = b.add_node(two, usize::MAX, NodeKind::Chapter, "").unwrap();
+    let s = b.add_node(c, usize::MAX, NodeKind::Scene, "").unwrap();
+    b.node_mut(s).text = "Only ash.".into();
+    b.volume_mut(one).matter.dedication = "For salt".into();
+    b.volume_mut(two).matter.dedication = "For ash".into();
+    b.check();
+    (b, one, two)
+}
+
+#[test]
+fn every_book_of_a_series_exports_alone() {
+    let (b, one, two) = series();
+    let (salt, ash) = (markdown(&b, one), markdown(&b, two));
+    has(&salt, &["Salt", "First words of salt.", "More salt.", "Chapter 1", "Chapter 2"]);
+    has_not(&salt, &["ash"]);
+    // The chapters of the second book count from one again.
+    has(&ash, &["Ash", "Only ash.", "Chapter 1"]);
+    has_not(&ash, &["salt", "Chapter 2"]);
+    has_not(&text(&b, two), &["salt"]);
+
+    let pages = |v| all_pages(&files(&epub(&b, v, "2027-01-01T00:00:00Z").unwrap()));
+    has(&pages(one), &["More salt.", "For salt"]);
+    has_not(&pages(one), &["Only ash.", "For ash"]);
+    has(&pages(two), &["Only ash.", "For ash"]);
+    has_not(&pages(two), &["More salt.", "For salt"]);
+    let document =
+        |v| part(&files(&docx(&b, v, DocxStyle::Reading).unwrap()), "word/document.xml").to_owned();
+    has(&document(two), &["Only ash."]);
+    has_not(&document(two), &["salt"]);
+}
+
+#[test]
+fn every_book_of_a_series_has_its_own_epub_identifier() {
+    let (b, one, two) = series();
+    let id = |v| {
+        let files = files(&epub(&b, v, "2027-01-01T00:00:00Z").unwrap());
+        let page =
+            files.values().filter_map(|f| std::str::from_utf8(f).ok()).find(|f| f.contains("<dc:identifier"));
+        let (_, rest) = page.unwrap().split_once("<dc:identifier").unwrap();
+        rest.split_once("</dc:identifier>").unwrap().0.split_once('>').unwrap().1.to_owned()
+    };
+    assert_ne!(id(one), id(two));
+    assert!(id(one).contains(&b.uid) && id(two).contains(&b.uid));
 }

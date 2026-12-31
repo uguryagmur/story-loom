@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn a_finished_book_has_nothing_to_check() {
         let mut b = Book::new("Işık", "Ela", Language::Turkish);
-        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
+        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
         b.node_mut(chapter).title = "Mektup".into();
         b.node_mut(scene).text = "\nBir.\nİki.".into();
         b.node_mut(scene).status = Status::Done;
@@ -225,8 +225,8 @@ mod tests {
     #[test]
     fn scenes_left_out_are_not_asked_for_words_or_comments() {
         let mut b = Book::new("Işık", "Ela", Language::Turkish);
-        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
-        let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "İkinci").unwrap();
+        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
+        let second = b.add_node(chapter, 1, NodeKind::Scene, "İkinci").unwrap();
         for (i, at) in [scene, scene, second].into_iter().enumerate() {
             let id = b.new_id();
             b.comments.insert(id, Comment { resolved: i == 0, ..Comment::default() });

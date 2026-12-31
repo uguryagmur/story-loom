@@ -47,8 +47,8 @@ mod tests {
     #[test]
     fn counts_follow_every_change() {
         let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, first) = (b.roots()[0], b.scenes()[0]);
-        let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "").unwrap();
+        let (chapter, first) = (b.children(b.first())[0], b.scenes()[0]);
+        let second = b.add_node(chapter, 1, NodeKind::Scene, "").unwrap();
         b.node_mut(first).text = "bir iki".into();
         b.node_mut(second).text = "İstanbul'da üç gün".into();
         let mut c = Counts::default();
@@ -74,7 +74,7 @@ mod tests {
         let mut b = Book::new("", "", Language::Turkish);
         let first = b.scenes()[0];
         for _ in 0..500 {
-            let id = b.add_node(None, usize::MAX, NodeKind::Scene, "").unwrap();
+            let id = b.add_node(b.first(), usize::MAX, NodeKind::Scene, "").unwrap();
             b.node_mut(id).text = "Şule kıyıda uzun uzun bekledi. ".repeat(60).as_str().into();
         }
         let mut c = Counts::default();

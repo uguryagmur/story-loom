@@ -21,7 +21,7 @@ type Ui = Harness<'static, Option<App>>;
 fn rich() -> Book {
     let mut b = Book::new("Tuz Yolu", "Defne Aydın", Language::EnglishUk);
     b.uid = "rich".into();
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     b.trash_node(first);
     b.empty_trash();
     let people = [
@@ -141,11 +141,11 @@ fn rich() -> Book {
     let mut scenes: Vec<NodeId> = vec![];
     for (title, chapter, rows) in plot {
         if !title.is_empty() {
-            part = b.add_node(None, usize::MAX, NodeKind::Part, title).ok();
+            part = b.add_node(b.first(), usize::MAX, NodeKind::Part, title).ok();
         }
         let c = b.add_node(part, usize::MAX, NodeKind::Chapter, chapter).unwrap();
         for (title, when, who, place, on) in rows {
-            let id = b.add_node(Some(c), usize::MAX, NodeKind::Scene, title).unwrap();
+            let id = b.add_node(c, usize::MAX, NodeKind::Scene, title).unwrap();
             let status = Status::ALL[4 - (scenes.len() / 6).min(4)];
             let n = b.node_mut(id);
             n.when = (*when).into();
@@ -672,11 +672,11 @@ fn speed() {
     let mut scenes = b.scenes();
     for i in 1..600 {
         let c = if i % 5 == 0 {
-            b.add_node(None, usize::MAX, NodeKind::Chapter, &format!("Bölüm {i}")).unwrap()
+            b.add_node(b.first(), usize::MAX, NodeKind::Chapter, &format!("Bölüm {i}")).unwrap()
         } else {
-            *b.roots().last().unwrap()
+            *b.children(b.first()).last().unwrap()
         };
-        scenes.push(b.add_node(Some(c), usize::MAX, NodeKind::Scene, &format!("Sahne {i} ışıkta")).unwrap());
+        scenes.push(b.add_node(c, usize::MAX, NodeKind::Scene, &format!("Sahne {i} ışıkta")).unwrap());
     }
     for (i, id) in scenes.iter().enumerate() {
         let n = b.node_mut(*id);

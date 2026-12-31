@@ -732,8 +732,8 @@ fn writing_is_recorded_and_import_is_not() {
     assert_eq!(d.session().book.days[today], Day { net: 3, added: 3, minutes: 1 });
     let s = d.session();
     s.history.record(&s.book, "import", None);
-    let chapter = s.book.roots()[0];
-    let new = s.book.add_node(Some(chapter), 9, loom_core::NodeKind::Scene, "").unwrap();
+    let chapter = s.book.children(s.book.first())[0];
+    let new = s.book.add_node(chapter, 9, loom_core::NodeKind::Scene, "").unwrap();
     s.book.node_mut(new).text = "five words from a file".into();
     s.revision += 1;
     d.h.run_steps(1);

@@ -88,10 +88,10 @@ impl Desk {
 /// A window with one scene for each text, and the keyboard in the first.
 fn open_on(os: OperatingSystem, language: Language, texts: Vec<Text>) -> Harness<'static, Desk> {
     let mut book = Book::new("Test", "", language);
-    let chapter = book.roots()[0];
+    let chapter = book.children(book.first())[0];
     let mut refs = vec![];
     for (i, text) in texts.into_iter().enumerate() {
-        let id = book.add_node(Some(chapter), usize::MAX, NodeKind::Scene, &format!("Scene {i}")).unwrap();
+        let id = book.add_node(chapter, usize::MAX, NodeKind::Scene, &format!("Scene {i}")).unwrap();
         book.node_mut(id).text = text;
         refs.push(TextRef::Scene(id));
     }

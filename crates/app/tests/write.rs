@@ -108,10 +108,10 @@ fn shortcuts_add_scenes_and_chapters_and_walk_through_the_book() {
     assert_eq!(selected(&h), scenes[0], "stops at the first scene");
     press(&mut h, Modifiers::COMMAND, Key::N);
     assert_eq!(book(&h).scenes().len(), 9);
-    assert_eq!(book(&h).roots().len(), 4);
+    assert_eq!(book(&h).children(book(&h).first()).len(), 4);
     press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::N);
-    assert_eq!(book(&h).roots().len(), 5);
-    assert_eq!(book(&h).roots()[1], selected(&h));
+    assert_eq!(book(&h).children(book(&h).first()).len(), 5);
+    assert_eq!(book(&h).children(book(&h).first())[1], selected(&h));
     assert_eq!(book(&h).scenes().len(), 10, "with a first scene");
     write(&mut h, "Yeni bölüm");
     assert_eq!(book(&h).node(selected(&h)).title, "Yeni bölüm");
@@ -146,7 +146,7 @@ fn renaming_in_the_binder() {
 #[test]
 fn the_keyboard_moves_through_the_binder() {
     let mut h = open(sample::book());
-    let (chapters, scenes) = (book(&h).roots().to_vec(), book(&h).scenes());
+    let (chapters, scenes) = (book(&h).children(book(&h).first()).to_vec(), book(&h).scenes());
     click_row(&mut h, "Suna counts the cost");
     press(&mut h, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(selected(&h), chapters[1]);
@@ -170,12 +170,12 @@ fn a_scene_is_dragged_to_another_chapter_and_a_chapter_past_another() {
     drag(&mut h, from, to);
     let b = book(&h);
     b.check();
-    assert_eq!(b.node(b.children(Some(b.roots()[1]))[0]).title, "The door");
+    assert_eq!(b.node(b.children(b.children(b.first())[1])[0]).title, "The door");
 
     let from = row(&h, "The Island");
     let to = row(&h, "The Letter") - vec2(0.0, 14.0);
     drag(&mut h, from, to);
-    assert_eq!(book(&h).node(book(&h).roots()[0]).title, "The Island");
+    assert_eq!(book(&h).node(book(&h).children(book(&h).first())[0]).title, "The Island");
     book(&h).check();
 }
 
@@ -188,7 +188,7 @@ fn a_part_never_lands_in_a_chapter() {
     drag(&mut h, from, to);
     let b = book(&h);
     b.check();
-    assert!(b.roots().iter().any(|id| b.node(*id).kind == NodeKind::Part));
+    assert!(b.children(b.first()).iter().any(|id| b.node(*id).kind == NodeKind::Part));
 }
 
 #[test]
@@ -223,8 +223,8 @@ fn the_context_menu_duplicates_and_leaves_out() {
     click(&mut h, "Duplicate");
     let b = book(&h);
     b.check();
-    assert_eq!((b.roots().len(), b.scenes().len()), (5, 10));
-    let copy = b.node(b.roots()[1]).clone();
+    assert_eq!((b.children(b.first()).len(), b.scenes().len()), (5, 10));
+    let copy = b.node(b.children(b.first())[1]).clone();
     assert_eq!(copy.title, "The Letter");
     assert_eq!(b.node(copy.children[0]).text, b.node(b.scenes()[0]).text);
     h.get_by_role_and_label(Role::TreeItem, "An offer").click_secondary();
@@ -391,10 +391,10 @@ fn an_empty_book_offers_a_first_chapter() {
 fn big_book() -> Book {
     let mut b = Book::new("Uzun", "", Language::Turkish);
     for c in 0..40 {
-        let chapter = b.add_node(None, usize::MAX, NodeKind::Chapter, "").unwrap();
+        let chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "").unwrap();
         for s in 0..15 {
             let title = format!("Bölüm {c} Sahne {s} ışık");
-            b.add_node(Some(chapter), usize::MAX, NodeKind::Scene, &title).unwrap();
+            b.add_node(chapter, usize::MAX, NodeKind::Scene, &title).unwrap();
         }
     }
     b

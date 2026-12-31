@@ -1,23 +1,23 @@
 use super::runs;
 use crate::{Edition, SectionKind};
-use loom_core::{Book, Para, ParaKind, Style};
+use loom_core::{Book, NodeId, Para, ParaKind, Style};
 use std::iter::repeat_n;
 
 /// CommonMark, with strikethrough as on GitHub and `<u>` for underline. Small capitals have no
 /// Markdown form and become normal letters.
-pub fn markdown(book: &Book) -> String {
-    write(book, true)
+pub fn markdown(book: &Book, volume: NodeId) -> String {
+    write(book, volume, true)
 }
 
 /// Plain text with a blank line between paragraphs.
-pub fn text(book: &Book) -> String {
-    write(book, false)
+pub fn text(book: &Book, volume: NodeId) -> String {
+    write(book, volume, false)
 }
 
-fn write(book: &Book, md: bool) -> String {
-    let edition = Edition::of(book);
+fn write(book: &Book, volume: NodeId, md: bool) -> String {
+    let edition = Edition::of(book, volume);
     let has = |kind| edition.sections.iter().any(|s| s.kind == kind);
-    let titled = has(SectionKind::Title) && !book.info.title.trim().is_empty();
+    let titled = has(SectionKind::Title) && !edition.info.title.trim().is_empty();
     let line = |s: &str| styled(&Para::plain(s.split_whitespace().collect::<Vec<_>>().join(" ")), md);
     let heading = |level: usize, s: String| match md {
         true if !s.is_empty() => repeat_n('#', level.min(6)).chain([' ']).chain(s.chars()).collect(),
@@ -27,9 +27,9 @@ fn write(book: &Book, md: bool) -> String {
     let mut out = Blocks { text: String::new(), last: ParaKind::Body };
     for s in &edition.sections {
         if s.kind == SectionKind::Title {
-            out.add(ParaKind::Body, &heading(1, line(&book.info.title)), "\n\n");
-            out.add(ParaKind::Body, &line(&book.info.subtitle), "\n\n");
-            out.add(ParaKind::Body, &line(&book.info.author), "\n\n");
+            out.add(ParaKind::Body, &heading(1, line(&edition.info.title)), "\n\n");
+            out.add(ParaKind::Body, &line(&edition.info.subtitle), "\n\n");
+            out.add(ParaKind::Body, &line(&edition.info.author), "\n\n");
             continue;
         }
         let inner = has(SectionKind::Part) && s.kind == SectionKind::Chapter;

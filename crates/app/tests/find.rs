@@ -130,11 +130,11 @@ fn selected(h: &Ui) -> (NodeId, String) {
 /// Two chapters with Turkish text: the wanted word in three scenes, five times.
 fn turkish() -> (Book, Vec<NodeId>) {
     let mut b = Book::new("Deneme", "", Language::Turkish);
-    let one = b.roots()[0];
+    let one = b.children(b.first())[0];
     b.node_mut(one).title = "Kış".into();
-    let two = b.add_node(None, 1, NodeKind::Chapter, "Yaz").unwrap();
+    let two = b.add_node(b.first(), 1, NodeKind::Chapter, "Yaz").unwrap();
     let first = b.scenes()[0];
-    let mut add = |parent, title: &str| b.add_node(Some(parent), 9, NodeKind::Scene, title).unwrap();
+    let mut add = |parent, title: &str| b.add_node(parent, 9, NodeKind::Scene, title).unwrap();
     let (second, third) = (add(one, "Ada"), add(two, "Dönüş"));
     b.node_mut(first).title = "Işık".into();
     b.node_mut(first).text = "IŞIK söndü.\nSonra ışık geldi, Işık kaldı.".into();
@@ -356,9 +356,9 @@ fn long() -> Book {
     let mut b = Book::new("Uzun", "", Language::Turkish);
     let line = "Işık, İstanbul'un üstünde ağır ağır sönerken Şule kıyıda bekliyordu. ".repeat(7);
     for c in 0..40 {
-        let chapter = b.add_node(None, 99, NodeKind::Chapter, "").unwrap();
+        let chapter = b.add_node(b.first(), 99, NodeKind::Chapter, "").unwrap();
         for s in 0..15 {
-            let id = b.add_node(Some(chapter), 99, NodeKind::Scene, &format!("Sahne {c}-{s}")).unwrap();
+            let id = b.add_node(chapter, 99, NodeKind::Scene, &format!("Sahne {c}-{s}")).unwrap();
             b.node_mut(id).text = vec![loom_core::Para::plain(line.clone()); 4].into();
         }
     }

@@ -107,11 +107,11 @@ mod tests {
     #[test]
     fn every_kind_of_use_is_named() {
         let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, scene) = (b.roots()[0], b.scenes()[0]);
+        let (chapter, scene) = (b.children(b.first())[0], b.scenes()[0]);
         let place = b.add_sheet(SheetKind::Place, "Liman");
         assert!(!uses(&b, Item::Sheet(place)).any());
         b.node_mut(scene).place = Some(place);
-        let gone = b.add_node(Some(chapter), 1, NodeKind::Scene, "").unwrap();
+        let gone = b.add_node(chapter, 1, NodeKind::Scene, "").unwrap();
         b.node_mut(gone).place = Some(place);
         b.trash_node(gone);
         let pin = Pin { id: b.new_id(), target: PinTarget::Place(place), pos: [0.5, 0.5] };

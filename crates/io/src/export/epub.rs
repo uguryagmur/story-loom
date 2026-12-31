@@ -3,18 +3,18 @@ mod page;
 
 use super::{Parts, Picture, pack, picture};
 use crate::{Edition, IoError, Section, SectionKind};
-use loom_core::{AssetId, Book, Language, ParaKind};
+use loom_core::{AssetId, Book, Language, NodeId, ParaKind};
 use std::collections::BTreeMap;
 
 /// EPUB 3 that passes the official checker. `now` is the UTC time, `2027-01-31T18:20:00Z`.
-pub fn epub(book: &Book, now: &str) -> Result<Vec<u8>, IoError> {
-    let mut edition = Edition::of(book);
+pub fn epub(book: &Book, volume: NodeId, now: &str) -> Result<Vec<u8>, IoError> {
+    let mut edition = Edition::of(book, volume);
     if !edition.sections.iter().any(|s| s.kind != SectionKind::Contents) {
         let title = SectionKind::Title;
         let page = Section { kind: title, number: String::new(), title: String::new(), paras: vec![] };
         edition.sections.insert(0, page);
     }
-    let cover = book.info.cover.and_then(|id| Some((id, picture(book, id)?)));
+    let cover = edition.info.cover.and_then(|id| Some((id, picture(book, id)?)));
     let mut images: BTreeMap<AssetId, Picture> = BTreeMap::new();
     let mut described = true;
     for p in edition.sections.iter().flat_map(|s| &s.paras) {

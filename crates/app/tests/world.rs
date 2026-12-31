@@ -480,9 +480,9 @@ fn big_book() -> Book {
             id
         })
         .collect();
-    let chapter = b.roots()[0];
+    let chapter = b.children(b.first())[0];
     for i in 0..600 {
-        let id = b.add_node(Some(chapter), usize::MAX, NodeKind::Scene, &format!("Sahne {i}")).unwrap();
+        let id = b.add_node(chapter, usize::MAX, NodeKind::Scene, &format!("Sahne {i}")).unwrap();
         b.node_mut(id).characters = [people[0], people[i % 150]].into();
     }
     b

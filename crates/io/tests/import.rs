@@ -416,7 +416,8 @@ fn speed_of_a_long_novel() {
     let read = start.elapsed();
     assert!(m.word_count() >= 150_000, "{}", m.word_count());
     let mut book = Book::new("", "", Language::Turkish);
-    m.add_to_book(&mut book);
+    let first = book.first();
+    m.add_to_book(&mut book, first);
     println!("read in {read:?}, with adding to the book {:?}", start.elapsed());
     assert!(start.elapsed().as_secs_f32() < 1.0);
 }
@@ -425,7 +426,8 @@ fn speed_of_a_long_novel() {
 
 fn import(book: &mut Book, bytes: &[u8]) -> Vec<usize> {
     let sheets = read_xlsx(bytes).unwrap().sheets;
-    let counts = sheets.iter().map(|s| apply(book, s, &guess_mapping(s))).collect();
+    let volume = book.first();
+    let counts = sheets.iter().map(|s| apply(book, volume, s, &guess_mapping(s))).collect();
     book.check();
     counts
 }
@@ -447,7 +449,7 @@ fn character_notes_and_plot_from_excel() {
     assert_eq!(people[0].notes.plain(), "Denizden korkar.\nÇay içer.");
     assert_eq!(b.sheets.values().filter(|s| s.kind == SheetKind::Place).count(), 1);
 
-    assert_eq!(b.roots().len(), 2);
+    assert_eq!(b.children(b.first()).len(), 2);
     let title = |id: &loom_core::NodeId| b.node(*id).title.clone();
     assert_eq!(b.scenes().iter().map(title).collect::<Vec<_>>(), ["Mektup", "Fırtına", "Kaçış"]);
     assert_eq!(b.story_order().iter().map(title).collect::<Vec<_>>(), ["Fırtına", "Kaçış", "Mektup"]);
@@ -466,14 +468,14 @@ fn a_plot_map_laid_out_as_a_grid() {
     let mut b = Book::new("", "", Language::EnglishUs);
     let elif = b.add_sheet(SheetKind::Character, "Elif Yılmaz");
     assert_eq!(import(&mut b, GRID), [4]);
-    assert_eq!((b.roots().len(), b.sheets.len(), b.plotlines.len()), (3, 1, 1));
+    assert_eq!((b.children(b.first()).len(), b.sheets.len(), b.plotlines.len()), (3, 1, 1));
     let scenes: Vec<_> = b.scenes().iter().map(|id| b.node(*id).clone()).collect();
     assert_eq!(scenes[0].title, "She finds the key in the…");
     assert_eq!(scenes[0].synopsis, "She finds the key in the old boat and hides it.");
     assert_eq!(scenes[0].characters, [elif].into());
     assert_eq!(b.plotlines[scenes[1].plotlines.first().unwrap()].name, "The missing map");
     assert_eq!(scenes[1].notes.plain(), "ask Can");
-    assert_eq!(b.children(Some(b.roots()[2])).len(), 2);
+    assert_eq!(b.children(b.children(b.first())[2]).len(), 2);
     let before = b.clone();
     import(&mut b, GRID);
     assert!(before == b);
@@ -482,11 +484,42 @@ fn a_plot_map_laid_out_as_a_grid() {
 #[test]
 fn a_plot_joins_the_imported_novel() {
     let mut b = Book::new("", "", Language::Turkish);
-    checked(ROMAN).add_to_book(&mut b);
+    let first = b.first();
+    checked(ROMAN).add_to_book(&mut b, first);
     let scenes = b.scenes().len();
     import(&mut b, NOTES);
     let titles: Vec<_> = b.walk().iter().map(|(_, id)| b.node(*id).title.clone()).collect();
     assert_eq!(b.scenes().len(), scenes + 3);
     let at = |t: &str| titles.iter().position(|x| x == t).unwrap();
     assert!(at("Fırtına") < at("Mektup") && at("Mektup") < at("Kaçış") && at("Kaçış") < at("Deniz & Ada"));
+}
+
+#[test]
+fn a_novel_becomes_the_second_book_of_a_series() {
+    let mut b = Book::new("Tuz", "Ela", Language::Turkish);
+    let scene = b.scenes()[0];
+    b.node_mut(scene).text = "İlk kitap.".into();
+    let one = b.first();
+    let before = (b.walk_in(one), b.volume(one).info.clone());
+    let two = b.add_volume(1, "Kül");
+    checked(ROMAN).add_to_book(&mut b, two);
+    b.check();
+    assert_eq!((b.walk_in(one), b.volume(one).info.clone()), before);
+    assert!(b.walk_in(two).len() > before.0.len());
+    assert_eq!(b.node(scene).text, "İlk kitap.".into());
+    assert_eq!(b.volumes(), [one, two]);
+}
+
+#[test]
+fn a_plot_from_excel_goes_to_the_chosen_book() {
+    let mut b = Book::new("Tuz", "Ela", Language::Turkish);
+    let one = b.first();
+    let two = b.add_volume(1, "Kül");
+    let before = b.walk_in(one);
+    let sheets = read_xlsx(NOTES).unwrap().sheets;
+    let counts: Vec<usize> = sheets.iter().map(|s| apply(&mut b, two, s, &guess_mapping(s))).collect();
+    b.check();
+    assert!(counts.iter().sum::<usize>() > 0);
+    assert_eq!(b.walk_in(one), before);
+    assert!(b.walk_in(two).len() > 3);
 }

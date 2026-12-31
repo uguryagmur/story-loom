@@ -11,7 +11,7 @@ macro_rules! ids {
 }
 
 ids!(
-    /// A part, chapter or scene.
+    /// A volume, part, chapter or scene.
     NodeId,
     /// A character, place or note sheet.
     SheetId,
@@ -24,6 +24,7 @@ ids!(
     MapId,
     PinId,
     LinkId,
+    StoryNoteId,
     FilterId,
     SnapshotId,
 );

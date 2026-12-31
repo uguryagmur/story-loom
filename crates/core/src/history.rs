@@ -110,10 +110,10 @@ mod tests {
         h.end_run();
         typed(&mut h, &mut b, "c");
         h.record(&b, "rename", None);
-        b.info.title = "New".into();
+        b.title = "New".into();
         assert_eq!(h.undo_label(), Some("rename"));
         h.undo(&mut b, None);
-        assert_eq!((b.info.title.as_str(), b.node(scene).text.plain()), ("", "abc".into()));
+        assert_eq!((b.title.as_str(), b.node(scene).text.plain()), ("", "abc".into()));
         assert_eq!(h.undo(&mut b, None), Some(Some((TextRef::Scene(scene), Pos::new(0, 2)))));
         assert_eq!(b.node(scene).text.plain(), "ab");
         h.undo(&mut b, None);
@@ -122,7 +122,7 @@ mod tests {
         for _ in 0..3 {
             h.redo(&mut b, None);
         }
-        assert_eq!((b.info.title.as_str(), b.node(scene).text.plain()), ("New", "abc".into()));
+        assert_eq!((b.title.as_str(), b.node(scene).text.plain()), ("New", "abc".into()));
         assert_eq!(h.redo_label(), None);
     }
 

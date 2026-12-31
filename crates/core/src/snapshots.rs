@@ -14,20 +14,21 @@ pub fn take(book: &mut Book, name: &str, now: &str, scenes: &[NodeId]) -> Snapsh
     id
 }
 /// Puts one scene, or all scenes of the snapshot, back. Scenes that no longer exist are
-/// added again at the end of the book. Returns the restored scenes.
+/// added again at the end of the last book. Returns the restored scenes.
 ///
 /// A scene from the trash comes back with all its details. One that was deleted for good
 /// gets a new id, in the snapshots too.
 pub fn restore(book: &mut Book, id: SnapshotId, only: Option<NodeId>) -> Vec<NodeId> {
     let Some(snapshot) = book.snapshots.iter().find(|s| s.id == id).cloned() else { return vec![] };
+    let last = *book.volumes().last().expect("never empty");
     let mut out = vec![];
     for (old, title, text) in snapshot.scenes.iter().filter(|s| only.is_none_or(|o| o == s.0)) {
         let mut scene = *old;
         if book.get(scene).is_none() {
-            scene = book.add_node(None, usize::MAX, NodeKind::Scene, title).expect("the root takes scenes");
+            scene = book.add_node(last, usize::MAX, NodeKind::Scene, title).expect("volumes take scenes");
             rename(book, *old, scene);
         } else if !book.story_order().contains(&scene) {
-            book.move_node(scene, None, usize::MAX).expect("the root takes scenes");
+            book.move_node(scene, last, usize::MAX).expect("volumes take scenes");
         }
         let now = book.node(scene);
         if now.title != *title || now.text != *text {
@@ -55,8 +56,8 @@ mod tests {
 
     fn book() -> (Book, NodeId, NodeId) {
         let mut b = Book::new("", "", Language::Turkish);
-        let (chapter, first) = (b.roots()[0], b.scenes()[0]);
-        let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "İki").unwrap();
+        let (chapter, first) = (b.children(b.first())[0], b.scenes()[0]);
+        let second = b.add_node(chapter, 1, NodeKind::Scene, "İki").unwrap();
         b.node_mut(first).text = "ilk\nmetin".into();
         b.node_mut(second).text = "ikinci".into();
         (b, first, second)
@@ -65,7 +66,7 @@ mod tests {
     #[test]
     fn taking_shares_the_paragraphs() {
         let (mut b, first, second) = book();
-        let chapter = b.roots()[0];
+        let chapter = b.children(b.first())[0];
         let id = take(&mut b, "Taslak", "2027-01-31T18:20", &[first, second, chapter, NodeId(999)]);
         let s = &b.snapshots[0];
         assert_eq!((s.id, s.name.as_str(), s.created.as_str()), (id, "Taslak", "2027-01-31T18:20"));

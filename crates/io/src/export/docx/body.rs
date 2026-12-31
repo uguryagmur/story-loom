@@ -100,7 +100,7 @@ impl<'a> Body<'a> {
         for s in &edition.sections {
             self.new_page |= !self.xml.is_empty();
             match s.kind {
-                SectionKind::Title => self.title_page(),
+                SectionKind::Title => self.title_page(edition),
                 SectionKind::Contents => self.contents(edition),
                 _ => self.section(s),
             }
@@ -110,9 +110,9 @@ impl<'a> Body<'a> {
         }
     }
 
-    fn title_page(&mut self) {
-        let info = &self.book.info;
-        self.line("Title", Some(2400), title_of(self.book));
+    fn title_page(&mut self, edition: &Edition) {
+        let info = &edition.info;
+        self.line("Title", Some(2400), title_of(edition));
         for (style, before, text) in [
             ("Subtitle", None, &info.subtitle),
             ("Subtitle", None, &info.series),

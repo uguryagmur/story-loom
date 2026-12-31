@@ -154,9 +154,9 @@ mod tests {
     #[test]
     fn scenes_know_their_chapter() {
         let mut b = Book::new("", "", Language::Turkish);
-        let prologue = b.add_node(None, 0, NodeKind::Chapter, "Önsöz").unwrap();
-        let first = b.add_node(Some(prologue), 0, NodeKind::Scene, "Işık").unwrap();
-        let loose = b.add_node(None, 0, NodeKind::Scene, "").unwrap();
+        let prologue = b.add_node(b.first(), 0, NodeKind::Chapter, "Önsöz").unwrap();
+        let first = b.add_node(prologue, 0, NodeKind::Scene, "Işık").unwrap();
+        let loose = b.add_node(b.first(), 0, NodeKind::Scene, "").unwrap();
         let c = chapters(&b);
         assert_eq!((c[&first].as_str(), c[&b.scenes()[2]].as_str()), ("Önsöz", "Chapter 1"));
         assert!(!c.contains_key(&loose));

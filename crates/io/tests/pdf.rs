@@ -47,24 +47,25 @@ fn novel(language: Language) -> Book {
     let source = if turkish { TURKISH } else { ENGLISH };
     let title = word("The Clock on the Wall", "Işığın Dinlendiği Yer");
     let mut b = Book::new(title, word("Eleanor Fitch", "Şule Çağlayan İnci"), language);
-    b.info.subtitle = word("A Novel", "Roman").into();
-    b.info.publisher = word("Riverbank Press", "İğde Yayınları").into();
-    b.matter.copyright = word(
+    b.volume_mut(b.first()).info.subtitle = word("A Novel", "Roman").into();
+    b.volume_mut(b.first()).info.publisher = word("Riverbank Press", "İğde Yayınları").into();
+    b.volume_mut(b.first()).matter.copyright = word(
         "Copyright © 2027 Eleanor Fitch\n\nAll rights reserved. No part of this book may be reproduced in any form without written permission of the author, except for short quotations in reviews.\n\nFirst edition\nISBN 978-0-00-000000-0",
         "Telif hakkı © 2027 Şule Çağlayan İnci\n\nTüm hakları saklıdır. Tanıtım için yapılacak kısa alıntılar dışında yazarın yazılı izni olmaksızın hiçbir yolla çoğaltılamaz.\n\nBirinci baskı\nISBN 978-0-00-000000-0",
     )
     .into();
-    b.matter.dedication =
+    let v = b.first();
+    b.volume_mut(v).matter.dedication =
         word("For my mother,\nwho kept the lamp lit", "Anneme,\nışığı hiç söndürmeyen").into();
-    b.matter.epigraph = word(
+    b.volume_mut(b.first()).matter.epigraph = word(
         "Time is the longest distance between two places.\n— Tennessee Williams",
         "Ne içindeyim zamanın, ne de büsbütün dışında.\n— Ahmet Hamdi Tanpınar",
     )
     .into();
-    b.matter.acknowledgements = source.lines().nth(2).unwrap().into();
-    b.matter.about_author = source.lines().nth(5).unwrap().into();
+    b.volume_mut(b.first()).matter.acknowledgements = source.lines().nth(2).unwrap().into();
+    b.volume_mut(b.first()).matter.about_author = source.lines().nth(5).unwrap().into();
 
-    b.trash_node(b.roots()[0]);
+    b.trash_node(b.children(b.first())[0]);
     let titles = if turkish {
         [
             "Mektup",
@@ -77,15 +78,16 @@ fn novel(language: Language) -> Book {
         ["The Letter", "A Man at the Gate", "", "In Which the Plaster Cracks and Nobody Is Surprised", "Dawn"]
     };
     let lines: Vec<&str> = source.lines().collect();
-    let mut parent = None;
+    let volume = b.first();
+    let mut parent = volume;
     for (i, title) in titles.into_iter().enumerate() {
         if i % 3 == 0 {
             let name = if i == 0 { word("Winter", "Kış") } else { word("Spring", "İlkbahar") };
-            parent = Some(b.add_node(None, usize::MAX, NodeKind::Part, name).unwrap());
+            parent = b.add_node(volume, usize::MAX, NodeKind::Part, name).unwrap();
         }
         let c = b.add_node(parent, usize::MAX, NodeKind::Chapter, title).unwrap();
         for s in 0..3 {
-            let id = b.add_node(Some(c), usize::MAX, NodeKind::Scene, "").unwrap();
+            let id = b.add_node(c, usize::MAX, NodeKind::Scene, "").unwrap();
             let shift = if s == 0 { [0, 2, 6, 9, 3][i] } else { i * 7 + s * 5 };
             let count = lines.len() + 3 * i - 4 * s;
             let mut paras: Vec<Para> =
@@ -147,11 +149,11 @@ fn long(language: Language, words: usize) -> Book {
     let source = if language == Language::Turkish { TURKISH } else { ENGLISH };
     let lines: Vec<&str> = source.lines().collect();
     let mut b = Book::new("Long", "Author", language);
-    b.trash_node(b.roots()[0]);
+    b.trash_node(b.children(b.first())[0]);
     let (mut count, mut n) = (0, 0);
     while count < words {
-        let c = b.add_node(None, usize::MAX, NodeKind::Chapter, "Again").unwrap();
-        let s = b.add_node(Some(c), 0, NodeKind::Scene, "").unwrap();
+        let c = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "Again").unwrap();
+        let s = b.add_node(c, 0, NodeKind::Scene, "").unwrap();
         let mut paras = vec![];
         let mut here = 0;
         while here < 3000 {
@@ -194,7 +196,7 @@ fn varied(mut book: Book) -> Book {
 fn every_word_is_printed_in_order() {
     for language in [Language::Turkish, Language::EnglishUs] {
         let book = long(language, 6000);
-        let bytes = pdf(&book, &PdfOptions::default()).unwrap();
+        let bytes = pdf(&book, book.first(), &PdfOptions::default()).unwrap();
         let Some(pages) = read(&format!("order-{language:?}.pdf"), &bytes, "-raw") else { return };
         // Without running heads and page numbers.
         let mut got = String::new();
@@ -221,7 +223,7 @@ fn every_word_is_printed_in_order() {
 fn the_contents_name_the_right_pages() {
     let book = novel(Language::Turkish);
     for theme in THEMES {
-        let bytes = pdf(&book, &PdfOptions { theme, ..PdfOptions::default() }).unwrap();
+        let bytes = pdf(&book, book.first(), &PdfOptions { theme, ..PdfOptions::default() }).unwrap();
         let Some(pages) = read(&format!("contents-{theme:?}.pdf"), &bytes, "-layout") else { return };
         assert_eq!(pages.len() % 2, 0);
         let contents = pages.iter().position(|p| p.contains("İçindekiler")).unwrap();
@@ -253,23 +255,26 @@ fn comments_and_highlights_stay_out() {
     para.push("Marked words.", marked);
     let scene = book.scenes()[0];
     book.node_mut(scene).text = vec![para].into();
-    let marked = pdf(&book, &PdfOptions::default()).unwrap();
+    let marked = pdf(&book, book.first(), &PdfOptions::default()).unwrap();
     book.node_mut(scene).text = "Marked words.".into();
-    assert_eq!(marked, pdf(&book, &PdfOptions::default()).unwrap());
+    assert_eq!(marked, pdf(&book, book.first(), &PdfOptions::default()).unwrap());
 }
 
 #[test]
 fn the_same_book_gives_the_same_file() {
     let book = novel(Language::EnglishUs);
-    assert_eq!(pdf(&book, &PdfOptions::default()).unwrap(), pdf(&book, &PdfOptions::default()).unwrap());
+    assert_eq!(
+        pdf(&book, book.first(), &PdfOptions::default()).unwrap(),
+        pdf(&book, book.first(), &PdfOptions::default()).unwrap()
+    );
 }
 
 fn with_scenes(texts: &[&str]) -> Book {
     let mut book = Book::new("", "", Language::EnglishUs);
-    book.trash_node(book.roots()[0]);
+    book.trash_node(book.children(book.first())[0]);
     for t in texts {
-        let c = book.add_node(None, usize::MAX, NodeKind::Chapter, "").unwrap();
-        let s = book.add_node(Some(c), 0, NodeKind::Scene, "").unwrap();
+        let c = book.add_node(book.first(), usize::MAX, NodeKind::Chapter, "").unwrap();
+        let s = book.add_node(c, 0, NodeKind::Scene, "").unwrap();
         book.node_mut(s).text = Text::from(*t);
     }
     book
@@ -303,7 +308,7 @@ fn odd_books_still_print() {
                 for paper in papers {
                     for font_size in [4.0, 11.0, 30.0, 72.0] {
                         for (i, book) in books.iter().enumerate() {
-                            let made = pdf(book, &PdfOptions { paper, theme, font_size });
+                            let made = pdf(book, book.first(), &PdfOptions { paper, theme, font_size });
                             let fine = made.is_ok_and(|b| b.starts_with(b"%PDF"));
                             assert!(fine, "{i} {paper:?} {theme:?} {font_size}");
                         }
@@ -320,7 +325,7 @@ fn a_broken_image_is_an_error_with_its_name() {
     let id = book.add_asset("map.png", "image/png", vec![1, 2, 3].into());
     let scene = book.scenes()[0];
     book.node_mut(scene).text = vec![Para::of(ParaKind::Image(id), "")].into();
-    let error = pdf(&book, &PdfOptions::default()).unwrap_err().to_string();
+    let error = pdf(&book, book.first(), &PdfOptions::default()).unwrap_err().to_string();
     assert!(error.contains("map.png"), "{error}");
 }
 
@@ -330,13 +335,14 @@ fn a_broken_image_is_an_error_with_its_name() {
 fn samples() {
     for language in [Language::Turkish, Language::EnglishUs] {
         for theme in THEMES {
-            let bytes = pdf(&novel(language), &PdfOptions { theme, ..PdfOptions::default() }).unwrap();
+            let book = novel(language);
+            let bytes = pdf(&book, book.first(), &PdfOptions { theme, ..PdfOptions::default() }).unwrap();
             println!("{}", file(&format!("{language:?}-{theme:?}.pdf"), &bytes).display());
         }
         for words in [150_000, 300_000] {
             let book = varied(long(language, words));
             let start = Instant::now();
-            let bytes = pdf(&book, &PdfOptions::default()).unwrap();
+            let bytes = pdf(&book, book.first(), &PdfOptions::default()).unwrap();
             let time = start.elapsed();
             let path = file(&format!("{language:?}-{words}.pdf"), &bytes);
             println!("{} {time:?} {} KB", path.display(), bytes.len() / 1024);

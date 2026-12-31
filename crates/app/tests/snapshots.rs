@@ -90,9 +90,9 @@ fn undo(h: &mut Ui) {
 
 fn turkish() -> (Book, Vec<NodeId>) {
     let mut b = Book::new("Deneme", "", Language::Turkish);
-    let chapter = b.roots()[0];
+    let chapter = b.children(b.first())[0];
     for title in ["Şafak", "Öğle"] {
-        let id = b.add_node(Some(chapter), 9, NodeKind::Scene, title).unwrap();
+        let id = b.add_node(chapter, 9, NodeKind::Scene, title).unwrap();
         b.node_mut(id).text = "Şule kıyıda bekledi.\nGece çöktü.".into();
     }
     let empty = b.scenes()[0];

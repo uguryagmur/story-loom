@@ -48,9 +48,9 @@ fn rich() -> Book {
     let mut b = sample::book();
     let chapters = ["Fog", "The Lamp Room", "Salt", "What the Captain Knew", "Ebb", "The Second Key", "Kış"];
     for (i, title) in chapters.into_iter().enumerate() {
-        let c = b.add_node(None, 99, NodeKind::Chapter, title).unwrap();
+        let c = b.add_node(b.first(), 99, NodeKind::Chapter, title).unwrap();
         for s in 0..2 + i % 3 {
-            let id = b.add_node(Some(c), 99, NodeKind::Scene, "").unwrap();
+            let id = b.add_node(c, 99, NodeKind::Scene, "").unwrap();
             let n = b.node_mut(id);
             n.text =
                 "Every eleventh wave was the big one. ".repeat(90 + (i * 53 + s * 31) % 140).as_str().into();
@@ -160,7 +160,7 @@ fn a_wide_window_keeps_the_page_in_the_middle() {
 #[test]
 fn a_chapter_opens_from_its_column() {
     let mut h = open(rich());
-    let chapters = session(&mut h).book.roots().to_vec();
+    let chapters = session(&mut h).book.children(session(&mut h).book.first()).to_vec();
     let charts = h.get_all_by_role_and_label(Role::Image, "Words per chapter").next().unwrap();
     let rect = charts.rect();
     charts.click();
@@ -176,11 +176,11 @@ fn empty_and_strange_books_are_shown() {
     let mut b = sample::book();
     b.goals.deadline = Some("30 Haziran".into());
     b.goals.book_words = Some(1);
-    let first = b.roots()[0];
+    let first = b.children(b.first())[0];
     b.node_mut(first).title = "Çok uzun bir bölüm başlığı ".repeat(20);
     for i in 0..150 {
-        let c = b.add_node(None, 99, NodeKind::Chapter, "").unwrap();
-        let s = b.add_node(Some(c), 0, NodeKind::Scene, "").unwrap();
+        let c = b.add_node(b.first(), 99, NodeKind::Chapter, "").unwrap();
+        let s = b.add_node(c, 0, NodeKind::Scene, "").unwrap();
         b.node_mut(s).text = "a ".repeat(i).as_str().into();
     }
     let h = open_at(b, vec2(820.0, 560.0), ThemeKind::Dark);

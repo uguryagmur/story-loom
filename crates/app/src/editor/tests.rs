@@ -24,10 +24,10 @@ struct Desk {
 
 fn desk(texts: Vec<(&str, Text)>) -> Desk {
     let mut book = Book::new("Test", "", Language::EnglishUk);
-    let chapter = book.roots()[0];
+    let chapter = book.children(book.first())[0];
     let mut refs = vec![];
     for (title, text) in texts {
-        let id = book.add_node(Some(chapter), usize::MAX, NodeKind::Scene, title).unwrap();
+        let id = book.add_node(chapter, usize::MAX, NodeKind::Scene, title).unwrap();
         book.node_mut(id).text = text;
         refs.push(TextRef::Scene(id));
     }

@@ -1,6 +1,6 @@
 //! Goals and writing history. Dates are local, written `2027-01-31`.
 
-use crate::{Book, Day};
+use crate::{Book, Day, NodeId};
 use jiff::civil::Date;
 
 /// Adds a change of the word count to a day of the history.
@@ -26,11 +26,11 @@ pub fn streak(book: &Book, today: &str) -> usize {
     let wrote = |d: &Date| book.days.get(&d.to_string()).is_some_and(|d| d.added > 0);
     back_from(today).skip(usize::from(!wrote(&today))).take_while(wrote).count()
 }
-/// Words per day needed to reach the book goal by the deadline, today included.
+/// Words per day needed to reach the goal of a volume by its deadline, today included.
 /// `None` without a goal, without a deadline or when the deadline has passed.
-pub fn words_per_day(book: &Book, today: &str, total: usize) -> Option<u32> {
-    let goal = book.goals.book_words?;
-    let deadline: Date = book.goals.deadline.as_ref()?.parse().ok()?;
+pub fn words_per_day(book: &Book, volume: NodeId, today: &str, total: usize) -> Option<u32> {
+    let goal = book.node(volume).word_goal?;
+    let deadline: Date = book.volume(volume).deadline.as_ref()?.parse().ok()?;
     let days = today.parse::<Date>().ok()?.until(deadline).ok()?.get_days();
     let days = u32::try_from(days).ok()? + 1;
     Some(goal.saturating_sub(u32::try_from(total).unwrap_or(u32::MAX)).div_ceil(days))
@@ -92,15 +92,16 @@ mod tests {
     #[test]
     fn words_needed_per_day() {
         let mut b = Book::default();
-        assert_eq!(words_per_day(&b, "2027-06-01", 0), None);
-        b.goals.book_words = Some(1000);
-        assert_eq!(words_per_day(&b, "2027-06-01", 0), None);
-        b.goals.deadline = Some("2027-06-03".into());
-        assert_eq!(words_per_day(&b, "2027-06-01", 0), Some(334));
-        assert_eq!(words_per_day(&b, "2027-06-03", 400), Some(600));
-        assert_eq!(words_per_day(&b, "2027-06-03", 5000), Some(0));
-        assert_eq!(words_per_day(&b, "2027-06-04", 0), None);
-        assert_eq!(words_per_day(&b, "2026-06-04", 0), Some(3));
+        assert_eq!(words_per_day(&b, b.first(), "2027-06-01", 0), None);
+        let v = b.first();
+        b.node_mut(v).word_goal = Some(1000);
+        assert_eq!(words_per_day(&b, b.first(), "2027-06-01", 0), None);
+        b.volume_mut(v).deadline = Some("2027-06-03".into());
+        assert_eq!(words_per_day(&b, b.first(), "2027-06-01", 0), Some(334));
+        assert_eq!(words_per_day(&b, b.first(), "2027-06-03", 400), Some(600));
+        assert_eq!(words_per_day(&b, b.first(), "2027-06-03", 5000), Some(0));
+        assert_eq!(words_per_day(&b, b.first(), "2027-06-04", 0), None);
+        assert_eq!(words_per_day(&b, b.first(), "2026-06-04", 0), Some(3));
     }
 
     #[test]
@@ -115,12 +116,13 @@ mod tests {
     #[test]
     fn broken_dates_do_no_harm() {
         let mut b = wrote(&["", "2027-02-30", "gestern", "2027-02-28"]);
-        b.goals =
-            crate::Goals { book_words: Some(9), deadline: Some("30 Haziran".into()), ..Default::default() };
-        assert_eq!(words_per_day(&b, "2027-02-28", 0), None);
+        let v = b.first();
+        b.node_mut(v).word_goal = Some(9);
+        b.volume_mut(v).deadline = Some("30 Haziran".into());
+        assert_eq!(words_per_day(&b, b.first(), "2027-02-28", 0), None);
         for broken in ["", "2027-02-30", "99999-01-01"] {
             assert_eq!((streak(&b, broken), last_days(&b, broken, 3)), (0, vec![]));
-            assert_eq!(words_per_day(&b, broken, 0), None);
+            assert_eq!(words_per_day(&b, b.first(), broken, 0), None);
         }
         assert_eq!(streak(&b, "2027-02-28"), 1);
         assert_eq!(last_days(&b, "-9999-01-02", 50).len(), 0);

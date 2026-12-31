@@ -268,15 +268,15 @@ mod tests {
     #[test]
     fn headings_run_over_their_scenes() {
         let mut b = Book::new("", "", Language::Turkish);
-        let first = b.roots()[0];
+        let first = b.children(b.first())[0];
         b.node_mut(first).title = "Prolog".into();
-        let part = b.add_node(None, 1, NodeKind::Part, "").unwrap();
+        let part = b.add_node(b.first(), 1, NodeKind::Part, "").unwrap();
         for i in 0..2 {
-            let c = b.add_node(Some(part), i, NodeKind::Chapter, "").unwrap();
-            b.add_node(Some(c), 0, NodeKind::Scene, "").unwrap();
-            b.add_node(Some(c), 1, NodeKind::Scene, "").unwrap();
+            let c = b.add_node(part, i, NodeKind::Chapter, "").unwrap();
+            b.add_node(c, 0, NodeKind::Scene, "").unwrap();
+            b.add_node(c, 1, NodeKind::Scene, "").unwrap();
         }
-        b.add_node(Some(part), 2, NodeKind::Scene, "").unwrap();
+        b.add_node(part, 2, NodeKind::Scene, "").unwrap();
         for (i, when) in ["", "Kış", " Kış", "", "Kış"].iter().enumerate() {
             let id = b.scenes()[i];
             b.node_mut(id).when = (*when).into();

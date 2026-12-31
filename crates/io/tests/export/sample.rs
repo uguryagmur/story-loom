@@ -47,7 +47,9 @@ pub fn rich_book(language: Language) -> Book {
         done,
         comment(say("Tarihi kontrol et.\nİkinci satır.", "Check the date.\nSecond line."), true),
     );
-    b.info = Info {
+    let v = b.first();
+    let volume = b.volume_mut(v);
+    volume.info = Info {
         subtitle: say("Bir yolculuk romanı", "A novel of one journey").into(),
         series: say("Gece Üçlemesi, Kitap 2", "The Night Trilogy, Book 2").into(),
         publisher: say("Deniz Yayınları", "Harbour Press").into(),
@@ -58,18 +60,19 @@ pub fn rich_book(language: Language) -> Book {
         )
         .into(),
         cover: Some(cover),
-        ..b.info
+        ..volume.info.clone()
     };
-    b.matter.copyright = say(
+    volume.matter.copyright = say(
         "© 2027 Işıl Yılmaz\n\nTüm hakları saklıdır.\nISBN 978-0-306-40615-7",
         "© 2027 Ada Marlowe\n\nAll rights reserved.\nISBN 978-0-306-40615-7",
     )
     .into();
-    b.matter.dedication = say("Anneme", "For my mother").into();
-    b.matter.epigraph =
+    volume.matter.dedication = say("Anneme", "For my mother").into();
+    volume.matter.epigraph =
         say("Her yol eve çıkar.\n— Eski bir söz", "Every road leads home.\n— An old saying").into();
-    b.matter.acknowledgements = say("Teşekkürler, herkese.", "Thank you, everyone.").into();
-    b.matter.about_author = say("Işıl Yılmaz İstanbul'da yaşıyor.", "Ada Marlowe lives in Portland.").into();
+    volume.matter.acknowledgements = say("Teşekkürler, herkese.", "Thank you, everyone.").into();
+    volume.matter.about_author =
+        say("Işıl Yılmaz İstanbul'da yaşıyor.", "Ada Marlowe lives in Portland.").into();
 
     let long = say(
         "Tren istasyona girdiğinde saat üçü geçiyordu. Işıl pencereye yaslandı, buğulu camın ardında peronun sarı \
@@ -79,9 +82,9 @@ pub fn rich_book(language: Language) -> Book {
          yellow lights of the platform through the misted glass. Nobody got off and nobody got on; only the wind \
          dragged old newspapers along the rails. She took the letter from her pocket and read it once more.",
     );
-    let first = b.roots()[0];
-    let part = b.add_node(None, 0, NodeKind::Part, say("Kış", "Winter")).unwrap();
-    b.move_node(first, Some(part), 0).unwrap();
+    let first = b.children(b.first())[0];
+    let part = b.add_node(b.first(), 0, NodeKind::Part, say("Kış", "Winter")).unwrap();
+    b.move_node(first, part, 0).unwrap();
     b.node_mut(first).title = say("Mektup", "The Letter").into();
 
     let mut styles = Para::default();
@@ -120,7 +123,7 @@ pub fn rich_book(language: Language) -> Book {
     let scene = b.scenes()[0];
     b.node_mut(scene).text = text;
 
-    let scene = b.add_node(Some(first), 1, NodeKind::Scene, "").unwrap();
+    let scene = b.add_node(first, 1, NodeKind::Scene, "").unwrap();
     b.node_mut(scene).text = vec![
         Para::of(ParaKind::Heading(1), say("Yolcu listesi", "The passengers")),
         Para::plain(long),
@@ -135,8 +138,8 @@ pub fn rich_book(language: Language) -> Book {
         Para::plain(long),
     ]
     .into();
-    let second = b.add_node(Some(part), 1, NodeKind::Chapter, "").unwrap();
-    let scene = b.add_node(Some(second), 0, NodeKind::Scene, "").unwrap();
+    let second = b.add_node(part, 1, NodeKind::Chapter, "").unwrap();
+    let scene = b.add_node(second, 0, NodeKind::Scene, "").unwrap();
     b.node_mut(scene).text = long.into();
     b.check();
     b

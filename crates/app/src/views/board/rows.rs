@@ -346,7 +346,7 @@ mod tests {
             if !d.stays {
                 b.move_node(id[i], d.parent, d.index).unwrap();
             }
-            b.children(Some(id[1])).to_vec()
+            b.children(id[1]).to_vec()
         };
         assert_eq!(moved(8, 3.0), [id[2], id[8], id[3], id[4]], "right after a0");
         assert_eq!(moved(4, 3.0), [id[2], id[3], id[4]], "stays, although a1 is between");
@@ -388,7 +388,7 @@ mod tests {
         t.format(t.start()..t.end(), |f| f.comment = Some(note));
         let copy = duplicate(&mut b, ids[2]).unwrap();
         b.check();
-        assert_eq!(b.children(Some(ids[1]))[1], copy);
+        assert_eq!(b.children(ids[1])[1], copy);
         let new = b.node(copy).text.para(0).marks[0].format.comment.unwrap();
         assert_ne!(new, note);
         assert_eq!(b.comments[&new], b.comments[&note]);

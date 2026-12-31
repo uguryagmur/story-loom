@@ -4,7 +4,7 @@ mod style;
 use super::{Parts, escape, pack, title_of};
 use crate::{Edition, IoError, SectionKind};
 use body::Body;
-use loom_core::{Book, CommentId, Language, lang};
+use loom_core::{Book, CommentId, Language, NodeId, lang};
 use std::fmt::Write;
 use style::Layout;
 
@@ -24,8 +24,8 @@ const W: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/20
 const RELATION: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const TYPE: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml";
 
-pub fn docx(book: &Book, style: DocxStyle) -> Result<Vec<u8>, IoError> {
-    let mut edition = Edition::of(book);
+pub fn docx(book: &Book, volume: NodeId, style: DocxStyle) -> Result<Vec<u8>, IoError> {
+    let mut edition = Edition::of(book, volume);
     if style == DocxStyle::Manuscript {
         use SectionKind::*;
         edition.sections.retain(|s| !matches!(s.kind, Title | Copyright | Contents));
@@ -39,12 +39,12 @@ pub fn docx(book: &Book, style: DocxStyle) -> Result<Vec<u8>, IoError> {
     };
     let mut body = Body::new(book, &layout);
     if style == DocxStyle::Manuscript {
-        front_page(book, &edition, &layout, &mut body);
+        front_page(&edition, &layout, &mut body);
     }
     body.sections(&edition);
 
     let (edge, edge_style, tag, before_number) = match style {
-        DocxStyle::Manuscript => ("header", "Header", "w:hdr", running_head(book)),
+        DocxStyle::Manuscript => ("header", "Header", "w:hdr", running_head(&edition)),
         DocxStyle::Reading => ("footer", "Footer", "w:ftr", String::new()),
     };
     let edge_xml = format!(
@@ -84,7 +84,7 @@ pub fn docx(book: &Book, style: DocxStyle) -> Result<Vec<u8>, IoError> {
     add("rIdNumbering", "numbering", "numbering", &office("numbering"), layout.numbering(body.lists));
     add("rIdEdge", edge, edge, &office(edge), edge_xml);
     if !body.comments.is_empty() {
-        let (comments, extended) = comments(book, &body.comments);
+        let (comments, extended) = comments(book, &edition, &body.comments);
         add("rIdComments", "comments", "comments", &office("comments"), comments);
         let relation = "http://schemas.microsoft.com/office/2011/relationships/commentsExtended";
         add("rIdCommentsExtended", "commentsExtended", "commentsExtended", relation, extended);
@@ -114,29 +114,29 @@ pub fn docx(book: &Book, style: DocxStyle) -> Result<Vec<u8>, IoError> {
     let mut all: Parts = vec![
         ("[Content_Types].xml".into(), types.into_bytes().into()),
         ("_rels/.rels".into(), relationships(&root).into()),
-        ("docProps/core.xml".into(), properties(book, &layout).into_bytes().into()),
+        ("docProps/core.xml".into(), properties(&edition, &layout).into_bytes().into()),
         ("word/_rels/document.xml.rels".into(), relationships(&relations).into()),
     ];
     all.append(&mut parts);
     pack(&all)
 }
 
-fn properties(book: &Book, layout: &Layout) -> String {
+fn properties(edition: &Edition, layout: &Layout) -> String {
     format!(
         "{HEAD}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" \
          xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>{}</dc:title><dc:creator>{}</dc:creator>\
          <dc:language>{}</dc:language></cp:coreProperties>",
-        escape(title_of(book)),
-        escape(book.info.author.trim()),
+        escape(title_of(edition)),
+        escape(edition.info.author.trim()),
         layout.code(),
     )
 }
 
 /// Contact details and word count at the top, title and author in the middle.
-fn front_page(book: &Book, edition: &Edition, layout: &Layout, body: &mut Body) {
-    let turkish = book.language == Language::Turkish;
-    let author = book.info.author.trim();
-    let contact = match book.info.contact.trim() {
+fn front_page(edition: &Edition, layout: &Layout, body: &mut Body) {
+    let turkish = edition.language == Language::Turkish;
+    let author = edition.info.author.trim();
+    let contact = match edition.info.contact.trim() {
         "" => author,
         contact => contact,
     };
@@ -155,8 +155,8 @@ fn front_page(book: &Book, edition: &Edition, layout: &Layout, body: &mut Body) 
     }
     // One line of contact details is about 276 twips high.
     let before = (layout.text_height() / 2).saturating_sub(700 + lines * 276).max(480);
-    body.line("Title", Some(before), title_of(book));
-    let subtitle = book.info.subtitle.trim();
+    body.line("Title", Some(before), title_of(edition));
+    let subtitle = edition.info.subtitle.trim();
     if !subtitle.is_empty() {
         body.line("Subtitle", None, subtitle);
     }
@@ -189,8 +189,8 @@ fn thousands(n: usize, mark: char) -> String {
 }
 
 /// "Yılmaz / GECE TRENİ / ", before the page number.
-fn running_head(book: &Book) -> String {
-    let title = title_of(book);
+fn running_head(edition: &Edition) -> String {
+    let title = title_of(edition);
     let title = title.split_once(':').map_or(title, |(main, _)| main).trim();
     let mut short = String::new();
     for word in title.split_whitespace() {
@@ -202,8 +202,8 @@ fn running_head(book: &Book) -> String {
         }
         short.push_str(word);
     }
-    let surname = book.info.author.split_whitespace().next_back().unwrap_or_default();
-    [surname, &lang::upper(book.language, &short)]
+    let surname = edition.info.author.split_whitespace().next_back().unwrap_or_default();
+    [surname, &lang::upper(edition.language, &short)]
         .iter()
         .filter(|s| !s.is_empty())
         .map(|s| format!("{s} / "))
@@ -211,8 +211,8 @@ fn running_head(book: &Book) -> String {
 }
 
 /// The comments, and the part in which Word keeps whether they are resolved.
-fn comments(book: &Book, ids: &[CommentId]) -> (String, String) {
-    let author = match (book.info.author.trim(), book.language) {
+fn comments(book: &Book, edition: &Edition, ids: &[CommentId]) -> (String, String) {
+    let author = match (edition.info.author.trim(), edition.language) {
         ("", Language::Turkish) => "Yazar",
         ("", _) => "Author",
         (author, _) => author,
@@ -288,10 +288,10 @@ mod tests {
     fn header_with_a_short_title() {
         let mut b =
             Book::new("The Long Way Home from the Sea: A Novel", "Ada  Lovelace", Language::EnglishUs);
-        assert_eq!(running_head(&b), "Lovelace / THE LONG WAY HOME FROM / ");
-        b.info.author.clear();
-        b.info.title.clear();
-        assert_eq!(running_head(&b), "UNTITLED / ");
+        let head = |b: &Book| running_head(&Edition::of(b, b.first()));
+        assert_eq!(head(&b), "Lovelace / THE LONG WAY HOME FROM / ");
+        b.volume_mut(b.first()).info = Default::default();
+        assert_eq!(head(&b), "UNTITLED / ");
     }
 
     #[test]

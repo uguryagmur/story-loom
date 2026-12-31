@@ -44,6 +44,8 @@ pub enum Language {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum NodeKind {
+    /// A book of the series. Its title is in [`Volume::info`], not in [`Node::title`].
+    Volume,
     Part,
     Chapter,
     #[default]
@@ -273,12 +275,34 @@ pub struct Snapshot {
     pub scenes: Vec<(NodeId, String, Text)>,
 }
 
+/// What belongs to one book of the series. Its word goal is [`Node::word_goal`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Volume {
+    pub info: Info,
+    pub matter: Matter,
+    /// `2027-01-31`
+    pub deadline: Option<String>,
+    /// Its color on the loom; `None` picks one by position.
+    pub color: Option<Rgb>,
+}
+
+/// A note about the story: for all of it, for a stretch of scenes, or for one scene.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoryNote {
+    pub title: String,
+    pub text: String,
+    /// Stands out on the loom.
+    pub important: bool,
+    pub color: Rgb,
+    /// Open on both sides: a general note about the whole story.
+    pub span: Span,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Goals {
-    pub book_words: Option<u32>,
-    /// `2027-06-30`
-    pub deadline: Option<String>,
     pub daily_words: Option<u32>,
     pub session_words: Option<u32>,
 }
@@ -339,9 +363,9 @@ pub enum TextRef {
     /// The notes beside a part, chapter or scene.
     Notes(NodeId),
     Sheet(SheetId),
-    Copyright,
-    Dedication,
-    Epigraph,
-    Acknowledgements,
-    AboutAuthor,
+    Copyright(NodeId),
+    Dedication(NodeId),
+    Epigraph(NodeId),
+    Acknowledgements(NodeId),
+    AboutAuthor(NodeId),
 }

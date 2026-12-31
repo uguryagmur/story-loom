@@ -1,6 +1,7 @@
 use super::super::{escape, title_of};
 use super::{Epub, cover_file, file, image_file};
 use crate::SectionKind;
+use loom_core::NodeId;
 use std::fmt::Write;
 
 struct Entry {
@@ -11,7 +12,7 @@ struct Entry {
 
 impl Epub<'_> {
     pub fn package(&self, now: &str) -> String {
-        let info = &self.book.info;
+        let info = &self.edition.info;
         let isbn = isbn(&info.isbn);
         let mut o = String::from(
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -23,7 +24,7 @@ impl Epub<'_> {
         if isbn.is_some() {
             o.push_str("<meta refines=\"#book-id\" property=\"identifier-type\" scheme=\"onix:codelist5\">15</meta>\n");
         }
-        _ = writeln!(o, "<dc:title id=\"title\">{}</dc:title>", escape(title_of(self.book)));
+        _ = writeln!(o, "<dc:title id=\"title\">{}</dc:title>", escape(title_of(&self.edition)));
         o.push_str("<meta refines=\"#title\" property=\"title-type\">main</meta>\n");
         let subtitle = info.subtitle.trim();
         if !subtitle.is_empty() {
@@ -121,9 +122,13 @@ impl Epub<'_> {
 
     /// The ISBN, or an identifier that stays the same for the life of the book.
     fn id(&self) -> String {
-        let info = &self.book.info;
+        let info = &self.edition.info;
         let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-        let uid = &words(&self.book.uid);
+        let mut uid = words(&self.book.uid);
+        // Each book of a series is a publication of its own; the oldest one keeps the plain name.
+        if self.edition.volume != NodeId(1) {
+            uid = format!("{uid}-{}", self.edition.volume.0);
+        }
         if let Some(isbn) = isbn(&info.isbn) {
             return format!("urn:isbn:{isbn}");
         }
@@ -133,7 +138,7 @@ impl Epub<'_> {
                 _ => c.is_ascii_hexdigit(),
             });
         match uid.as_str() {
-            "" => words(&format!("storyloom-{}-{}", title_of(self.book), info.author)),
+            "" => words(&format!("storyloom-{}-{}", title_of(&self.edition), info.author)),
             _ if is_uuid => format!("urn:uuid:{uid}"),
             _ => format!("storyloom-{uid}"),
         }
@@ -155,7 +160,7 @@ impl Epub<'_> {
         }
         if top.is_empty() {
             let file = file(self.start());
-            top.push(Entry { heading: title_of(self.book).into(), file, children: vec![] });
+            top.push(Entry { heading: title_of(&self.edition).into(), file, children: vec![] });
         }
         top
     }
@@ -226,7 +231,7 @@ impl Epub<'_> {
 "#,
             self.lang.code,
             escape(&self.id()),
-            escape(title_of(self.book))
+            escape(title_of(&self.edition))
         );
         points(&mut o, &entries, &mut 0);
         o.push_str("</navMap>\n</ncx>\n");

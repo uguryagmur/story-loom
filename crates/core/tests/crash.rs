@@ -18,7 +18,7 @@ const PASSWORD: &str = "şifre";
 
 /// Every scene holds the number of the version, so that a mixture of two would be seen.
 fn set_version(book: &mut Book, version: u64) {
-    book.info.title = version.to_string();
+    book.title = version.to_string();
     for scene in book.scenes() {
         book.node_mut(scene).text = Text::from(format!("{version} yağmur ").repeat(300).as_str());
     }
@@ -29,7 +29,7 @@ fn set_version(book: &mut Book, version: u64) {
 
 fn version(book: &Book) -> u64 {
     book.check();
-    let version = book.info.title.parse().unwrap();
+    let version = book.title.parse().unwrap();
     let mut expected = book.clone();
     set_version(&mut expected, version);
     assert!(*book == expected, "the book mixes two versions");
@@ -55,9 +55,9 @@ fn survives(password: Option<&str>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Kitabım.loom");
     let mut book = Book::new("", "", Language::Turkish);
-    let chapter: NodeId = book.roots()[0];
+    let chapter: NodeId = book.children(book.first())[0];
     for _ in 0..20 {
-        book.add_node(Some(chapter), 0, NodeKind::Scene, "").unwrap();
+        book.add_node(chapter, 0, NodeKind::Scene, "").unwrap();
     }
     book.add_asset("map", "image/png", [].into());
     set_version(&mut book, 0);

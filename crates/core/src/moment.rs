@@ -61,9 +61,9 @@ mod tests {
 
     fn book() -> (Book, Vec<NodeId>) {
         let mut b = Book::new("", "", Language::Turkish);
-        let chapter = b.roots()[0];
+        let chapter = b.children(b.first())[0];
         for _ in 0..3 {
-            b.add_node(Some(chapter), usize::MAX, NodeKind::Scene, "").unwrap();
+            b.add_node(chapter, usize::MAX, NodeKind::Scene, "").unwrap();
         }
         let scenes = b.scenes();
         (b, scenes)

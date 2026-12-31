@@ -10,7 +10,7 @@ pub use epub::epub;
 pub use pdf::{PaperSize, PdfOptions, PdfTheme, pdf};
 pub use plain::{markdown, text};
 
-use crate::IoError;
+use crate::{IoError, edition::Edition};
 use loom_core::{AssetId, Book, Format, Language, Para};
 use std::{
     borrow::Cow,
@@ -39,8 +39,8 @@ fn runs(p: &Para, notes: bool) -> Vec<(Format, &str)> {
 }
 
 /// The title of the book for places that cannot stay empty.
-fn title_of(book: &Book) -> &str {
-    match (book.info.title.trim(), book.language) {
+fn title_of(edition: &Edition) -> &str {
+    match (edition.info.title.trim(), edition.language) {
         ("", Language::Turkish) => "Adsız",
         ("", _) => "Untitled",
         (title, _) => title,

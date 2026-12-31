@@ -14,11 +14,11 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 fn sample() -> Book {
     let mut b = Book::new("Kış Güneşi", "Işıl Çağlar", Language::Turkish);
     b.uid = "0123456789abcdef".into();
-    let chapter = b.roots()[0];
+    let chapter = b.children(b.first())[0];
     let first = b.scenes()[0];
-    let second = b.add_node(Some(chapter), 1, NodeKind::Scene, "İkinci 👩‍🚀").unwrap();
-    let gone = b.add_node(None, 1, NodeKind::Chapter, "çöp").unwrap();
-    b.add_node(Some(gone), 0, NodeKind::Scene, "gone").unwrap();
+    let second = b.add_node(chapter, 1, NodeKind::Scene, "İkinci 👩‍🚀").unwrap();
+    let gone = b.add_node(b.first(), 1, NodeKind::Chapter, "çöp").unwrap();
+    b.add_node(gone, 0, NodeKind::Scene, "gone").unwrap();
     b.trash_node(gone);
     b.move_in_story(second, 0);
     let image = b.add_asset("Ev.png", "image/png", vec![7; 300].into());
@@ -71,7 +71,8 @@ fn sample() -> Book {
 
 fn retitled(title: &str) -> Book {
     let mut b = sample();
-    b.info.title = title.into();
+    let first = b.first();
+    b.volume_mut(first).info.title = title.into();
     b
 }
 
@@ -113,7 +114,7 @@ fn new_file(key: Option<Key>) -> (TempDir, PathBuf, BookFile) {
 }
 
 fn title(path: &Path, password: Option<&str>) -> String {
-    BookFile::open(path, password).unwrap().1.info.title
+    BookFile::open(path, password).unwrap().1.name().to_owned()
 }
 
 // --- format ------------------------------------------------------------------------------
@@ -172,10 +173,13 @@ fn newer_books_are_recognised() {
 
 #[test]
 fn a_broken_structure_is_refused() {
-    let chapter = |b: &Value| b["roots"][0].to_string();
-    let cases: [fn(&mut Value, &str); 7] = [
-        |b, _| b["roots"] = json!([]),
-        |b, _| b["roots"].as_array_mut().unwrap().push(999.into()),
+    let chapter = |b: &Value| b["nodes"][b["shelf"][0].to_string()]["children"][0].to_string();
+    let cases: [fn(&mut Value, &str); 10] = [
+        |b, _| b["shelf"] = json!([]),
+        |b, c| b["shelf"] = json!([c.parse::<u64>().unwrap()]),
+        |b, c| b["shelf"].as_array_mut().unwrap().push(c.parse::<u64>().unwrap().into()),
+        |b, _| b["volumes"] = json!({}),
+        |b, _| b["shelf"].as_array_mut().unwrap().push(999.into()),
         |b, _| b["story"] = json!([]),
         |b, _| b["story"][0] = b["story"][1].clone(),
         |b, c| b["trash"] = b["nodes"][c]["children"].clone(),
@@ -204,22 +208,25 @@ fn harmless_damage_is_mended() {
         let book = edited(|j| j["book"]["uid"] = uid.into()).unwrap();
         assert!(is_safe_uid(&book.uid) && book.uid != uid);
     }
+    fn matter(j: &mut Value) -> &mut Value {
+        j["book"]["volumes"].as_object_mut().unwrap().values_mut().next().unwrap().get_mut("matter").unwrap()
+    }
     let book = edited(|j| {
         let bold = |start: u64, end: u64| json!({ "start": start, "end": end, "style": 1 });
-        j["book"]["matter"]["epigraph"] = json!([
+        matter(j)["epigraph"] = json!([
             { "text": "a\nşb", "marks": [bold(3, 99), bold(0, 1), bold(0, 4), { "start": 4, "end": 5 }] },
             { "text": "words", "kind": "SceneBreak" },
             { "text": "h", "kind": { "Heading": 200 } },
         ]);
-        j["book"]["matter"]["dedication"] = json!([]);
+        matter(j)["dedication"] = json!([]);
         j["book"]["structure"]["beats"][0]["at"] = 1e300.into();
     })
     .unwrap();
-    let text = &book.matter.epigraph;
+    let text = &book.volume(book.first()).matter.epigraph;
     text.check();
     assert_eq!(text.plain(), "a şb\nwords\nh");
     assert_eq!((text.para(1).kind, text.para(2).kind), (ParaKind::Body, ParaKind::Heading(3)));
-    assert_eq!(book.matter.dedication, Text::default());
+    assert_eq!(book.volume(book.first()).matter.dedication, Text::default());
     assert_eq!(book.structure.unwrap().beats[0].at, 0.0);
 }
 

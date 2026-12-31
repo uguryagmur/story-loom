@@ -22,7 +22,7 @@ impl Epub<'_> {
 
     pub fn cover_page(&self) -> String {
         let Some((_, image)) = &self.cover else { return String::new() };
-        let alt = format!("{}: {}", self.lang.cover, title_of(self.book));
+        let alt = format!("{}: {}", self.lang.cover, title_of(&self.edition));
         let body = format!(
             "<section class=\"cover\" epub:type=\"cover\"><img src=\"{}\" alt=\"{}\"/></section>\n",
             cover_file(image),
@@ -65,12 +65,12 @@ impl Epub<'_> {
         self.paras(&mut body, &s.paras);
         body.push_str("</section>\n");
         let heading = s.heading();
-        self.page(if heading.is_empty() { title_of(self.book) } else { &heading }, matter, &body)
+        self.page(if heading.is_empty() { title_of(&self.edition) } else { &heading }, matter, &body)
     }
 
     fn title_page(&self, out: &mut String) {
-        let info = &self.book.info;
-        _ = writeln!(out, "<h1 epub:type=\"title\">{}</h1>", escape(title_of(self.book)));
+        let info = &self.edition.info;
+        _ = writeln!(out, "<h1 epub:type=\"title\">{}</h1>", escape(title_of(&self.edition)));
         let lines = [
             ("subtitle", &info.subtitle),
             ("series", &info.series),

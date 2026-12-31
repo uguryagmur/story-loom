@@ -133,7 +133,7 @@ impl Press<'_> {
             sheet.marks.push(Mark { x: 0.0, y: self.page.line(self.page.lines + 1), ink: Ink::Line(line) });
         }
         if sheet.headed {
-            let info = &self.book.info;
+            let info = &self.edition.info;
             let author = Some(info.author.trim()).filter(|a| !a.is_empty() && !right_page);
             let line = place(self.shortened(self.design.running_head(), author.unwrap_or(info.title.trim())));
             let y = self.page.first - 2.0 * self.page.leading;
@@ -215,7 +215,7 @@ impl Press<'_> {
 
     /// The half title, an empty page and the title page.
     fn titles(&self, out: &mut Vec<Sheet>) {
-        let info = &self.book.info;
+        let info = &self.edition.info;
         let align = self.design.heading_align();
         let title = info.title.trim();
         let top = self.page.lines / 5;
@@ -690,7 +690,7 @@ mod tests {
     use loom_core::NodeKind;
 
     fn made(book: &Book, options: &PdfOptions) -> Layout {
-        let edition = Edition::of(book);
+        let edition = Edition::of(book, book.first());
         let fonts = Fonts::new(edition.language).unwrap();
         lay_out(book, &edition, &Design::new(options).unwrap(), &fonts).unwrap()
     }
@@ -701,10 +701,10 @@ mod tests {
     /// Chapters of a few pages each with a break after every tenth paragraph.
     fn book(chapters: usize, paras: usize) -> Book {
         let mut b = Book::new("Title", "Author", Language::EnglishUs);
-        b.trash_node(b.roots()[0]);
+        b.trash_node(b.children(b.first())[0]);
         for c in 0..chapters {
-            let id = b.add_node(None, usize::MAX, NodeKind::Chapter, "Heading").unwrap();
-            let scene = b.add_node(Some(id), 0, NodeKind::Scene, "").unwrap();
+            let id = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "Heading").unwrap();
+            let scene = b.add_node(id, 0, NodeKind::Scene, "").unwrap();
             let para = |i: usize| match i % 10 {
                 9 => Para::of(ParaKind::SceneBreak, ""),
                 _ => Para::plain("some quiet words ".repeat(3 + (i * 7 + c) % 23)),
@@ -772,7 +772,8 @@ mod tests {
     #[test]
     fn a_long_title_in_large_letters_keeps_its_page() {
         let mut b = book(1, 3);
-        b.info.title = "A Very Long Title About Clocks and Kitchens and Other Extraordinary Things".into();
+        b.volume_mut(b.first()).info.title =
+            "A Very Long Title About Clocks and Kitchens and Other Extraordinary Things".into();
         let options = PdfOptions { paper: PaperSize::ALL[3], font_size: 20.0, ..PdfOptions::default() };
         let layout = made(&b, &options);
         assert!(texts(&layout.sheets[2]).contains(&"Author".into()));

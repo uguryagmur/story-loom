@@ -9,7 +9,7 @@ mod para;
 mod picture;
 
 use crate::{Edition, IoError};
-use loom_core::Book;
+use loom_core::{Book, NodeId};
 
 /// Width and height in points (1/72 inch).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,11 +55,11 @@ impl Default for PdfOptions {
 
 /// A print-ready book: mirrored margins, chapters on right-hand pages, page numbers, running
 /// heads, hyphenation in the language of the book, embedded fonts.
-pub fn pdf(book: &Book, options: &PdfOptions) -> Result<Vec<u8>, IoError> {
-    let edition = Edition::of(book);
+pub fn pdf(book: &Book, volume: NodeId, options: &PdfOptions) -> Result<Vec<u8>, IoError> {
+    let edition = Edition::of(book, volume);
     let design = design::Design::new(options)?;
     let fonts = fonts::Fonts::new(edition.language)
         .ok_or_else(|| IoError::Failed("the fonts of the program are damaged".into()))?;
     let layout = layout::lay_out(book, &edition, &design, &fonts)?;
-    draw::write(layout, &fonts, &book.info)
+    draw::write(layout, &fonts, &edition.info)
 }
