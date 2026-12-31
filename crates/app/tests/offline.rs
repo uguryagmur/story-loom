@@ -99,7 +99,7 @@ mod real_program {
     /// A screen in memory; its name is what `DISPLAY` needs.
     fn screen() -> Option<(Running, String)> {
         let mut xvfb = Command::new("Xvfb");
-        xvfb.args(["-displayfd", "1", "-screen", "0", "1280x820x24"]);
+        xvfb.args(["-displayfd", "1", "-noreset", "-screen", "0", "1280x820x24"]);
         let started = xvfb.stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         if started.as_ref().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
             return None;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts StoryLoom with a long novel, as a double click on the file does, and checks that it
-# opens it, finds its dictionaries and keeps running. Needs a screen.
+# opens it, finds its dictionaries and keeps running. Needs a screen (Xvfb with -noreset).
 #
 #     packaging/linux/smoke.sh <program or AppImage>...
 set -euo pipefail
