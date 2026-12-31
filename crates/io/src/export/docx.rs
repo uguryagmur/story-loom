@@ -250,7 +250,9 @@ fn said(edition: &Edition, c: &Comment, quote: &str) -> String {
     let change = match c.from.as_ref().and_then(|from| from.change.as_ref()) {
         None => String::new(),
         Some(Edit::Inserted) => own.inserted.into(),
-        Some(Edit::Deleted(text)) => own.deleted.replace("{text}", text),
+        Some(Edit::Deleted(text) | Edit::DeletedBefore(text) | Edit::Replaced(text)) => {
+            own.deleted.replace("{text}", text)
+        }
     };
     let lines = [&quote, &change, &c.text];
     lines.into_iter().filter(|l| !l.trim().is_empty()).map(|l| &**l).collect::<Vec<_>>().join("\n")
