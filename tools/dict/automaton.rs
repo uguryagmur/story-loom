@@ -23,51 +23,192 @@ struct Graph {
 
 /// `words` must be sorted by their letters and free of repeats.
 pub fn build<'a>(words: impl Iterator<Item = &'a str>) -> Vec<u8> {
-    write(&minimal(words))
+    let mut builder = Builder::default();
+    let root = builder.words(words);
+    builder.finish(root)
 }
 
-fn minimal<'a>(words: impl Iterator<Item = &'a str>) -> Graph {
-    let mut nodes = vec![vec![]];
-    let mut seen: HashMap<Vec<Edge>, u32> = HashMap::from([(vec![], LEAF)]);
-    let mut freeze = |edges: Vec<Edge>| {
-        *seen.entry(edges).or_insert_with_key(|edges| {
-            nodes.push(edges.clone());
-            nodes.len() as u32 - 1
-        })
-    };
-    // The nodes along the last word; their last edge still points nowhere.
-    let mut open: Vec<Vec<Edge>> = vec![vec![]];
-    let mut last: Vec<char> = vec![];
-    for word in words {
-        let word: Vec<char> = word.chars().collect();
-        assert!(last < word, "not sorted: {word:?}");
-        let same = last.iter().zip(&word).take_while(|(a, b)| a == b).count();
-        close(&mut open, same, &mut freeze);
-        for &letter in &word[same..] {
-            open.last_mut().unwrap().push(Edge { letter, word: false, to: LEAF });
-            open.push(vec![]);
-        }
-        open[word.len() - 1].last_mut().unwrap().word = true;
-        last = word;
+/// Makes one automaton of many: words can share an automaton of endings without being written out.
+pub struct Builder {
+    nodes: Vec<Vec<Edge>>,
+    seen: HashMap<Vec<Edge>, u32>,
+    merged: HashMap<(u32, u32), u32>,
+}
+
+impl Default for Builder {
+    fn default() -> Self {
+        Self { nodes: vec![vec![]], seen: HashMap::from([(vec![], LEAF)]), merged: HashMap::new() }
     }
-    close(&mut open, 0, &mut freeze);
-    let root = freeze(open.pop().unwrap());
-    Graph { nodes, root }
 }
 
-fn close(open: &mut Vec<Vec<Edge>>, keep: usize, freeze: &mut impl FnMut(Vec<Edge>) -> u32) {
+impl Builder {
+    fn freeze(&mut self, edges: Vec<Edge>) -> u32 {
+        *self.seen.entry(edges).or_insert_with_key(|edges| {
+            self.nodes.push(edges.clone());
+            self.nodes.len() as u32 - 1
+        })
+    }
+
+    /// The node with all words of both.
+    pub fn merge(&mut self, a: u32, b: u32) -> u32 {
+        let (a, b) = (a.min(b), a.max(b));
+        if a == b || a == LEAF {
+            return b;
+        }
+        if let Some(&known) = self.merged.get(&(a, b)) {
+            return known;
+        }
+        let mut edges = self.nodes[a as usize].clone();
+        for new in self.nodes[b as usize].clone() {
+            match edges.binary_search_by_key(&new.letter, |e| e.letter) {
+                Ok(at) => {
+                    edges[at].word |= new.word;
+                    edges[at].to = self.merge(edges[at].to, new.to);
+                }
+                Err(at) => edges.insert(at, new),
+            }
+        }
+        let node = self.freeze(edges);
+        self.merged.insert((a, b), node);
+        node
+    }
+
+    /// `words` must be sorted by their letters and free of repeats.
+    pub fn words<'a>(&mut self, words: impl Iterator<Item = &'a str>) -> u32 {
+        // The nodes along the last word; their last edge still points nowhere.
+        let mut open: Vec<Vec<Edge>> = vec![vec![]];
+        let mut last: Vec<char> = vec![];
+        for word in words {
+            let word: Vec<char> = word.chars().collect();
+            assert!(last < word, "not sorted: {word:?}");
+            let same = extend(self, &mut open, &last, &word);
+            assert!(same < word.len());
+            open[word.len() - 1].last_mut().unwrap().word = true;
+            last = word;
+        }
+        close(self, &mut open, 0);
+        self.freeze(open.pop().unwrap())
+    }
+
+    /// All words made of a beginning and one of the endings in the node beside it. A beginning may
+    /// come several times. An ending without letters is told by the flag.
+    pub fn join<'a>(&mut self, sorted: impl Iterator<Item = (&'a str, bool, u32)>) -> u32 {
+        let mut open: Vec<Vec<Edge>> = vec![vec![]];
+        let mut endings: Vec<u32> = vec![LEAF];
+        let mut last: Vec<char> = vec![];
+        let shut = |all: &mut Self, open: &mut Vec<Vec<Edge>>, endings: &mut Vec<u32>, keep: usize| {
+            while open.len() > keep + 1 {
+                let node = all.freeze(open.pop().unwrap());
+                let to = all.merge(node, endings.pop().unwrap());
+                open.last_mut().unwrap().last_mut().unwrap().to = to;
+            }
+        };
+        for (start, word, node) in sorted {
+            let start: Vec<char> = start.chars().collect();
+            assert!(last <= start, "not sorted: {start:?}");
+            let same = last.iter().zip(&start).take_while(|(a, b)| a == b).count();
+            shut(self, &mut open, &mut endings, same);
+            for &letter in &start[same..] {
+                open.last_mut().unwrap().push(Edge { letter, word: false, to: LEAF });
+                open.push(vec![]);
+                endings.push(LEAF);
+            }
+            if word && !start.is_empty() {
+                open[start.len() - 1].last_mut().unwrap().word = true;
+            }
+            let top = endings.last_mut().unwrap();
+            *top = self.merge(*top, node);
+            last = start;
+        }
+        shut(self, &mut open, &mut endings, 0);
+        let node = self.freeze(open.pop().unwrap());
+        self.merge(node, endings[0])
+    }
+
+    /// Whether the word is in the automaton of a node.
+    pub fn has(&self, node: u32, word: &str) -> bool {
+        let mut at = node;
+        let mut ends = false;
+        for c in word.chars() {
+            let edges = &self.nodes[at as usize];
+            let Ok(i) = edges.binary_search_by_key(&c, |e| e.letter) else { return false };
+            (at, ends) = (edges[i].to, edges[i].word);
+        }
+        ends
+    }
+
+    /// The words of a node, shortest beginnings first.
+    pub fn each(&self, node: u32, say: &mut impl FnMut(&str)) {
+        fn walk(all: &Builder, node: u32, word: &mut String, say: &mut impl FnMut(&str)) {
+            for edge in &all.nodes[node as usize] {
+                word.push(edge.letter);
+                if edge.word {
+                    say(word);
+                }
+                walk(all, edge.to, word, say);
+                word.pop();
+            }
+        }
+        walk(self, node, &mut String::new(), say);
+    }
+
+    /// The file with the words of a node.
+    pub fn finish(self, root: u32) -> Vec<u8> {
+        drop((self.seen, self.merged));
+        write(&reachable(&self.nodes, root))
+    }
+}
+
+/// Without the nodes that were only needed on the way.
+fn reachable(nodes: &[Vec<Edge>], root: u32) -> Graph {
+    let mut place = vec![u32::MAX; nodes.len()];
+    place[LEAF as usize] = LEAF;
+    let mut todo = vec![root];
+    while let Some(node) = todo.pop() {
+        if place[node as usize] == u32::MAX {
+            place[node as usize] = 0;
+            todo.extend(nodes[node as usize].iter().map(|e| e.to));
+        }
+    }
+    let mut kept = vec![vec![]];
+    for (edges, place) in nodes.iter().zip(&mut place).skip(1).filter(|(_, place)| **place == 0) {
+        *place = kept.len() as u32;
+        kept.push(edges.clone());
+    }
+    for edge in kept.iter_mut().flatten() {
+        edge.to = place[edge.to as usize];
+    }
+    Graph { nodes: kept, root: place[root as usize] }
+}
+
+/// Closes what the last word had more than this one and opens its other letters.
+fn extend(all: &mut Builder, open: &mut Vec<Vec<Edge>>, last: &[char], word: &[char]) -> usize {
+    let same = last.iter().zip(word).take_while(|(a, b)| a == b).count();
+    close(all, open, same);
+    for &letter in &word[same..] {
+        open.last_mut().unwrap().push(Edge { letter, word: false, to: LEAF });
+        open.push(vec![]);
+    }
+    same
+}
+
+fn close(all: &mut Builder, open: &mut Vec<Vec<Edge>>, keep: usize) {
     while open.len() > keep + 1 {
-        let to = freeze(open.pop().unwrap());
+        let to = all.freeze(open.pop().unwrap());
         open.last_mut().unwrap().last_mut().unwrap().to = to;
     }
 }
+
+/// From here on an address needs 4 bytes.
+const LONG: usize = 0x5f << 16;
 
 /// Bytes of an address.
 fn width(address: usize) -> usize {
     match address {
         0..0x80 => 1,
         0x80..0x2000 => 2,
-        _ => 3,
+        0x2000..LONG => 3,
+        _ => 4,
     }
 }
 
@@ -128,13 +269,13 @@ fn write(graph: &Graph) -> Vec<u8> {
             }
         }
         if !changed {
-            assert!(at < 96 << 16, "too large for 3 byte addresses");
+            assert!(at < 1 << 24, "too large for 4 byte addresses");
             break;
         }
     }
 
     let mut out = b"LDW1".to_vec();
-    out.push(labels.len() as u8);
+    out.push(u8::try_from(labels.len()).expect("at most 255 different letters"));
     for &c in &labels {
         out.extend((c as u32).to_le_bytes());
     }
@@ -158,7 +299,8 @@ fn write(graph: &Graph) -> Vec<u8> {
                 (true, _) => {}
                 (_, 1) => out.push(to as u8),
                 (_, 2) => out.extend([0x80 + (to >> 8) as u8, to as u8]),
-                _ => out.extend([0xa0 + (to >> 16) as u8, (to >> 8) as u8, to as u8]),
+                (_, 3) => out.extend([0xa0 + (to >> 16) as u8, (to >> 8) as u8, to as u8]),
+                _ => out.extend([0xff, (to >> 16) as u8, (to >> 8) as u8, to as u8]),
             }
         }
     }

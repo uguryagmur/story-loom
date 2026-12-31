@@ -3,12 +3,16 @@
 //! The file starts with `b"LDW1"`, the number of labels, the labels (u32 each, little endian)
 //! and the address of the first node (u32). A node is a list of edges. An edge is one byte
 //! (bits 0-4 label, 5 last edge of the node, 6 a word ends here, 7 the target follows directly),
-//! then the label if it is above 30 (bits hold 31), then the address of the target in 1 to 3
+//! then the label if it is above 30 (bits hold 31), then the address of the target in 1 to 4
 //! bytes unless bit 7 is set. Address 0 is the end. `tools/dict` writes these files.
+//!
+//! What is read behind the end of the file is an empty node, so that a wrong file finds no words
+//! and does no harm.
 
-#[derive(Clone, Copy)]
+use std::borrow::Cow;
+
 pub struct Dawg {
-    data: &'static [u8],
+    data: Cow<'static, [u8]>,
     labels: usize,
     ascii: [u8; 128],
 }
@@ -18,6 +22,8 @@ pub type Node = u32;
 pub const END: Node = 0;
 const NO_LABEL: u8 = u8::MAX;
 const HEAD: usize = 5;
+/// The bit of the last edge of a node.
+const LAST: u8 = 32;
 
 #[derive(Clone, Copy)]
 pub struct Edge {
@@ -33,20 +39,29 @@ pub struct Edges<'a> {
 }
 
 impl Dawg {
-    pub fn new(data: &'static [u8]) -> Self {
-        debug_assert!(data.starts_with(b"LDW1"));
-        let mut dawg = Self { data, labels: data[4] as usize, ascii: [NO_LABEL; 128] };
+    /// None if this is no such file.
+    pub fn new(data: impl Into<Cow<'static, [u8]>>) -> Option<Self> {
+        let data = data.into();
+        let labels = *data.strip_prefix(b"LDW1")?.first()? as usize;
+        let mut dawg = Self { data, labels, ascii: [NO_LABEL; 128] };
         for i in 0..dawg.labels {
             let letter = dawg.letter_at(i) as usize;
             if let Some(slot) = dawg.ascii.get_mut(letter) {
                 *slot = i as u8;
             }
         }
-        dawg
+        Some(dawg)
     }
 
+    pub fn size(&self) -> usize {
+        self.data.len()
+    }
+
+    fn byte(&self, at: usize) -> u8 {
+        self.data.get(at).copied().unwrap_or(LAST)
+    }
     fn u32_at(&self, at: usize) -> u32 {
-        u32::from_le_bytes([self.data[at], self.data[at + 1], self.data[at + 2], self.data[at + 3]])
+        u32::from_le_bytes([0, 1, 2, 3].map(|i| self.byte(at + i)))
     }
 
     fn letter_at(&self, label: usize) -> u32 {
@@ -97,34 +112,28 @@ impl Iterator for Edges<'_> {
         if self.at == END as usize {
             return None;
         }
-        let data = self.dawg.data;
-        let head = data[self.at];
-        self.at += 1;
+        let mut next = || {
+            let byte = self.dawg.byte(self.at);
+            self.at += 1;
+            byte
+        };
+        let head = next();
         let mut label = head & 31;
         if label == 31 {
-            label = data[self.at];
-            self.at += 1;
+            label = next();
         }
         let to = if head & 128 != 0 {
             self.at
         } else {
-            let first = data[self.at] as usize;
-            match first {
-                0..0x80 => {
-                    self.at += 1;
-                    first
-                }
-                0x80..0xa0 => {
-                    self.at += 2;
-                    (first - 0x80) << 8 | data[self.at - 1] as usize
-                }
-                _ => {
-                    self.at += 3;
-                    (first - 0xa0) << 16 | (data[self.at - 2] as usize) << 8 | data[self.at - 1] as usize
-                }
-            }
+            let (first, more) = match next() {
+                first @ 0..0x80 => (first, 0),
+                first @ 0x80..0xa0 => (first - 0x80, 1),
+                0xff => (0, 3),
+                first => (first - 0xa0, 2),
+            };
+            (0..more).fold(first as usize, |to, _| to << 8 | next() as usize)
         };
-        if head & 32 != 0 {
+        if head & LAST != 0 {
             self.at = END as usize;
         }
         Some(Edge { label, word: head & 64 != 0, to: to as Node })

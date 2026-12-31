@@ -34,12 +34,16 @@ pub struct Marks {
     /// `u`: only American, `k`: only British spelling.
     american: bool,
     british: bool,
-    /// `!`: a common misspelling, even if the endings would fit (simdi: sim + di).
-    never: bool,
+    /// `!`: a common misspelling, even if the endings (simdi: sim + di) or the parts would fit.
+    pub never: bool,
     /// `x`: a word not to be suggested.
     pub taboo: bool,
     /// `1` to `4`: how common the word is.
     pub common: u8,
+    /// `b`, `m`, `e`: the word can begin a compound, stand in the middle or end it.
+    pub begins: bool,
+    pub middle: bool,
+    pub ends: bool,
 }
 
 impl Marks {
@@ -81,7 +85,12 @@ impl Lexicon {
             Language::Turkish => include_bytes!("../data/tr.dawg"),
             _ => include_bytes!("../data/en.dawg"),
         };
-        Self { lang, words: Dawg::new(data) }
+        Self { lang, words: Dawg::new(data).expect("a dictionary of ours") }
+    }
+
+    /// The dictionary of any other language, from its unpacked file.
+    pub fn read(lang: Language, data: Vec<u8>) -> Option<Self> {
+        Some(Self { lang, words: Dawg::new(data)? })
     }
 
     pub fn contains(&self, word: impl IntoIterator<Item = char>) -> bool {
@@ -97,7 +106,7 @@ impl Lexicon {
         match self.lang {
             Language::EnglishUs => !marks.british,
             Language::EnglishUk => !marks.american,
-            _ => true,
+            _ => !marks.never,
         }
     }
 
@@ -123,6 +132,9 @@ impl Lexicon {
                 'k' => marks.british = true,
                 '!' => marks.never = true,
                 'x' => marks.taboo = true,
+                'b' => marks.begins = true,
+                'm' => marks.middle = true,
+                'e' => marks.ends = true,
                 c => marks.common = c.to_digit(10).unwrap_or(0) as u8,
             }
         }
@@ -186,6 +198,23 @@ impl Lexicon {
             }
         }
         false
+    }
+
+    /// Where the words begin that need a capital.
+    pub fn names(&self) -> Option<Node> {
+        self.words.step(self.words.root(), NAME).map(|edge| edge.to)
+    }
+
+    /// Checks a word of a language with a dictionary file. `lower` is the same in lower case.
+    pub fn accepts_as_written(&self, raw: &[char], lower: &[char]) -> bool {
+        match Shape::of(raw) {
+            Shape::Mixed => self.contains(raw.iter().copied()),
+            Shape::Lower => self.contains(lower.iter().copied()),
+            _ => {
+                self.contains(lower.iter().copied())
+                    || self.name_edge(lower.iter().copied()).is_some_and(|e| self.is_word(e))
+            }
+        }
     }
 
     fn name_edge(&self, name: impl Iterator<Item = char>) -> Option<Edge> {

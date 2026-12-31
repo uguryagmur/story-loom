@@ -1,6 +1,7 @@
-//! The letters of both languages: lower case, composed accents, vowels.
+//! The letters of the languages: lower case, composed accents, vowels.
 
-use loom_core::Language;
+use loom_core::{Language, Script};
+use unicode_normalization::UnicodeNormalization;
 
 /// Lower case letter by letter; Turkish pairs I/ı and İ/i.
 pub fn lower_char(lang: Language, c: char) -> char {
@@ -41,6 +42,46 @@ pub fn letters(word: &str) -> Vec<char> {
         }
     }
     out
+}
+
+/// The letters of a word as the dictionary of the language has them: Korean syllables taken apart
+/// into their letters, Arabic without vowel signs, Cyrillic without the marks of stress.
+pub fn spelled(lang: Language, word: &str) -> Vec<char> {
+    let script = lang.script();
+    if matches!(lang, Language::Turkish | Language::EnglishUs | Language::EnglishUk) {
+        return letters(word);
+    }
+    let mut out: Vec<char> = Vec::with_capacity(word.len());
+    let mut add = |c: char| match c {
+        '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' => {}
+        '\u{300}'..='\u{36f}' if script != Script::Latin => {}
+        '\u{610}'..='\u{61a}' | '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{6d6}'..='\u{6ed}' => {}
+        'ٱ' => out.push('ا'),
+        // Romanian on older keyboards.
+        'ş' if lang == Language::Romanian => out.push('ș'),
+        'ţ' if lang == Language::Romanian => out.push('ț'),
+        'Ş' if lang == Language::Romanian => out.push('Ș'),
+        'Ţ' if lang == Language::Romanian => out.push('Ț'),
+        // Dutch has a character for both letters, which hardly anybody writes.
+        'ĳ' => out.extend(['i', 'j']),
+        'Ĳ' => out.extend(['I', 'J']),
+        _ if is_apostrophe(c) => out.push('\''),
+        _ => out.push(c),
+    };
+    match script {
+        Script::Hangul => word.nfd().for_each(&mut add),
+        _ if word.is_ascii() => word.chars().for_each(&mut add),
+        _ => word.nfc().for_each(&mut add),
+    }
+    out
+}
+
+/// What the author sees of letters made by [`spelled`].
+pub fn written(lang: Language, letters: impl IntoIterator<Item = char>) -> String {
+    match lang.script() {
+        Script::Hangul => letters.into_iter().nfc().collect(),
+        _ => letters.into_iter().collect(),
+    }
 }
 
 fn compose(base: char, mark: char) -> char {
@@ -87,7 +128,20 @@ pub fn is_vowel(c: char) -> bool {
     matches!(c, 'a' | 'e' | 'ı' | 'i' | 'o' | 'ö' | 'u' | 'ü' | 'â' | 'î' | 'û')
 }
 
-/// Letters of other scripts are not ours to judge.
+/// Whether the letter is one of the script of the language. Others are not ours to judge.
+pub fn is_own(lang: Language, c: char) -> bool {
+    match lang.script() {
+        Script::Latin => c.is_alphabetic() && is_latin(c),
+        Script::Cyrillic => matches!(c, '\u{400}'..='\u{52f}'),
+        Script::Greek => c.is_alphabetic() && matches!(c, '\u{370}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}'),
+        Script::Arabic => c.is_alphabetic() && matches!(c, '\u{620}'..='\u{6ff}'),
+        Script::Devanagari => matches!(c, '\u{900}'..='\u{963}' | '\u{971}'..='\u{97f}'),
+        Script::Hangul => matches!(c, '\u{1100}'..='\u{11ff}'),
+        Script::Japanese | Script::Chinese => false,
+    }
+}
+
+/// Latin letters.
 pub fn is_latin(c: char) -> bool {
     c.is_ascii() || matches!(c, '\u{c0}'..='\u{24f}' | '\u{1e00}'..='\u{1eff}')
 }

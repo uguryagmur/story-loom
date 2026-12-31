@@ -1,0 +1,38 @@
+#!/bin/sh
+# Fetches the Hunspell dictionaries of the other languages into a folder, as UTF-8.
+# Usage: sources.sh <folder>
+set -eu
+mkdir -p "$1"
+cd "$1"
+libreoffice=https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630
+
+fetch() { # <code> <path> [<encoding>]
+    for end in aff dic; do
+        curl -fsSL "$libreoffice/$2.$end" | iconv -f "${3:-UTF-8}" -t UTF-8 > "$1.$end"
+    done
+}
+fetch ar ar/ar
+fetch cs cs_CZ/cs_CZ
+fetch de de/de_DE_frami ISO-8859-1
+fetch el el_GR/el_GR ISO-8859-7
+fetch es es/es_ES
+fetch es-AR es/es_AR
+fetch es-MX es/es_MX
+fetch fr fr_FR/dictionaries/fr
+fetch hi hi_IN/hi_IN
+fetch id id/id_ID ISO-8859-1
+fetch it it_IT/it_IT
+fetch ko ko_KR/ko_KR
+fetch nb no/nb_NO
+fetch nl nl_NL/nl_NL
+fetch pl pl_PL/pl_PL ISO-8859-2
+fetch pt pt_BR/pt_BR
+fetch ro ro/ro_RO
+fetch ru ru_RU/ru_RU
+fetch sv sv_SE/dictionaries/sv_SE
+fetch uk uk_UA/uk_UA
+fetch vi vi/vi_VN
+
+curl -fsSL -o fi.xpi https://github.com/fginter/hunspell-fi/releases/download/0.2/fi-spell-0.2.xpi
+unzip -p fi.xpi dictionaries/fi_FI/fi_FI.aff > fi.aff
+unzip -p fi.xpi dictionaries/fi_FI/fi_FI.dic > fi.dic

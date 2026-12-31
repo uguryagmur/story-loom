@@ -39,8 +39,10 @@ use loom_core::{Book, NodeId, Place, TextRef};
 use prompts::Prompt;
 use std::{
     collections::BTreeSet,
+    fs,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::PathBuf,
+    thread,
 };
 
 pub struct App {
@@ -87,6 +89,10 @@ impl App {
             i18n::set(language);
         }
         theme::install_fonts(ctx);
+        if let Some(file) = std::env::var_os("STORYLOOM_CHECK") {
+            // The tests of the packages look there whether the dictionaries came along.
+            thread::spawn(move || fs::write(file, loom_spell::survey()));
+        }
         let look = Job::start(ctx, None, jobs::missing(&prefs)).harmless();
         Self {
             stored: prefs.clone(),
@@ -142,6 +148,8 @@ impl App {
 
     /// A new language of the menus takes effect in the next frame.
     fn apply_language(&mut self, ctx: &Context) {
+        // A new book starts in it.
+        self.prefs.language = i18n::language();
         let Some(language) = self.prefs.interface.filter(|l| *l != i18n::language()) else { return };
         i18n::set(language);
         // The other screens keep names in the old language until the book changes.
@@ -219,9 +227,8 @@ impl App {
         if ask {
             self.prompt = Some(Prompt::for_problem(session.problem.as_ref()));
         }
-        // The language can also change by undo.
-        if session.speller.language() != session.book.language {
-            session.speller = loom_spell::Speller::new(session.book.language);
+        let window = ctx.clone();
+        if session.spell(move || window.request_repaint()) {
             ctx.request_repaint();
         }
         if let Some(request) = self.dialogs.request.take() {

@@ -1,6 +1,9 @@
-//! Makes the dictionaries in `crates/spell/data`. How to run it: `tools/dict/README.md`.
+//! Makes the dictionaries in `crates/spell/data` and `assets/dictionaries`. How to run it:
+//! `tools/dict/README.md`.
 
 mod automaton;
+mod compile;
+mod hunspell;
 #[allow(dead_code)]
 #[path = "../../crates/spell/src/letters.rs"]
 mod letters;
@@ -10,11 +13,15 @@ mod sha256;
 mod suffix;
 mod turkish;
 
+use compile::Lists;
+use flate2::{Compression, write::GzEncoder};
 use letters::lower_char;
 use loom_core::Language;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::sync::Mutex;
+use std::{env, fs, thread};
 
 const SOURCES: &[(&str, &str)] = &[
     ("tr_TR.aff", "a04a227b2ee45574000b876a1afa982e3436d49ebb97a7a796ddc5ec0cc8191b"),
@@ -25,8 +32,106 @@ const SOURCES: &[(&str, &str)] = &[
     ("en_GB-large.dic", "4a174235eb36947496f495815b2a04019fd45818b035b84a2368bedc45bacf5d"),
 ];
 
+/// The other languages: the check sums of `<code>.aff` and `<code>.dic`, see `sources.sh`.
+#[rustfmt::skip]
+const WORLD: &[(&str, &str, &str)] = &[
+    ("ar", "cec30b8621001e49618feb05aec1984c5fcfbf7d2ec309901d5cbf66585217a3", "2a3e5367f61c1583734db9d66734f5603e6be5c2d227cf5c5cd7e4ca586e34fe"),
+    ("cs", "7ecb20620ecd46ebd9c36f3f33e69dd4eda385cba5b2bb4e6bc396d910e297f7", "d8e8c88c006fdae72dac8c85df11b0c99a773e05a4ab0fcbe92244876668ca74"),
+    ("de", "92a065618a3870ad34b7f3a715f9ef8949060e1c52cbe1e0a4f8f99021d7de7e", "98ebd2e9ff49dcac16316acaa47763768b25c378e66e8f6e5843138fe1482843"),
+    ("el", "b0ef37afa39404fc3893583c2494dd4a84dba05edef76768654ad888e8676964", "f08daefb302600beb1b345e4fd77f4ecf6617aa080a72efe6ae7eec0ad5b2ac7"),
+    ("es", "e73a9bf8e1383f4986a5dc9e2fbed49371c0c61f511c626d15586bd433c1cad9", "6975dddec3d5d2c676069537bc67b4b5f786c65c5d4cf6703a82acf779ac9ec1"),
+    ("fi", "027d87effa5c4c629e912d22e052d68fba450bd2849401f5459a3da09b86723d", "7015bf1eba98f52f29428117687e08d657ffc189c13960734ff3083d572c98db"),
+    ("fr", "c176610cd5dc4846806a65ddd029f422d87978bf58f224aa44222662a16a2de5", "b78a868e31dd6e373b6c3217969afb898a9acde828a5e7ef97308da42218c88c"),
+    ("hi", "3ab96772dc3d1cdbec4141798efb8b7a091b92c9acbeb5dfd3c4998a5c508302", "1e01f962a02638ef73e3f8de3c44bfd854f7059d31c9fa96cff0b73a2840f9d9"),
+    ("id", "c625d5b237a489c452cf1f9c666600103e8093667dff89e7030a24217995dc79", "968accd36169e7e28d09b267974196db0a2c28049d7237aa55dcf3f2cc657123"),
+    ("it", "951afaa19272f13555b8823e8bcf9ccf78f8fe1a07835bdfb912ab3e4d537c2b", "bae1e3501dcd2a923669592493b3fde6c02aae7c7aab83bf5e5b49077e73dd64"),
+    ("ko", "43a984d8f1e2309490b69cfde31832d217a0b31164c67661e293efc096083688", "14117a72811ed6a083ed374ceb728b0846a689da6f4dbfe0a84d3b3bce124e80"),
+    ("nb", "b9e828538222b3580d8adb4660d5bae9bc1fbe42e7c21fd3e01970efed96b4f8", "aadaf9ea6b437b4edada54a2084e1c8dc00029addc6dfb4e15637f8e798dacc1"),
+    ("nl", "f0233d4f721f4661cf5f4d05ed2739549322bf3b6b66764b55a38257e1e16e6f", "bc28af45307700a9927ad5719184da44dfd7eed4f707b8c1477f6d8a21b586a6"),
+    ("pl", "d2f263bf764d16e586d2dab327c6cf1f29d2a0e6f4064a9bdd8db8987b8a2289", "e85533bd3f4dc4d34f59aa34fb7279e29f1d74a73b65b430fb594883bfd8c0af"),
+    ("pt", "21d8ad2a769a60e17e2b5ea4ef11d4d593a58b9e2a82d642ef82d6a4c5523865", "a38bfb26b68ece2834e79fe83e48d5792652970ace12db89d1b9674bf9933183"),
+    ("ro", "0c83a02f0ac5202c068e60e1aef5ce99e13d7f6c92ae8e68ca8b9e06829edfd1", "c26a9356f598a0ae89e7be650f6bdd9ba70acce66b41d7ab14c0c68639b6ed33"),
+    ("ru", "38ce7d4af78e211e9bafe4bf7e3d6a2c420591136cb738ec6648f8fdf6524cd7", "f6047416a0204adbecf3a451b874ec8a97ee37e2cbc714466ef04d8dbcc0d6fc"),
+    ("sv", "97fc1a3cd998f62ba48366ac13398b919a17e991cb69115fa60bb861093406b9", "bd44b19cd8c061fb1d2504dc676adc3a68d41a866c99d10c8163fc396049fcad"),
+    ("uk", "2219dd15e9802adebc45722c60943b1472640260491af38dd3e43b07e75585e6", "2e5a9e67be63bdb089b3459addb5d71113319d13768e277bcae20f3cc1ad5a93"),
+    ("vi", "b58b31ba3cfbf1c5a3730f2cceb8652604180770020f291d2cf6c6fecc9721f4", "21d59c8385d2ac8d708bc5dfe83b62753d7769a8b2c9c38d319ce5c57bfba0c7"),
+];
+/// The Spanish of America, with its vos and its own words, goes into the same file as that of Spain.
+#[rustfmt::skip]
+const AMERICA: &[(&str, &str, &str)] = &[
+    ("es-AR", "e9a96514295f8664db270d024c345700ccb9410a384eb71aec0fe5f0931d8c70", "4fe3e193425bb3841ee218d36a9fc95d85b8daa8909363bdbba55a2f9f4e3d1d"),
+    ("es-MX", "d966cb748e4a688ed75ec84b50c0835ac438e5325ee4fce703a093794f9cba7e", "44ce35af220962c68f97962776639bef271f7d90a85ba924b539a36e33315f82"),
+];
+const AT_ONCE: usize = 4;
+
+/// These sources do not say what compounds are made of: how many words of the list a part has to
+/// begin, and how many to end.
+fn compounds(code: &str) -> Option<(u32, u32)> {
+    match code {
+        "nb" => Some((30, 15)),
+        "fi" => Some((20, 5)),
+        _ => None,
+    }
+}
+
 fn main() {
-    let downloads = PathBuf::from(env::args().nth(1).expect("usage: build-dict <folder with the downloads>"));
+    let mut arguments = env::args().skip(1);
+    let usage = "usage: build-dict <folder with the downloads> [<code of a language> …]";
+    let downloads = PathBuf::from(arguments.next().expect(usage));
+    let only: Vec<String> = arguments.collect();
+    if only.is_empty() {
+        at_home(&downloads);
+    }
+    let wanted = |code: &str| only.is_empty() || only.iter().any(|o| o == code);
+    let todo: Vec<_> = WORLD.iter().filter(|(code, ..)| wanted(code)).collect();
+    let todo = Mutex::new(todo.into_iter());
+    thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| {
+                loop {
+                    let next = todo.lock().unwrap().next();
+                    let Some(&(code, aff, dic)) = next else { break };
+                    abroad(&downloads, code, [("aff", aff), ("dic", dic)]);
+                }
+            });
+        }
+    });
+}
+
+fn verified(downloads: &Path, code: &str, end: &str, sum: &str) -> String {
+    let name = format!("{code}.{end}");
+    let bytes = fs::read(downloads.join(&name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(sha256::hex(&bytes), sum, "{name} is not the expected version");
+    String::from_utf8(bytes).unwrap()
+}
+
+/// Makes the file of a language that is not Turkish or English.
+fn abroad(downloads: &Path, code: &str, files: [(&str, &str); 2]) {
+    let language = Language::ALL.into_iter().find(|l| l.code() == code).expect("a language of ours");
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/dict");
+    let [aff, dic] = files.map(|(end, sum)| verified(downloads, code, end, sum));
+    let list = |kind: &str| fs::read_to_string(here.join(format!("{code}-{kind}.txt"))).unwrap_or_default();
+    let clean = |word: &str| letters::spelled(language, word).into_iter().collect();
+    let mut sources = vec![hunspell::Hunspell::new(&aff, &dic, &clean)];
+    if language == Language::Spanish {
+        sources.extend(AMERICA.iter().map(|(code, aff, dic)| {
+            let [aff, dic] =
+                [("aff", aff), ("dic", dic)].map(|(end, sum)| verified(downloads, code, end, sum));
+            hunspell::Hunspell::new(&aff, &dic, &clean)
+        }));
+    }
+    let (extra, reject, common) = (list("extra"), list("reject"), list("common"));
+    let lists = Lists { extra: &extra, reject: &reject, common: &common, compounds: compounds(code) };
+    let bytes = compile::compile(language, &sources, &lists);
+    let mut file = GzEncoder::new(vec![], Compression::best());
+    file.write_all(&bytes).unwrap();
+    let packed = file.finish().unwrap();
+    let path = here.join(format!("../../assets/dictionaries/{code}.dawg.gz"));
+    println!("{code}: {} bytes, {} packed", bytes.len(), packed.len());
+    fs::write(path, packed).unwrap();
+}
+
+fn at_home(downloads: &Path) {
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/dict");
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
     let source = |name: &str| {
@@ -37,7 +142,7 @@ fn main() {
     };
     let list = |name: &str| fs::read_to_string(here.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
 
-    std::thread::scope(|scope| {
+    thread::scope(|scope| {
         scope.spawn(|| {
             let words = turkish(&source("tr_TR.aff"), &source("tr_TR.dic"), &list);
             save(&data.join("tr.dawg"), &words);

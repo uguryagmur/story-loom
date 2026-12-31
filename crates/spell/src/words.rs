@@ -81,9 +81,12 @@ fn split(chunk: &str, offset: usize, out: &mut Vec<Vec<Range<usize>>>) {
     }
 }
 
-/// Accents kept apart from their letter, soft hyphens, joiners.
+/// Accents kept apart from their letter, soft hyphens, joiners, the signs of Arabic and Hindi that
+/// are no letters.
 fn is_invisible(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36f}' | '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}')
+        || matches!(c, '\u{610}'..='\u{61a}' | '\u{64b}'..='\u{65f}' | '\u{6d6}'..='\u{6ed}')
+        || matches!(c, '\u{93c}' | '\u{94d}' | '\u{951}'..='\u{954}')
 }
 
 fn is_link(chunk: &str) -> bool {

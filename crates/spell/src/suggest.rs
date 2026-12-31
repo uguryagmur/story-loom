@@ -1,30 +1,31 @@
 //! Corrections for a misspelled word.
 
-use crate::Speller;
 use crate::dawg::Node;
+use crate::grammar;
+use crate::home::Home;
 use crate::letters::{is_apostrophe, is_vowel, letters, lower_char, upper_char};
-use crate::lexicon::{Lexicon, MARK, NAME};
+use crate::lexicon::{Lexicon, MARK, Marks, NAME};
 use crate::suffix::{Before, State, fits};
 use crate::words::Shape;
 use loom_core::Language;
 
 /// Costs: a whole edit is 4, likelier slips are cheaper.
-type Cost = u8;
-const EDIT: Cost = 4;
-const SWAP: Cost = 3;
-const DOUBLE: Cost = 2;
+pub type Cost = u8;
+pub const EDIT: Cost = 4;
+pub const SWAP: Cost = 3;
+pub const DOUBLE: Cost = 2;
 /// A Turkish letter typed without its dot or tail, a forgotten apostrophe.
-const SLIP: Cost = 1;
+pub const SLIP: Cost = 1;
 const TOO_FAR: Cost = 100;
 
-struct Found {
+pub struct Found {
     /// Small is good.
-    score: i32,
-    letters: Vec<char>,
-    name: bool,
+    pub score: i32,
+    pub letters: Vec<char>,
+    pub name: bool,
 }
 
-impl Speller {
+impl Home {
     /// Up to `max` corrections, best first, in the letter case of the word.
     pub fn suggest(&self, word: &str, max: usize) -> Vec<String> {
         let raw = letters(word);
@@ -161,23 +162,45 @@ fn noun_ending(stem: &[char], ending: &[char]) -> Option<Vec<char>> {
     best_ending(ending, &|e| fits(State::Noun, Before::of(stem), e))
 }
 
-fn score(cost: Cost, common: u8) -> i32 {
+pub fn score(cost: Cost, common: u8) -> i32 {
     3 * i32::from(cost) - 2 * i32::from(common)
 }
 
+/// A part of a compound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Begin,
+    Middle,
+    End,
+}
+impl Part {
+    pub fn fits(self, marks: Marks) -> bool {
+        match self {
+            Self::Begin => marks.begins,
+            Self::Middle => marks.middle,
+            Self::End => marks.ends,
+        }
+    }
+}
+
 /// Walks the dictionary and the table of edit distances together.
-struct Search<'a> {
+pub struct Search<'a> {
     lexicon: &'a Lexicon,
     word: &'a [char],
-    limit: Cost,
+    pub limit: Cost,
     path: Vec<char>,
     /// One row of the table for each letter of the path, and one before them.
     rows: Vec<Cost>,
-    found: Vec<Found>,
+    pub found: Vec<Found>,
+    /// Only words that can be this part of a compound.
+    pub part: Option<Part>,
+    /// Turkish or English.
+    at_home: bool,
+    changes: Vec<(char, Vec<Cost>)>,
 }
 
 impl<'a> Search<'a> {
-    fn new(lexicon: &'a Lexicon, word: &'a [char]) -> Self {
+    pub fn new(lexicon: &'a Lexicon, word: &'a [char]) -> Self {
         let mut first: Vec<Cost> = vec![0];
         for i in 0..word.len() {
             first.push(first[i].saturating_add(extra(word, i)).min(TOO_FAR));
@@ -187,21 +210,33 @@ impl<'a> Search<'a> {
             4..=5 => EDIT + DOUBLE,
             _ => 2 * EDIT,
         };
-        Self { lexicon, word, limit, path: vec![], rows: first, found: vec![] }
+        let at_home =
+            matches!(lexicon.language(), Language::Turkish | Language::EnglishUs | Language::EnglishUk);
+        Self {
+            lexicon,
+            word,
+            limit,
+            path: vec![],
+            rows: first,
+            found: vec![],
+            part: None,
+            at_home,
+            changes: vec![],
+        }
     }
 
-    fn visit(&mut self, node: Node, names: bool) {
+    pub fn visit(&mut self, node: Node, names: bool) {
         let lexicon = self.lexicon;
         let width = self.word.len() + 1;
         for edge in lexicon.words.edges(node) {
             let letter = lexicon.words.letter(edge);
-            if letter == MARK || letter == NAME || letter.is_uppercase() {
+            if matches!(letter, MARK | NAME) || letter.is_uppercase() {
                 continue;
             }
             let closest = self.push(letter);
             if closest <= self.limit {
                 let cost = self.rows[self.rows.len() - 1];
-                if edge.word && cost <= self.limit {
+                if (edge.word || self.part.is_some()) && cost <= self.limit {
                     self.add(cost, edge.to, names);
                 }
                 if lexicon.language() == Language::Turkish && !names && self.path.len() > 1 {
@@ -225,15 +260,18 @@ impl<'a> Search<'a> {
             _ if letter == '\'' => SLIP,
             Some(last) if last == letter => DOUBLE,
             // klavuz, traş, geliyorm
-            Some(last) if !is_vowel(last) && matches!(letter, 'ı' | 'i' | 'u' | 'ü') => SWAP,
+            Some(last) if self.at_home && !is_vowel(last) && matches!(letter, 'ı' | 'i' | 'u' | 'ü') => {
+                SWAP
+            }
             _ => EDIT,
         };
+        let changes = self.changes(letter);
         let mut left = self.rows[above].saturating_add(missing).min(TOO_FAR);
         let mut closest = left;
         self.rows.push(left);
         for j in 1..width {
             let typed = self.word[j - 1];
-            let mut cost = (self.rows[above + j - 1] + change(letter, typed))
+            let mut cost = (self.rows[above + j - 1] + self.changes[changes].1[j - 1])
                 .min(self.rows[above + j] + missing)
                 .min(left + extra(self.word, j - 1));
             if j > 1 && letter == self.word[j - 2] && last == Some(typed) && letter != typed {
@@ -247,9 +285,23 @@ impl<'a> Search<'a> {
         closest
     }
 
+    /// Where the costs of this letter instead of each one of the word are.
+    fn changes(&mut self, letter: char) -> usize {
+        if let Some(at) = self.changes.iter().position(|(c, _)| *c == letter) {
+            return at;
+        }
+        let lang = self.lexicon.language();
+        let cost = |&typed: &char| {
+            if self.at_home { change(letter, typed) } else { grammar::change(lang, letter, typed) }
+        };
+        self.changes.push((letter, self.word.iter().map(cost).collect()));
+        self.changes.len() - 1
+    }
+
     fn add(&mut self, cost: Cost, node: Node, name: bool) {
         let marks = self.lexicon.marks(node);
-        if marks.taboo || !self.lexicon.allows(marks) {
+        let fits = self.part.is_none_or(|part| part.fits(marks));
+        if marks.taboo || !self.lexicon.allows(marks) || !fits {
             return;
         }
         // Much worse than the best is of no use; this also keeps the search short.
@@ -291,7 +343,7 @@ fn extra(word: &[char], i: usize) -> Cost {
     if i > 0 && word[i] == word[i - 1] { DOUBLE } else { EDIT }
 }
 
-/// The cost of one letter instead of the other.
+/// The same for Turkish and English.
 fn change(a: char, b: char) -> Cost {
     if a == b {
         return 0;

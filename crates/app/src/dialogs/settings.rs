@@ -14,7 +14,8 @@ use crate::{
     widgets,
 };
 use eframe::egui::{text::LayoutJob, *};
-use loom_core::{Language, NodeId, NodeKind, Rgb, lang};
+use loom_core::{NodeId, NodeKind, Rgb, lang};
+use loom_spell::Place;
 use std::path::Path;
 
 /// What the dialog shows about the app and the file of the book.
@@ -73,7 +74,14 @@ fn licence(name: &'static str) -> &'static str {
 }
 const LICENCES: [(&str, &str); 10] = [
     ("StoryLoom", include_str!("../../../../LICENSE")),
-    (DICTIONARIES, include_str!("../../../spell/data/LICENSES.md")),
+    (
+        DICTIONARIES,
+        concat!(
+            include_str!("../../../spell/data/LICENSES.md"),
+            "\n",
+            include_str!("../../../../assets/dictionaries/LICENSES.md"),
+        ),
+    ),
     ("Literata", include_str!("../../../../assets/fonts/OFL-Literata.txt")),
     ("Inter", include_str!("../../../../assets/fonts/OFL-Inter.txt")),
     ("EB Garamond", include_str!("../../../../assets/fonts/OFL-EBGaramond.txt")),
@@ -84,12 +92,19 @@ const LICENCES: [(&str, &str); 10] = [
     ("Lucide icons", include_str!("../../../../assets/fonts/LICENSE-Lucide.txt")),
 ];
 
-/// For the form of a new book, until it has [`widgets::language_menu`].
-pub const LANGUAGES: [(Language, &str, &str); 3] = [
-    (Language::Turkish, "", "Türkçe"),
-    (Language::EnglishUs, "", "English (US)"),
-    (Language::EnglishUk, "", "English (UK)"),
-];
+/// Whether spelling is checked in the language of the book.
+fn spelling(cx: &Cx) -> &'static str {
+    match loom_spell::place(cx.book.language) {
+        Place::Nowhere => {
+            tr("Spelling is not checked in this language: there is no good free dictionary for it.")
+        }
+        _ if cx.speller.is_broken() => {
+            tr("Spelling is not checked: the dictionary is missing or damaged. Install StoryLoom again.")
+        }
+        _ if !cx.prefs.editor.spelling => tr("Spelling is not checked: that is switched off under Writing."),
+        _ => tr("Spelling is checked in this language."),
+    }
+}
 
 impl Settings {
     pub fn ui(&mut self, ctx: &Context, on: &mut On, shell: &Shell) -> bool {
@@ -405,7 +420,9 @@ fn book(ui: &mut Ui, cx: &mut Cx, shell: &Shell) {
         cx.edit("language", |b| b.language = language);
     }
     let note = tr("Used for spelling, quotation marks, sorting and hyphens.");
-    ui.label(widgets::text(note, 12.0, 400.0, t.muted));
+    for note in [note, spelling(cx)] {
+        ui.label(widgets::text(note, 12.0, 400.0, t.muted));
+    }
 
     widgets::section(ui, &t, tr("Password"));
     ui.horizontal(|ui| {

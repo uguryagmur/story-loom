@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Opens books with StoryLoom.app as a double click in the Finder does: one while the app is
-# closed and one while it runs. The list of recent books in its settings tells what it opened.
+# closed and one while it runs. The list of recent books in its settings tells what it opened, and
+# another file whether it has its dictionaries.
 #
 #     packaging/macos/smoke.sh <StoryLoom.app>
 set -euo pipefail
 app=$(cd "$1" && pwd)
 work=$(mktemp -d)
-export STORYLOOM_DATA=$work/data
+export STORYLOOM_DATA=$work/data STORYLOOM_CHECK=$work/dictionaries.txt
 running() { pgrep -f "$app/Contents/MacOS/storyloom" >/dev/null; }
 finish() {
     pkill -f "$app/Contents/MacOS/storyloom" || true
@@ -70,8 +71,9 @@ opened() {
     exit 1
 }
 
-open --env "STORYLOOM_DATA=$STORYLOOM_DATA" -a "$app" "$work/Kış Güneşi.loom"
+open --env "STORYLOOM_DATA=$STORYLOOM_DATA" --env "STORYLOOM_CHECK=$STORYLOOM_CHECK" -a "$app" "$work/Kış Güneşi.loom"
 opened "Kış Güneşi"
+"$(dirname "$0")/../dictionaries.py" "$STORYLOOM_CHECK"
 [ "$(pgrep -f "$app/Contents/MacOS/storyloom" | wc -l)" -eq 1 ]
 open -a "$app" "$work/Işık.loom"
 opened "Işık"

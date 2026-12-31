@@ -18,5 +18,6 @@ Write-Host "installed: $program"
 
 $ran = Start-Process (Join-Path (Split-Path $program) "unins000.exe") $quiet -PassThru -Wait
 if ($ran.ExitCode -ne 0) { throw "Removing ended with $($ran.ExitCode)" }
-if ((Test-Path $program) -or (Test-Path "$classes\$kind")) { throw "StoryLoom is still there after removing it" }
+$dictionaries = Join-Path (Split-Path $program) "dictionaries"
+if ((Test-Path $program) -or (Test-Path $dictionaries) -or (Test-Path "$classes\$kind")) { throw "StoryLoom is still there after removing it" }
 Write-Host "removed"

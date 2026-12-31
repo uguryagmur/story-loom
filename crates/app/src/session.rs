@@ -5,8 +5,12 @@ use loom_core::{
     Book, Counts, History, progress,
     store::{Backups, BookFile, Key, Saver, StoreError},
 };
-use loom_spell::Speller;
-use std::path::PathBuf;
+use loom_spell::{Place, Speller};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{Receiver, channel},
+    thread,
+};
 
 /// Seconds without a change after which the book is saved.
 const PAUSE: f64 = 2.0;
@@ -29,7 +33,11 @@ pub struct Session {
     pub saved: u64,
     pub counts: Counts,
     pub images: Images,
+    /// Marks nothing until its dictionary is there, see [`Session::spell`].
     pub speller: Speller,
+    /// The dictionary on its way, and whether it was asked for.
+    dictionary: Option<Receiver<Speller>>,
+    asked: bool,
     pub nav: Nav,
     /// `None` only in tests and screenshots.
     pub saver: Option<Saver>,
@@ -99,6 +107,8 @@ impl Session {
         let mut counts = Counts::default();
         Self {
             speller: Speller::new(book.language),
+            dictionary: None,
+            asked: false,
             words: counts.total(&book),
             book,
             history: History::default(),
@@ -130,6 +140,32 @@ impl Session {
         let (path, key) = (file.path().to_owned(), file.key.clone());
         let saver = Saver::new(file, backups, notify);
         Self { key, ..Self::new(book, Some(path), Some(saver)) }
+    }
+
+    /// Fits the speller to the language of the book, which can also change by undo. A dictionary
+    /// in a file is read beside the window; `wake` is called from there when it is ready.
+    /// Returns whether the speller is another one now.
+    pub fn spell(&mut self, wake: impl FnOnce() + Send + 'static) -> bool {
+        let language = self.book.language;
+        let changed = self.speller.language() != language;
+        if changed {
+            (self.speller, self.asked) = (Speller::new(language), false);
+        }
+        if !std::mem::replace(&mut self.asked, true) {
+            let is_file = matches!(loom_spell::place(language), Place::File(_));
+            self.dictionary = is_file.then(|| {
+                let (send, receive) = channel();
+                thread::spawn(move || {
+                    // Nobody may wait for it any more.
+                    _ = send.send(Speller::open(language));
+                    wake();
+                });
+                receive
+            });
+        }
+        let Some(ready) = self.dictionary.as_ref().and_then(|d| d.try_recv().ok()) else { return changed };
+        (self.speller, self.dictionary) = (ready, None);
+        true
     }
 
     pub fn unsaved(&self) -> bool {
