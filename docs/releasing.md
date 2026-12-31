@@ -10,6 +10,7 @@ Every push to `release` (normally a merged pull request) whose version in `Cargo
 | `StoryLoom-windows-x64-setup.exe`, `StoryLoom-windows-x64.zip` | Windows 10 and 11 |
 | `StoryLoom-linux-x86_64.deb` | Ubuntu 24.04+, Debian 13+ |
 | `StoryLoom-linux-x86_64.AppImage`, `StoryLoom-linux-x86_64.tar.gz` | Fedora 40+ and any Linux with glibc 2.39+; the second installs for one user |
+| `StoryLoom-source.tar.gz` | the source at the tag, with the originals of the GPL dictionaries, which their licences ask for (`.github/release/source.sh`) |
 | `SHA256SUMS` | checksums of all of them |
 
 The names carry no version, so `releases/latest/download/NAME` always works. The website links there.

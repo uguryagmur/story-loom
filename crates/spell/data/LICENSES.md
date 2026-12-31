@@ -1,7 +1,11 @@
 # Licences of the dictionary data
 
-The files `tr.dawg` and `en.dawg` are made by the converter in `tools/dict` of this repository from the sources
-below. `tools/dict/README.md` says where to download them; the converter checks their SHA-256.
+The files `tr.dawg` and `en.dawg` are made by the converter in `tools/dict` of StoryLoom from the sources below. `tools/dict/README.md` says where to download them; the converter checks their SHA-256.
+
+StoryLoom's part of the source, `tools/dict` with its lists, is in the source of StoryLoom: at
+https://github.com/uguryagmur/story-loom, for version X.Y.Z under the tag `vX.Y.Z`, and as the file
+`StoryLoom-source.tar.gz` at https://github.com/uguryagmur/story-loom/releases/tag/vX.Y.Z (the version is in the
+settings, under About).
 
 | File | Made from | Version | Licence |
 |---|---|---|---|
@@ -15,7 +19,7 @@ below. `tools/dict/README.md` says where to download them; the converter checks 
 
 `tr.dawg` is a modified form of hunspell-tr and stays under the MPL-2.0. Its Source Code Form is `tr_TR.aff` and
 `tr_TR.dic` at the address above (also in https://github.com/LibreOffice/dictionaries, folder `tr_TR`) together with
-the lists and the converter in `tools/dict` of this repository.
+the lists and the converter in `tools/dict` of StoryLoom, whose address is above.
 
 Contributors of hunspell-tr: Ali Safaya, Arda Göktoğan, Deniz Yuret, Emirhan Kurtuluş, Taner Sezer.
 
