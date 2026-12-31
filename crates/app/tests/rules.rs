@@ -73,7 +73,7 @@ fn crates_depend_downwards_only() {
 /// program would have no graphics on macOS and Windows and end at the start; tests do not notice.
 #[test]
 fn there_is_only_one_wgpu() {
-    let lock = fs::read_to_string(root().join("Cargo.lock")).unwrap();
+    let lock = fs::read_to_string(root().join("../Cargo.lock")).unwrap();
     assert_eq!(lock.matches("name = \"wgpu\"\n").count(), 1, "Cargo.toml must name the version egui uses");
 }
 
