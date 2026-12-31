@@ -3,10 +3,14 @@
 use crate::tree::{self, Titled, titles};
 use crate::{
     cx::{Command, Cx, View},
+    editor::{self, NOTE_KEY, SIGN, place::ask, remarks},
     i18n::tr,
     icons, playback,
     theme::ThemeKind,
-    views::publish::books::{Shelved, shelf, spine},
+    views::{
+        publish::books::{Shelved, shelf, spine},
+        write::comments,
+    },
     widgets::{self, line, paint_line, text},
 };
 use eframe::egui::*;
@@ -28,6 +32,12 @@ enum Action {
     Password,
     Theme(ThemeKind),
     Focus,
+    Footnote,
+    Table,
+    NextRemark,
+    PreviousRemark,
+    KeepScene,
+    KeepBook,
     Undo,
     Redo,
 }
@@ -274,6 +284,7 @@ fn entries(cx: &Cx) -> Vec<Entry> {
 
 fn actions(cx: &Cx) -> Vec<Entry> {
     use Action::*;
+    let tracked = tr("accept word tracked##more words to find it by: changes and comments of an editor");
     let key = |key| Some(KeyboardShortcut::new(Modifiers::COMMAND, key));
     let shift = |key| Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key));
     let (undo, redo) = (cx.history.undo_label(), cx.history.redo_label());
@@ -326,6 +337,20 @@ fn actions(cx: &Cx) -> Vec<Entry> {
             tr("Focus mode"),
             None,
             tr("full screen##more words to find it by: Focus mode"),
+        ),
+        (
+            Footnote,
+            SIGN,
+            tr("Footnote##button that adds one"),
+            Some(NOTE_KEY),
+            tr("add note##more words to find it by: Footnote"),
+        ),
+        (
+            Table,
+            icons::TABLE_2,
+            tr("Table##button that adds one"),
+            None,
+            tr("add rows columns##more words to find it by: Table"),
         ),
         (Undo, icons::UNDO_2, tr("Undo"), key(Key::Z), ""),
         (Redo, icons::REDO_2, tr("Redo"), shift(Key::Z), ""),
@@ -422,12 +447,27 @@ fn actions(cx: &Cx) -> Vec<Entry> {
             None,
             tr("lock protect##more words to find it by: Password"),
         ),
+        (NextRemark, icons::CHEVRON_DOWN, tr("Next change or comment of an editor"), None, tracked),
+        (PreviousRemark, icons::CHEVRON_UP, tr("Previous change or comment of an editor"), None, tracked),
+        (KeepScene, icons::CHECK, tr("Keep all changes in this scene"), None, tracked),
+        (KeepBook, icons::CHECK, tr("Keep all changes in the book"), None, tracked),
     ];
+    let remarks = remarks::from_editors(cx.book);
+    let changed = |scene: Option<NodeId>| {
+        remarks.iter().any(|f| {
+            remarks::is_change(cx.book, f.id) && scene.is_none_or(|s| remarks::scene_of(f.at) == Some(s))
+        })
+    };
     all.retain(|a| match a.0 {
         Undo => undo.is_some(),
         Redo => redo.is_some(),
         Go(view) => view != cx.nav.view,
         Theme(kind) => kind != cx.theme.kind,
+        // Only a scene in front of her can get a footnote or a table.
+        Footnote | Table => cx.nav.view == View::Write,
+        NextRemark | PreviousRemark => !remarks.is_empty(),
+        KeepScene => cx.nav.node.is_some_and(|id| changed(Some(id))),
+        KeepBook => changed(None),
         _ => true,
     });
     let entry = |(action, icon, name, shortcut, also): (Action, _, &str, _, &str)| Entry {
@@ -523,6 +563,12 @@ fn run(ctx: &Context, cx: &mut Cx, target: Target) {
         Action::Settings => cx.commands.push(Command::Settings),
         Action::Password => cx.commands.push(Command::Password),
         Action::Theme(kind) => cx.prefs.theme = kind,
+        Action::Footnote => ask(ctx, editor::Action::Footnote),
+        Action::Table => ask(ctx, editor::Action::Table(3, 3)),
+        Action::NextRemark => comments::go_on(ctx, cx, true),
+        Action::PreviousRemark => comments::go_on(ctx, cx, false),
+        Action::KeepScene => comments::keep_all(cx, cx.nav.node),
+        Action::KeepBook => comments::keep_all(cx, None),
         Action::Focus => (cx.nav.focus, cx.nav.view) = (true, View::Write),
         Action::Undo => cx.commands.push(Command::Undo),
         Action::Redo => cx.commands.push(Command::Redo),

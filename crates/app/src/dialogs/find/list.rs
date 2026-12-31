@@ -6,13 +6,14 @@ use super::{
 };
 use crate::{
     cx::Cx,
-    editor::Editor,
+    editor::{Editor, SIGN},
     i18n::tr,
     icons,
     views::publish::books::spine,
     widgets::{self, number, text},
 };
 use eframe::egui::{text::LayoutJob, *};
+use loom_core::{Inner, NOTE, Part, TextRef};
 
 impl Find {
     pub(super) fn list(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
@@ -120,12 +121,27 @@ impl Find {
 
     fn hit(&self, ui: &Ui, t: &crate::theme::Theme, rect: Rect, i: usize, hit: usize, on: bool) -> Response {
         let source = &self.results.texts[i];
-        let range = &source.hits[hit];
-        let para = &source.source.text().para(range.start.para).text;
+        let (at, range) = &source.hits[hit];
+        let text_of = source.source.text();
+        let text_of = match at {
+            TextRef::Inner(_, inner) => text_of.inner(*inner).unwrap_or(text_of),
+            _ => text_of,
+        };
+        let para = &text_of.para(range.start.para).text;
         let bytes = range.start.byte..range.end.byte;
+        // The signs of footnotes are nothing to read here.
+        let bare = |s: &str| s.replace(NOTE, "");
         let (before, after) = around(para, bytes.clone());
+        let (before, found, after) = (bare(&before), bare(&para[bytes]), bare(after));
+        // Where it is, if it is not simply in the text.
+        let icon = match at {
+            TextRef::Inner(_, Inner { part: Part::Cell(..), .. }) => icons::TABLE_2,
+            TextRef::Inner(..) => SIGN,
+            _ => "",
+        };
+        let before = if icon.is_empty() { before } else { format!("{icon}  {before}") };
         let r = ui.interact(rect, ui.scope_id().with((source.source.at(), hit)), Sense::click());
-        let name = format!("{before}{}{after}", &para[bytes.clone()]);
+        let name = format!("{before}{found}{after}");
         r.widget_info(|| WidgetInfo::selected(Role::ListItem, true, on, &name));
         let back = rect.shrink2(vec2(0.0, 1.0));
         if on || r.hovered() || r.has_focus() {
@@ -136,7 +152,7 @@ impl Find {
         job.wrap.max_rows = 2;
         let quiet = if on { t.text } else { t.muted };
         for (s, weight, color) in
-            [(before.as_str(), 400.0, quiet), (&para[bytes], 700.0, t.accent), (after, 400.0, quiet)]
+            [(before.as_str(), 400.0, quiet), (&*found, 700.0, t.accent), (&*after, 400.0, quiet)]
         {
             text(s, 12.5, weight, color).append_to(
                 &mut job,

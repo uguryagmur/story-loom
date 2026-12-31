@@ -3,12 +3,12 @@
 use super::{Find, enter};
 use crate::{
     cx::{Cx, View},
-    editor::Editor,
+    editor::{Editor, remarks::scene_of},
     i18n::{count, tr},
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{NodeId, TextRef, find};
+use loom_core::{NodeId, find};
 
 impl Find {
     pub(super) fn replace_ui(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
@@ -52,10 +52,7 @@ impl Find {
     /// The scene the author is in, if there is something to replace.
     fn scene(&self, cx: &Cx, editor: &Editor) -> Option<NodeId> {
         let at = editor.selection().map(|s| s.0).filter(|_| cx.nav.view == View::Write);
-        let id = match at {
-            Some(TextRef::Scene(id)) => id,
-            _ => cx.nav.node?,
-        };
+        let id = at.and_then(scene_of).or(cx.nav.node)?;
         (self.results.hits_in(id) > 0).then_some(id)
     }
 
@@ -63,7 +60,7 @@ impl Find {
     fn replace_this(&mut self, ui: &Ui, cx: &mut Cx, editor: &mut Editor) {
         self.refresh(cx, editor);
         let hit = self.current(editor).and_then(|i| self.results.get(i));
-        let Some((at @ TextRef::Scene(_), range)) = hit else {
+        let Some((at, range)) = hit.filter(|h| scene_of(h.0).is_some()) else {
             return self.step(ui, cx, editor, true, None);
         };
         let with = self.with.clone();

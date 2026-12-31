@@ -6,7 +6,7 @@ mod results;
 
 use crate::{
     cx::{Cx, View},
-    editor::Editor,
+    editor::{Editor, remarks::scene_of},
     i18n::{count, tr},
     icons,
     views::publish::books::{shelf, spine},
@@ -206,8 +206,8 @@ impl Find {
         self.searched = Some(wanted);
         editor.found.clear();
         for s in &self.results.texts {
-            if let Source::Scene(id, _) = s.source {
-                editor.found.extend(s.hits.iter().map(|h| (TextRef::Scene(id), h.clone())));
+            if let Source::Scene(..) = s.source {
+                editor.found.extend_from_slice(&s.hits);
             }
         }
     }
@@ -216,7 +216,7 @@ impl Find {
     fn current(&self, editor: &Editor) -> Option<usize> {
         let i = self.at?;
         let hit = self.results.get(i)?;
-        (!matches!(hit.0, TextRef::Scene(_)) || editor.selection() == Some(hit)).then_some(i)
+        (scene_of(hit.0).is_none() || editor.selection() == Some(hit)).then_some(i)
     }
 
     fn stepper(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor) {
@@ -268,7 +268,7 @@ impl Find {
         match at {
             TextRef::Sheet(id) => (cx.nav.sheet, cx.nav.view) = (Some(id), View::World),
             TextRef::Notes(id) => (cx.nav.node, cx.nav.view) = (Some(id), View::Write),
-            TextRef::Scene(id) => {
+            TextRef::Scene(id) | TextRef::Inner(id, _) => {
                 (cx.nav.node, cx.nav.view) = (Some(id), View::Write);
                 editor.select(at, range.clone());
                 self.going = Some((at, range));

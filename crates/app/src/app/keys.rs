@@ -182,6 +182,7 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
                 (tr("Underline"), key(CMD, Key::U)),
                 (tr("Heading##paragraph style"), key(ALT, Key::Num1)),
                 (tr("Body text"), key(ALT, Key::Num0)),
+                (tr("Footnote"), crate::editor::NOTE_KEY),
             ],
         ),
     ];

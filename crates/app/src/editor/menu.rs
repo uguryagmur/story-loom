@@ -1,10 +1,15 @@
 //! The menu of the right mouse button, and spelling.
 
-use super::{Action, Cursor, Editor, edit, flow::At};
+use super::{
+    Action, Cursor, Editor, NOTE_KEY, SIGN, edit,
+    flow::At,
+    inner::{Leave, around},
+    table,
+};
 use crate::{cx::Cx, i18n::tr, icons, widgets};
 use eframe::egui::{Button, Key, KeyboardShortcut, Modifiers, Response, RichText, Ui, ViewportCommand};
-use loom_core::{Highlight, ParaKind, Pos, Style, TextRef, lang};
-use std::{ops::Range, sync::Arc};
+use loom_core::{Highlight, Inner, ParaKind, Part, Pos, Style, TextRef, lang};
+use std::{collections::HashSet, ops::Range, sync::Arc};
 
 /// The misspelled word the menu was opened on.
 pub struct Word {
@@ -37,6 +42,15 @@ fn submenu(cx: &Cx, icon: &str, label: &str) -> (RichText, RichText) {
     (widgets::text(icon, 14.0, 400.0, t.muted), widgets::text(label, 13.5, 400.0, t.text))
 }
 
+fn spell(cx: &Cx, known: &HashSet<String>, text: &str) -> Arc<[Range<usize>]> {
+    let accept = |w: &str| {
+        let w = lang::lower(cx.book.language, w);
+        // Endings of names follow an apostrophe: “Ela’nın”, “Ela’s”.
+        known.contains(&w) || w.split(['\'', '’']).next().is_some_and(|stem| known.contains(stem))
+    };
+    cx.speller.misspelled(text, &accept).into()
+}
+
 impl Editor {
     /// Remembers the misspelled word at a position for the menu.
     pub(super) fn open_menu(&mut self, cx: &mut Cx, text: TextRef, pos: Pos) {
@@ -53,18 +67,30 @@ impl Editor {
     pub(super) fn misspelled(&mut self, cx: &Cx, at: At) -> Arc<[Range<usize>]> {
         let known = &self.known;
         let Some(slot) = self.flow.slot(at) else { return Arc::default() };
-        let words = slot.misspelled.get_or_insert_with(|| {
-            let accept = |w: &str| {
-                let w = lang::lower(cx.book.language, w);
-                // Endings of names follow an apostrophe: “Ela’nın”, “Ela’s”.
-                known.contains(&w) || w.split(['\'', '’']).next().is_some_and(|stem| known.contains(stem))
-            };
-            cx.speller.misspelled(&slot.para.text, &accept).into()
-        });
-        words.clone()
+        slot.misspelled.get_or_insert_with(|| spell(cx, known, &slot.para.text)).clone()
+    }
+
+    /// The misspelled words of a paragraph in a cell that is not being written.
+    pub(super) fn misspelled_in_cell(
+        &mut self,
+        cx: &Cx,
+        at: At,
+        cell: (usize, usize, usize),
+        text: &str,
+    ) -> Arc<[Range<usize>]> {
+        if text.is_empty() || !cx.prefs.editor.spelling {
+            return Arc::default();
+        }
+        let known = &self.known;
+        let Some(slot) = self.flow.slot(at) else { return Arc::default() };
+        slot.in_cells.entry(cell).or_insert_with(|| spell(cx, known, text)).clone()
     }
 
     pub(super) fn context_menu(&mut self, cx: &mut Cx, r: &Response) {
+        // The press that opened a cell was still on the page.
+        if let Some(child) = &mut self.inner {
+            return child.editor.context_menu(cx, r);
+        }
         r.context_menu(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             let menu = self.menu.take();
@@ -88,6 +114,18 @@ impl Editor {
             }
             self.menu = menu;
 
+            if let Some(change) = self.change_at(cx) {
+                let keep = tr("Keep this change##of an editor");
+                if item(ui, cx, icons::CHECK, keep, None) {
+                    self.settle_change(cx, &change, true);
+                }
+                let back = tr("Take this change back##of an editor");
+                if item(ui, cx, icons::UNDO_2, back, None) {
+                    self.settle_change(cx, &change, false);
+                }
+                ui.separator();
+            }
+
             let key = |key| Some(KeyboardShortcut::new(Modifiers::COMMAND, key));
             let selected = self.cursor.is_some_and(|c| !c.is_empty());
             ui.add_enabled_ui(selected, |ui| {
@@ -107,7 +145,21 @@ impl Editor {
             }
             ui.separator();
 
+            if let Some((text, Inner { para, part: Part::Cell(row, column) })) =
+                self.cursor.and_then(|c| around(c.text))
+                && let Some(table) = cx.book.text(text).and_then(|t| t.paras().get(para)?.table.clone())
+            {
+                ui.menu_button(submenu(cx, icons::TABLE_2, tr("Table")), |ui| {
+                    let rtl = cx.book.language.rtl();
+                    if let Some(change) = table::menu(ui, cx, &table, (row, column), rtl) {
+                        self.leave = Some(Leave::Table(change));
+                        ui.close();
+                    }
+                });
+            }
+
             let mut action = None;
+            let can_note = self.can(Action::Footnote) && self.owner.is_none();
             let mut choose = |ui: &mut Ui, icon, label, key, a| {
                 if item(ui, cx, icon, label, key) {
                     action = Some(a);
@@ -126,7 +178,9 @@ impl Editor {
                 choose(ui, icons::QUOTE, tr("Quote"), None, kind(ParaKind::Quote));
                 choose(ui, icons::LIST, tr("Bulleted list"), None, kind(ParaKind::Bullet));
                 choose(ui, icons::LIST_ORDERED, tr("Numbered list"), None, kind(ParaKind::Numbered));
-                choose(ui, icons::SEPARATOR_HORIZONTAL, tr("Scene break"), None, Action::SceneBreak);
+                if can_note {
+                    choose(ui, icons::SEPARATOR_HORIZONTAL, tr("Scene break"), None, Action::SceneBreak);
+                }
             });
             ui.menu_button(submenu(cx, icons::HIGHLIGHTER, tr("Highlight")), |ui| {
                 for (label, color) in [
@@ -142,6 +196,9 @@ impl Editor {
             choose(ui, icons::TYPE, tr("Clear formatting"), None, Action::ClearFormat);
             ui.separator();
             choose(ui, icons::MESSAGE_SQUARE_PLUS, tr("Comment"), None, Action::Comment);
+            if can_note {
+                choose(ui, SIGN, tr("Footnote##button that adds one"), Some(NOTE_KEY), Action::Footnote);
+            }
             if let Some(action) = action {
                 self.apply(cx, action);
             }

@@ -17,7 +17,7 @@ fn remove_para(t: &mut Text, at: usize) {
 fn is_image(p: &Para) -> bool {
     matches!(p.kind, ParaKind::Image(_) | ParaKind::Table)
 }
-fn set_shape(t: &mut Text, para: usize, kind: ParaKind, align: Align) {
+pub fn set_shape(t: &mut Text, para: usize, kind: ParaKind, align: Align) {
     let p = t.para(para);
     if (p.kind, p.align) != (kind, align) {
         let p = t.para_mut(para);
@@ -94,7 +94,15 @@ pub fn paste(t: &mut Text, range: Range<Pos>, with: &Text) -> Pos {
     let words_only = with.paras().len() == 1 && !with.para(0).is_block();
     if is_image(p) {
         if words_only {
-            return caption(t, at.para, at.byte..at.byte, &with.plain(), Format::default());
+            // The footnotes stay with the words.
+            let old = t.para(at.para);
+            let (mut new, words) = (old.like(), with.para(0));
+            new.push_from(old, 0..at.byte);
+            new.push_from(words, 0..words.text.len());
+            let end = Pos::new(at.para, new.text.len());
+            new.push_from(old, at.byte..old.text.len());
+            *t.para_mut(at.para) = new;
+            return end;
         }
         at = end_of(t, at.para);
     }
@@ -152,9 +160,31 @@ fn open_after(t: &mut Text, para: usize) -> Pos {
 
 /// Puts an image or a break at the cursor.
 pub fn insert_block(t: &mut Text, range: Range<Pos>, block: ParaKind) -> Pos {
+    insert_para_block(t, range, Para::of(block, ""))
+}
+/// Puts a footnote at a place. The words around it keep their formats.
+pub fn insert_note(t: &mut Text, at: Pos, note: Arc<Text>) {
+    let old = t.para(at.para);
+    let mut new = old.like();
+    new.push_from(old, 0..at.byte);
+    new.push_note(note, old.typing_format(at.byte));
+    new.push_from(old, at.byte..old.text.len());
+    *t.para_mut(at.para) = new;
+}
+/// Takes away an image, a break or a table with its caption.
+pub fn remove_block(t: &mut Text, para: usize) -> Pos {
+    if t.paras().len() == 1 {
+        *t = Text::default();
+        return t.start();
+    }
+    remove_para(t, para);
+    if para < t.paras().len() { Pos::new(para, 0) } else { end_of(t, para - 1) }
+}
+
+/// Like [`insert_block`] with a paragraph that is made already, such as a table.
+pub fn insert_para_block(t: &mut Text, range: Range<Pos>, block: Para) -> Pos {
     let at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
     let p = t.para(at.para);
-    let block = Para::of(block, "");
     let place = if p.is_block() {
         at.para + 1
     } else if p.text.is_empty() {

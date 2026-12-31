@@ -3,6 +3,9 @@
 use super::{
     Editor, GAP,
     flow::{At, Shown},
+    inner::around,
+    layout::Look,
+    line::Laid,
     name,
     selection::{Cursor, Part},
 };
@@ -13,18 +16,31 @@ use crate::{
     theme::{Theme, mix},
 };
 use eframe::egui::{
-    Color32, CursorIcon, FontId, IMEPurpose, Painter, Pos2, Rect, Response, Role, Shape, Stroke, Ui,
+    Color32, CursorIcon, FontId, IMEPurpose, Id, Painter, Pos2, Rect, Response, Role, Shape, Stroke, Ui,
     WidgetInfo,
     epaint::text::{LayoutJob, TextFormat, VariationCoords},
     output::IMEOutput,
     pos2, vec2,
 };
-use loom_core::{ParaKind, Pos, Style};
-use std::{ops::Range, time::Duration};
+use loom_core::{Edit, Inner, ParaKind, Part as In, Pos, Style, TextRef};
+use std::{ops::Range, sync::Arc, time::Duration};
 
 /// Seconds the cursor is shown and hidden, and after which it stops blinking.
 const BLINK: (f64, f64) = (0.65, 0.5);
 const REST: f64 = 20.0;
+
+/// A paragraph to paint, on the page or in a cell.
+pub(super) struct Set<'a> {
+    pub text: TextRef,
+    pub para: usize,
+    pub laid: &'a Laid,
+    pub look: Look,
+    /// The number of a numbered paragraph.
+    pub number: u32,
+    pub misspelled: Arc<[Range<usize>]>,
+    /// The cursor, if it is in this paragraph.
+    pub here: Option<Cursor>,
+}
 
 impl Editor {
     /// The sheet of paper.
@@ -56,7 +72,11 @@ impl Editor {
     }
 
     pub(super) fn paint(&mut self, ui: &mut Ui, cx: &mut Cx, r: &Response, origin: Pos2) {
-        self.note_comment(cx.book);
+        if self.inner.is_none() {
+            self.note_comment(cx.book);
+        }
+        self.covered.clear();
+        self.under_mouse.set(None);
         let shown = std::mem::take(&mut self.flow.shown);
         let selected = self.cursor.is_some_and(|c| !c.is_empty());
         let selected = if selected { self.parts(cx.book) } else { vec![] };
@@ -65,7 +85,7 @@ impl Editor {
             let top = origin.y + s.y;
             // Notes set everything, but only the visible part has to be drawn.
             if top < clip.bottom() + 200.0 && top + s.laid.height > clip.top() - 200.0 {
-                self.paragraph(ui, cx, s, origin + vec2(0.0, s.y), &selected);
+                self.paragraph(ui, cx, r.id, s, origin + vec2(0.0, s.y), &selected);
             }
         }
         let caret = self.cursor.and_then(|c| self.caret(&shown, origin, c));
@@ -73,6 +93,7 @@ impl Editor {
         if let Some(target) = target.and_then(|to| self.caret(&shown, origin, to)) {
             ui.painter().rect_filled(target, 1.0, cx.theme.accent);
         }
+        self.remark_tip(ui, cx, r);
         self.flow.shown = shown;
         if r.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Text);
@@ -141,16 +162,13 @@ impl Editor {
     }
 
     /// One paragraph; `at` is the top left corner of its lines.
-    fn paragraph(&mut self, ui: &Ui, cx: &mut Cx, s: &Shown, at: Pos2, selected: &[Part]) {
+    fn paragraph(&mut self, ui: &mut Ui, cx: &mut Cx, id: Id, s: &Shown, at: Pos2, selected: &[Part]) {
         let Some(look) = self.flow.look else { return };
-        let (t, laid, kind) = (cx.theme, &s.laid, s.laid.para.kind);
-        let p = ui.painter();
+        let (t, kind) = (cx.theme, s.laid.para.kind);
         let text = self.flow.pieces[s.at.text].at;
-        let (size, base) = (look.size(kind), look.baseline(kind));
-        let paper = if look.notes { ui.visuals().panel_fill } else { t.page };
         if s.at.para == 0 && self.flow.headed() {
             scene_title(
-                p,
+                ui.painter(),
                 &t,
                 &name(cx.book, text),
                 at,
@@ -159,8 +177,29 @@ impl Editor {
                 s.at.text > 0,
             );
         }
+        let here = self.here().filter(|(i, c)| (*i, c.head.para) == (s.at.text, s.at.para)).map(|h| h.1);
+        let misspelled = if s.laid.para.text.is_empty() || !cx.prefs.editor.spelling {
+            Arc::default()
+        } else {
+            self.misspelled(cx, s.at)
+        };
+        let number = self.flow.slot(s.at).map_or(1, |s| s.number);
+        let set = Set { text, para: s.at.para, laid: &s.laid, look, number, misspelled, here };
+        let whole = self.behind(ui, cx, &set, at, selected);
+        if let Some(rect) = s.laid.image {
+            picture(ui, cx, kind, rect.translate(at.to_vec2()), look.width, whole);
+        }
+        self.table(ui, cx, id, s, at, whole);
+        self.signs(ui, cx, id, s, at);
+        self.front(ui, cx, &set, at);
+    }
 
-        // --- behind the text -----------------------------------------------------------
+    /// What is behind the words of a paragraph. Returns whether all of it is selected.
+    pub(super) fn behind(&self, ui: &Ui, cx: &Cx, set: &Set, at: Pos2, selected: &[Part]) -> bool {
+        let Set { text, para, laid, look, .. } = *set;
+        let (t, kind, p) = (cx.theme, laid.para.kind, ui.painter());
+        let (size, base) = (look.size(kind), look.baseline(kind));
+        let paper = if look.notes && !look.inner { ui.visuals().panel_fill } else { t.page };
         let words = |bytes: Range<usize>, color: Color32| {
             for (line, a, b) in laid.words(bytes) {
                 let y = at.y + line.y + base;
@@ -183,25 +222,53 @@ impl Editor {
                 words(m.start..m.end, t.highlight(h));
             }
             if let Some(id) = m.format.comment
-                && cx.book.comments.get(&id).is_some_and(|c| !c.resolved)
+                && let Some(comment) = cx.book.comments.get(&id).filter(|c| !c.resolved)
             {
+                let change = comment.from.as_ref().and_then(|r| r.change.as_ref());
                 let open = self.open_comment == Some(id);
-                if m.format.highlight.is_none() {
-                    words(m.start..m.end, mix(paper, t.accent, if open { 0.24 } else { 0.1 }));
+                let color = match change {
+                    None => t.accent,
+                    Some(Edit::Inserted | Edit::Replaced(_)) => t.good,
+                    Some(Edit::Deleted(_) | Edit::DeletedBefore(_)) => t.danger,
+                };
+                if let Some(mouse) = ui.input(|i| i.pointer.hover_pos())
+                    && laid.spans(m.start..m.end).any(|(line, a, b)| {
+                        let left = at + vec2(a, line.y);
+                        Rect::from_min_size(left, vec2(b - a, laid.line_height)).contains(mouse)
+                    })
+                {
+                    self.under_mouse.set(Some(id));
                 }
-                rule(m.start..m.end, size * 0.32, Stroke::new(1.5, mix(paper, t.accent, 0.6)));
+                // The words beside a gap are not changed themselves.
+                let gap = matches!(change, Some(Edit::Deleted(_) | Edit::DeletedBefore(_)));
+                if m.format.highlight.is_none() && (open || !gap) {
+                    words(m.start..m.end, mix(paper, color, if open { 0.24 } else { 0.1 }));
+                }
+                if !gap {
+                    rule(m.start..m.end, size * 0.32, Stroke::new(1.5, mix(paper, color, 0.6)));
+                }
+                let taken = match change {
+                    Some(Edit::Deleted(_)) => Some((m.end, true)),
+                    Some(Edit::DeletedBefore(_) | Edit::Replaced(_)) => Some((m.start, false)),
+                    _ => None,
+                };
+                if let Some((byte, before)) = taken {
+                    let (line, x) = laid.caret(byte, before);
+                    let foot = at + vec2(x, laid.lines[line].y + base + size * 0.12);
+                    wedge(p, foot, size, mix(paper, t.danger, 0.9));
+                }
             }
         }
         let selected = selected.iter().find(|p| p.0 == text);
         let len = laid.para.text.len();
         for f in self.found.iter().filter(|f| f.0 == text) {
-            if (f.1.start.para..=f.1.end.para).contains(&s.at.para) && selected != Some(f) {
-                words(Self::part(&f.1, s.at.para, len), t.selection);
+            if (f.1.start.para..=f.1.end.para).contains(&para) && selected != Some(f) {
+                words(Self::part(&f.1, para, len), t.selection);
             }
         }
         let mut whole = false;
-        if let Some((_, range)) = selected.filter(|p| (p.1.start.para..=p.1.end.para).contains(&s.at.para)) {
-            let bytes = Self::part(range, s.at.para, len);
+        if let Some((_, range)) = selected.filter(|p| (p.1.start.para..=p.1.end.para).contains(&para)) {
+            let bytes = Self::part(range, para, len);
             if self.found.iter().any(|f| Some(f) == selected) {
                 words(bytes, mix(t.selection, t.accent, 0.42));
             } else {
@@ -212,9 +279,9 @@ impl Editor {
                     p.rect_filled(rect, 0.0, t.selection);
                 }
             }
-            whole = s.at.para < range.end.para && (s.at.para > range.start.para || range.start.byte == 0);
+            whole = para < range.end.para && (para > range.start.para || range.start.byte == 0);
             // The line break at the end is selected, too.
-            if s.at.para < range.end.para && kind != ParaKind::SceneBreak {
+            if para < range.end.para && kind != ParaKind::SceneBreak {
                 let (line, x) = laid.caret(len, false);
                 let min = at + vec2(x, laid.lines[line].y);
                 let end = min + vec2(size * if laid.rtl { -0.35 } else { 0.35 }, laid.line_height);
@@ -222,25 +289,36 @@ impl Editor {
             }
         }
 
-        // --- the text ------------------------------------------------------------------
-        if let Some(rect) = laid.image {
-            picture(ui, cx, kind, rect.translate(at.to_vec2()), look.width, whole);
+        if kind == ParaKind::SceneBreak && whole {
+            let middle = at + vec2(look.width, laid.line_height) * 0.5;
+            let rect = Rect::from_center_size(middle, vec2(size * 6.0, laid.line_height));
+            p.rect_filled(rect, 3.0, t.selection);
         }
+        whole
+    }
+
+    /// The words of a paragraph with what is on and below them.
+    pub(super) fn front(&self, ui: &Ui, cx: &Cx, set: &Set, at: Pos2) {
+        let Set { text, laid, look, number, here, .. } = *set;
+        let (t, kind, p) = (cx.theme, laid.para.kind, ui.painter());
+        let (size, base) = (look.size(kind), look.baseline(kind));
+        let paper = if look.notes && !look.inner { ui.visuals().panel_fill } else { t.page };
+        let rule = |bytes: Range<usize>, below: f32, stroke: Stroke| {
+            for (line, a, b) in laid.words(bytes) {
+                let y = look.px(at.y + line.y + base + below);
+                p.hline(at.x + a..=at.x + b, y, stroke);
+            }
+        };
         let from_start = |x: f32| if laid.rtl { look.width - x } else { x };
         match kind {
             ParaKind::SceneBreak => {
                 let middle = pos2(look.px(at.x + look.width * 0.5), look.px(at.y + laid.line_height * 0.5));
-                if whole {
-                    let rect = Rect::from_center_size(middle, vec2(size * 6.0, laid.line_height));
-                    p.rect_filled(rect, 3.0, t.selection);
-                }
                 ornament(p, middle, size, t.accent);
             }
             ParaKind::Bullet => {
                 p.circle_filled(at + vec2(from_start(size * 1.05), base - size * 0.3), size * 0.13, t.accent);
             }
             ParaKind::Numbered => {
-                let number = self.flow.slot(s.at).map_or(1, |s| s.number);
                 let mut format = look.format(kind, Style::default());
                 format.color = t.accent;
                 let (text, align) =
@@ -252,7 +330,7 @@ impl Editor {
         if let Some(galley) = &laid.galley {
             p.galley(at, galley.clone(), t.ink);
         }
-        for m in marks {
+        for m in &laid.para.marks {
             let ink = look.format(kind, m.format.style).color;
             if m.format.style.has(Style::UNDERLINE) {
                 rule(m.start..m.end, size * 0.16, Stroke::new((size / 16.0).max(1.0), ink));
@@ -262,12 +340,15 @@ impl Editor {
             }
         }
 
-        let here = self.here().filter(|(i, c)| (*i, c.head.para) == (s.at.text, s.at.para)).map(|h| h.1);
         if laid.para.text.is_empty() {
-            let hint = if matches!(kind, ParaKind::Image(_)) {
-                here.map(|_| tr("Write a caption…"))
-            } else {
-                cx.book.text(text).filter(|t| t.is_empty()).map(|_| tr("Start writing…"))
+            let empty = cx.book.text(text).is_some_and(|t| t.is_empty());
+            let hint = match around(text) {
+                _ if matches!(kind, ParaKind::Image(_) | ParaKind::Table) => {
+                    here.map(|_| tr("Write a caption…"))
+                }
+                Some((_, Inner { part: In::Cell(..), .. })) => None,
+                Some(_) => empty.then(|| tr("Write the footnote…")),
+                None => empty.then(|| tr("Start writing…")),
             };
             if let Some(hint) = hint {
                 let mut format = look.format(kind, Style::default());
@@ -278,7 +359,7 @@ impl Editor {
             }
         } else if cx.prefs.editor.spelling && here.is_none_or(|_| self.preedit.is_none()) {
             let typing = here.filter(|_| self.typing).map(|c| c.head.byte);
-            for word in self.misspelled(cx, s.at).iter() {
+            for word in set.misspelled.iter() {
                 if !typing.is_some_and(|b| word.start <= b && b <= word.end) {
                     for (line, a, b) in laid.spans(word.clone()) {
                         let y = at.y + line.y + base + size * 0.21;
@@ -324,6 +405,12 @@ fn ornament(p: &Painter, middle: Pos2, size: f32, color: Color32) {
         let points = vec![c - vec2(0.0, r), c + vec2(r, 0.0), c + vec2(0.0, r), c - vec2(r, 0.0)];
         p.add(Shape::convex_polygon(points, color, Stroke::NONE));
     }
+}
+
+/// Shows where words were taken out.
+fn wedge(p: &Painter, foot: Pos2, size: f32, color: Color32) {
+    let (w, h) = (size * 0.22, size * 0.3);
+    p.add(Shape::convex_polygon(vec![foot, foot + vec2(w, h), foot + vec2(-w, h)], color, Stroke::NONE));
 }
 
 fn picture(ui: &Ui, cx: &mut Cx, kind: ParaKind, rect: Rect, width: f32, selected: bool) {
