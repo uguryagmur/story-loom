@@ -1,0 +1,946 @@
+// Turkish words the source list lacks. After a word its marks: `n` a noun that takes regular endings
+// (`s`: with a soft last letter before vowels, `f`: with bright vowels), `r` or `a` a verb with -ır or -ar
+// (`g`: with a soft last letter), `-` only right with endings. Capital: a name.
+Acem n
+Afrikalı n
+Afrodit
+Ahmed
+Akdeniz
+Allah
+Alman n
+Almanca n
+Altay
+Amerikalı n
+Anadolu
+Antarktika
+Arap n
+Arapça n
+Aristoteles
+Arnavutça n
+Asyalı n
+Atlantik
+Avrupalı n
+Ayasofya
+Azeri n
+Azerice n
+Azrail
+Babil
+Bach
+Balat
+Balkan
+Balkanlar
+Batman
+Bavyera
+Bayezid
+Bebek
+Beethoven
+Belçikalı n
+Berlinli n
+Beyaz n
+Beyoğlu
+Beşiktaş
+Bizanslı n
+Bostancı
+Bostonlu n
+Boğaziçi
+Boşnakça n
+Britanyalı n
+Budapeşte
+Bulgar n
+Bulgarca n
+Burgazada
+Büyükada
+Büyükdere
+Cebrail
+Cenevre
+Cihangir
+Danca n
+Dağıstan
+Dolmabahçe
+Dostoyevski
+Edirnekapı
+Ege
+Einstein
+Ela
+Eminönü
+Emirgan
+Endonezce n
+Engels
+Erenköy
+Ermeni n
+Ermenice n
+Esperanto n
+Etiler
+Eyfel
+Facebook n
+Fars n
+Farsça n
+Felemenkçe n
+Fener
+Fince n
+Flamanca n
+Floransa
+Fransız n
+Fransızca n
+Galata
+Galce n
+Girit
+Google n
+Göztepe
+Gürcü n
+Gürcüce n
+Habil
+Hamburg
+Haydarpaşa
+Herkül
+Heybeliada
+Hintli n
+Hintçe n
+Hititli n
+Hollandaca n
+Hollywood n
+Homeros
+Hristiyan n
+Hz
+Hıristiyan n
+Hırvatça n
+Instagram n
+Japon n
+Japonca n
+Japonyalı n
+Kabil
+Kadıköy
+Kafka
+Kafkasya
+Kaliforniya
+Kanadalı n
+Karadeniz
+Karaköy
+Kazakça n
+Kleopatra
+Korece n
+Koreli n
+Korsika
+Kur'an
+Kuran
+Köln
+Kürdistan
+Kürt n
+Kürtçe n
+Kınalıada
+Kızkulesi
+Latin n
+Latince n
+Laz n
+Lazca n
+Lehçe n
+Levent
+Lizbon
+Londralı n
+Macar n
+Macarca n
+Mahmud
+Manş
+Marmara
+Marsilya
+Maslak
+Medine
+Mehmed
+Mekke
+Melis
+Midilli
+Mikail
+Milano
+Moda
+Mozart
+Moğol n
+Murad
+Musevi n
+Münih
+Müslüman n
+Napoli
+Napolyon
+Netflix n
+Newton
+Nis
+Nişantaşı
+Nobel
+Noel
+Norveççe n
+Orhan
+Ortadoğu
+Ortaköy
+Osmanlı n
+Osmanlıca n
+Parisli n
+Pasifik
+Paşabahçe
+Pinokyo
+Platon
+Portekizce n
+Prusya
+Rab
+Rodos
+Romalı n
+Romen n
+Romence n
+Rum n
+Rumca n
+Rumeli
+Rus n
+Rusça n
+Sakız
+Sanskritçe n
+Selanik
+Selçuklu n
+Sezar
+Shakespeare
+Slav n
+Sokrates
+Suadiye
+Sultanahmet
+Sümerli n
+Süpermen
+Sırp n
+Sırpça n
+Taksim
+Tanrı
+Tarabya
+Tatar n
+Tayca n
+Teksas
+Teksaslı n
+Tevrat
+Titanik
+Tolstoy
+Topkapı
+Trakya
+Twitter n
+Türk n
+Türkistan
+Türkçe n
+Ukraynaca n
+Urduca n
+Venedik
+Vietnamca n
+Vikipedi
+WhatsApp n
+Yeniköy
+YouTube n
+Yugoslav n
+Yugoslavya
+Yunan n
+Yunanca n
+Zebur
+Zeus
+Zürih
+aa
+abi n
+abicim n
+ablacım n
+aciliyet n
+affet ag
+agnostik n
+ahh
+aktivist n
+aktivizm n
+akılalmaz n
+akşamki
+alacakaranlık n
+albino n
+aleyküm
+aleykümselam
+algoritma n
+alkolik n
+allahaşkına
+altyapı n
+altyazı n
+altyazılı n
+alçakgönüllü n
+alçakgönüllülük n
+anadil n
+anavatan n
+anayol n
+anestetik n
+anksiyete n
+anneanne n
+anneciğim n
+anoreksik n
+antibiyotik n
+antidepresan n
+antisemit n
+antisosyal n
+antivirüs n
+apartman n
+arabulucu n
+artikel n
+asidik n
+asteroid n
+asteroit n
+ateist n
+ateşböcek ns-
+ateşböceği n
+avokado n
+ayakkabı n
+ayki
+ayy
+ayyy
+açıkgöz n
+aşkolsun
+aşı n
+babaanne n
+babacığım n
+bacanak n
+baldız n
+balmumu n
+banjo n
+barfiks n
+basbayağı
+bayan n
+bayram n
+berber n
+bilahare
+bilgisayar n
+bilhassa
+bilimadam n-
+bilimadamı n
+bilimkurgu n
+bilinçaltı n
+bilinçdışı n
+billah
+binaenaleyh
+binbaşı n
+bipolar n
+birtanem
+biyometrik n
+bkz
+blog n
+blues n
+bodrumluk ns
+bonus n
+bowling n
+brokoli n
+brownie n
+brr
+budist n
+bungee n
+burda
+burdaki
+burdalar
+burdan
+burdasın
+burdaydı
+burdayım
+burdayız
+burger n
+buyrun
+buyrunuz
+buyur
+buzdağ n-
+buzdağı
+büyücü n
+büyükamca n
+büyükanne n
+büyükbaba n
+büyükdede n
+büyükhala n
+bıy
+cansiparane n
+cappuccino n
+caz n
+cd
+celbet ag
+cheesecake n
+cigara n
+cik
+cm
+cüce n
+cızırtı n
+dahaki
+dahakinde
+dahakine
+defansif n
+defet ag
+deminki
+demiryol n
+demiryol n-
+demiryolu
+denizaltı n
+deniziçi n
+denizyol n-
+denizyolu
+deodorant n
+depresif n
+dersin
+devekuşu n
+dilbilgi n-
+dilbilgisel n
+dilbilgisi
+dilbilim n
+dilbilimci n
+dioksit n
+disleksi n
+distopik n
+distopya n
+diva n
+dk
+dolmakalem n
+donanım n
+donut n
+doç
+doğalgaz
+doğalgaz n-
+doğalgazı
+doğaüstü n
+dr
+dron n
+drone n
+dublaj n
+dublör n
+dvd
+dönüm n
+dışarda
+dışardaki
+dışardan
+dışişler n-
+dışişleri
+ee
+ejder n
+ekosistem n
+elf n
+elti n
+emoji n
+empoze n
+emret ag
+endorfin n
+enfekte n
+enişte n
+espresso n
+estağfirullah
+estağfurullah
+et aw
+euro n
+evlilikdışı n
+eşanlamlı n
+eşcinsel n
+eşsesli n
+fantastik n
+farzet ag
+feminist n
+feminizm n
+figüran n
+fotokopi n
+fotoşop n
+fragman n
+frizbi n
+fütüristik n
+gaspet ag
+gay n
+gazyağ n-
+gazyağı
+geceki
+gerizekalı n
+gerçeküstü n
+gluten n
+glutensiz n
+golem n
+goril n
+gr
+guacamole n
+gökada n
+gökbilim n
+gökkuşak ns-
+gökkuşağ n-
+gökkuşağı
+göktaş n-
+göktaşı
+görümce n
+gözbebek ns
+güm
+güpegündüz
+güçbela n
+gıdak
+hacker n
+hackle r
+hacı n
+haftaki
+haiku n
+halbuki
+halukarda n
+halükarda n
+hamamböcek ns-
+hamamböceği n
+hamdolsun
+hamster n
+hapset ag
+hapşu
+hashtag n
+hav
+havayol n
+havayol n-
+havayolu
+heh
+hemşeri n
+heteroseksüel n
+hiperaktif n
+hiragana n
+hisset ag
+hmm
+hoca n
+hocam n
+hoh
+homofobi n
+homofobik n
+homoseksüel n
+hop
+hopp
+hoppala
+hoşbulduk
+hoşgeldin
+hoşgeldiniz
+hoşçakal
+hoşçakalın
+hristiyan n
+hükmet ag
+hükümet n
+hıfzet ag
+hıh
+hım
+hımm
+hıncahınç
+hıristiyan n
+hıçkırık n
+hışırtı n
+ii
+iksir n
+ilerde
+ilerdeki
+ilerden
+influencer n
+insanüstü n
+internet n
+islamofobi n
+iyy
+içerde
+içerdeki
+içerden
+içişler n-
+içişleri
+işadam n-
+işadamı n
+işkadın n-
+işkadını n
+işkolik n
+işyer n-
+işyeri n
+işyerlik ns
+jandarma n
+jazz n
+jumbo n
+kabadayı n
+kaju n
+kakadu n
+kanape n
+kanepe n
+kanji n
+kanka n
+kapuçino n
+kapıcıbaşı n
+karamel n
+karantina n
+karaoke n
+karayol n
+karayol n-
+karayolu
+karbondioksit n
+karbonmonoksit n
+kardiyolog n
+kastet ag
+katlet ag
+katolik n
+kaydet ag
+kaykay n
+kayınbaba n
+kayınbirader n
+kayınpeder n
+kelimeişehadet
+kesbet ag
+kg
+kivi n
+klostrofobi n
+klostrofobik n
+km
+koala n
+kod n
+kolonize n
+kompulsif n
+kontakt n
+koordine n
+koronavirüs n
+koskoca n
+kostüm n
+koşer n
+kreol n
+krep n
+kriminal n
+kroket n
+kuaför n
+kurtadam n
+kurşunkalem n
+köpekbalık ns-
+köpekbalığı n
+köri n
+külhanbeyi n
+küt
+kılpayı
+kıskıvrak
+kıtipiyoz n
+kışt
+laboratuvar n
+lap
+laptop n
+latte n
+levmet ag
+lezbiyen n
+lolipop n
+maazallah
+mahvet ag
+malware n
+mango n
+manik n
+manipüle n
+masmavi n
+mavzer n
+maço n
+maçoluk n
+mebzul n
+mee
+mekik n
+menet ag
+menol r
+mental n
+mikroçip n
+milkshake n
+minigolf n
+minimalist n
+miyav
+mm
+mocha n
+mod n
+modem n
+monoksit n
+moron n
+muffin n
+musevi n
+mustarip n
+muvaffak n
+muzdarip n
+möö
+müslüman n
+müteferrik n
+mırıltı n
+n'aber
+n'apalım
+n'apayım
+n'apıyorsun
+n'apıyorsunuz
+n'eyleyim
+n'olacak
+n'oldu
+n'olur
+n'olursun
+n'oluyor
+naber
+nakşet ag
+nano n
+napalım
+napayım
+napıyorsun
+napıyorsunuz
+narsisist n
+narsist n
+nasbet ag
+navigatör n
+nerde
+nerdeler
+nerden
+nerdesin
+nerdeydi
+nerdeydin
+nerdeyim
+nerdeyse
+neyin
+ninja n
+nolacak
+noldu
+nolur
+nolursun
+noluyor
+nugget n
+nöroşirürji n
+ofansif n
+off
+offshore n
+ohh
+olağandışı n
+olağanüstü n
+onbaşı n
+onkolog n
+online n
+oo
+opak n
+optimize n
+orda
+ordaki
+ordan
+ordasın
+ordaydı
+ordayım
+organize n
+origami n
+ork n
+ortodoks n
+oybirlik ns-
+oybirliği
+oyçokluğu
+palabıyık n
+palabıyıklı n
+panda n
+pandemi n
+pandomim n
+paparazzi n
+paramedik n
+paranormal n
+pat
+paund n
+penisilin n
+petrokimya n
+pilates n
+plasebo n
+playboy n
+podcast n
+portal n
+proaktif n
+prodüksiyon n
+prof
+protestan n
+psikiyatrik n
+psikolog n
+psikopat n
+psikoterapi n
+psikoterapist n
+psst
+pst
+punk n
+rakkas n
+raptet ag
+reddet ag
+replik n
+resepsiyonist n
+robot n
+robotik n
+rock n
+rugby n
+sabahki
+sabret ag
+saksofon n
+sallapati
+sarfet ag
+satranç n
+sağol
+sağolun
+scooter n
+seferki
+selamünaleyküm
+selfie n
+sembolize n
+senaryo n
+senkronize n
+sensör n
+seyret ag
+siber n
+sinopsis n
+sivil n
+smoothie n
+sn
+snowboard n
+sosyopat n
+spektrometre n
+spoiler n
+spontan n
+spoyler n
+stalkla r
+startup n
+steroid n
+stoper n
+sualtı n
+sudoku n
+suluboya n
+suçiçeği
+sözdizim n
+sözdizimi
+sınırdışı n
+sıradışı n
+taa
+tablet n
+talepkar n
+tamsayı n
+tarantula n
+tarot n
+tatami n
+tatlısu n
+televizyonculuk ns
+tersyüz
+terörize n
+tetanoz n
+tetris n
+tiroid n
+toksik n
+tolere n
+tonal n
+topçubaşı n
+totoloji n
+trambolin n
+trans n
+travmatik n
+troll n
+trombon n
+tsunami n
+tv
+tweet n
+tweetle r
+tüh
+tühh
+tükenmezkalem n
+tık n
+tıkırtı n
+tıs
+uff
+ukulele n
+uu
+uğurböcek ns-
+uğurböceği n
+vak
+vakitki
+valla
+vallaha
+vampir n
+vayy
+vb
+vd
+vegan n
+velhasıl
+vesselam
+vik
+vila n
+virüs n
+vs
+vızz
+vızıltı n
+web n
+yahudi n
+yalınayak n
+yarımküre n
+yasadışı n
+yazılım n
+yağlıboya n
+yenge n
+yepyeni n
+yeraltı n
+yerçekim n-
+yerçekimi
+yerüstü n
+yoga n
+youtuber n
+yuh
+yukarda
+yukardaki
+yukardan
+yurtdışı n
+yurtiçi n
+yusufçuk ns-
+yüzbaşı n
+yüzyıl n
+yüzölçüm n
+yüzölçümü
+yıldönüm n-
+yıldönümü n
+yıldızbilim n
+yıldızlararası
+yılki
+zaptet ag
+zaptol r
+zombi n
+Çanakkale
+Çehov
+Çekçe n
+Çerkes n
+Çerkesçe n
+Çince n
+Çingene n
+Çinli n
+Özbekçe n
+Üsküdar
+çarçabuk n
+çepeçevre n
+çevrimdışı n
+çevrimiçi n
+çıtırtı n
+öff
+öge n
+öhö
+öhöm
+önsöz n
+önyargı n
+önyargılı n
+önyargısız n
+örn
+özgeçmiş n
+özgüven n
+özsaygı n
+özçekim n
+öğe n
+öğlenki
+üff
+ühü
+üstyapı n
+ütopik n
+ütopya n
+üüü
+İbranice n
+İncil
+İngiliz n
+İngilizce n
+İrlandaca n
+İrlandalı n
+İskoç n
+İskoçyalı n
+İspanyol n
+İspanyolca n
+İsrafil
+İsveççe n
+İsviçreli n
+İtalyan n
+İtalyanca n
+İzlandaca n
+ıhh
+ıyy
+ıı
+Şakir
+Şangay
+Şişli
+şak
+şangır
+şap
+şimdiki
+şizofren n
+şizofrenik n
+şoför n
+şurda
+şurdaki
+şurdan
+şınav n
+şıp
+şırıltı n
+şşt
+şşş

@@ -8,7 +8,11 @@ publish.workspace = true
 
 [dependencies]
 loom-core.workspace = true
-fst = "0.4"
 
 [lints]
 workspace = true
+
+# The converter that makes the files in data/, see tools/dict/README.md.
+[[example]]
+name = "build-dict"
+path = "../../tools/dict/main.rs"
