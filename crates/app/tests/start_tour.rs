@@ -76,10 +76,13 @@ fn scroll(h: &mut Ui, by: f32) {
     h.run_steps(20);
 }
 
+/// The first book has a file and the others are missing: what is said about them is different.
 fn shelf() -> Vec<Recent> {
+    let there = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shelf.loom");
+    std::fs::write(&there, "").unwrap();
     let titles = ["Kış Güneşi", "The Salt Road", "Çığ", "Lighthouse Summer", "Günlük"];
     let book = |(i, title): (usize, &str)| Recent {
-        path: PathBuf::from(format!("/books/{title}.loom")),
+        path: if i == 0 { there.clone() } else { format!("/books/{title}.loom").into() },
         title: title.into(),
         author: "Defne Aydın".into(),
         words: [1, 48_210, 7_919, 127_310, 2][i],

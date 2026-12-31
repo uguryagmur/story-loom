@@ -157,7 +157,8 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
     quiet(ui, when(&book.opened), t.muted);
     if book.rescued {
         let label = format!("{}  {}", icons::HISTORY, tr("Newer changes in earlier versions"));
-        quiet(ui, label, t.accent);
+        // Important enough for a second line.
+        ui.add(Label::new(widgets::text(label, 12.5, 450.0, t.accent)).wrap());
     }
 }
 
