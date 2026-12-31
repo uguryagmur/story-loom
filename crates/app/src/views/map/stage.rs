@@ -27,6 +27,8 @@ pub struct Stage {
     pub at: Vec<Option<Share>>,
     /// The place on whose pin a scene without its own stands.
     pub host: Vec<Option<SheetId>>,
+    /// The scenes that stand on the pin of a place.
+    pub guests: HashMap<SheetId, Vec<usize>>,
     pub places: Vec<(SheetId, Share)>,
     /// The story first, then the characters with the most stops first.
     pub journeys: Vec<Journey>,
@@ -55,7 +57,13 @@ impl Stage {
             at.filter(|_| !own.contains(id))?;
             book.get(*id)?.place
         });
-        let host = host.collect();
+        let host: Vec<Option<SheetId>> = host.collect();
+        let mut guests: HashMap<SheetId, Vec<usize>> = HashMap::new();
+        for (i, host) in host.iter().enumerate() {
+            if let Some(host) = host {
+                guests.entry(*host).or_default().push(i);
+            }
+        }
         let mut places: Vec<(SheetId, Share)> = vec![];
         for p in &map.pins {
             if let PinTarget::Place(id) = p.target
@@ -80,7 +88,7 @@ impl Stage {
         let name = |id: &SheetId| &book.sheets[id].name;
         loose_places.sort_by(|a, b| loom_core::lang::compare(book.language, name(a), name(b)));
         let loose_scenes = (0..order.len()).filter(|i| at[*i].is_none()).collect();
-        Self { line: line.clone(), order, at, host, places, journeys, loose_places, loose_scenes }
+        Self { line: line.clone(), order, at, host, guests, places, journeys, loose_places, loose_scenes }
     }
 
     /// Shows a pin somewhere else while it is dragged.
@@ -89,6 +97,7 @@ impl Stage {
             PinTarget::Scene(id) => {
                 if let Some(i) = self.order.iter().position(|s| *s == id) {
                     (self.at[i], self.host[i]) = (Some(to), None);
+                    self.guests.values_mut().for_each(|g| g.retain(|guest| *guest != i));
                 }
             }
             PinTarget::Place(id) => {
@@ -134,6 +143,7 @@ mod tests {
     #[test]
     fn scenes_stand_on_their_own_pin_or_at_their_place() {
         let mut b = crate::sample::book();
+        b.maps.clear();
         let scenes = b.scenes();
         let light = b.node(scenes[0]).place.unwrap();
         let (a, c) = ([0.2, 0.2], [0.7, 0.7]);
@@ -167,6 +177,7 @@ mod tests {
     #[test]
     fn only_a_few_journeys_at_first() {
         let mut b = crate::sample::book();
+        b.maps.clear();
         let scenes = b.scenes();
         let pins = |b: &Book| -> Vec<(PinTarget, Share)> {
             let places = b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place);
@@ -186,6 +197,7 @@ mod tests {
     #[test]
     fn one_book_has_only_its_own_scenes_and_journeys() {
         let mut b = crate::sample::series();
+        b.maps.clear();
         b.maps.clear();
         let [one, two, _] = b.volumes()[..] else { panic!("three books") };
         let (first, second) = (b.scenes_in(one), b.scenes_in(two));

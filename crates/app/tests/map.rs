@@ -36,6 +36,13 @@ impl DroppedFile for Dropped {
     }
 }
 
+/// The sample before anybody drew a map for it.
+fn bare() -> Book {
+    let mut b = sample::book();
+    b.maps.clear();
+    b.assets.clear();
+    b
+}
 /// A plain picture, twice as wide as high.
 fn picture(width: u32) -> Vec<u8> {
     let mut out = std::io::Cursor::new(vec![]);
@@ -143,13 +150,13 @@ const HARBOUR: [f32; 2] = [0.7, 0.4];
 const SEA: [f32; 2] = [0.5, 0.75];
 /// The sample book with an empty map.
 fn with_map() -> Book {
-    let mut b = sample::book();
+    let mut b = bare();
     add_map(&mut b, "Kızılada", picture(400), &[]);
     b
 }
 /// The sample book with its three places on a map.
 fn with_places() -> Book {
-    let mut b = sample::book();
+    let mut b = bare();
     let place = |name, pos| (PinTarget::Place(sheet(&b, name)), pos);
     let pins = [place("The lighthouse", LIGHT), place("Kızılada harbour", HARBOUR), place("Open sea", SEA)];
     add_map(&mut b, "Kızılada", picture(400), &pins);
@@ -160,7 +167,7 @@ fn with_places() -> Book {
 
 #[test]
 fn a_dropped_picture_becomes_a_map() {
-    let mut h = open(sample::book());
+    let mut h = open(bare());
     assert!(h.query_by_label("No map yet").is_some());
     h.input_mut().dropped_files = vec![Arc::new(Dropped("/tmp/Eski şehir.png", picture(300)))];
     h.run_steps(6);
@@ -180,7 +187,7 @@ fn a_dropped_picture_becomes_a_map() {
 
 #[test]
 fn a_blank_parchment_and_more_maps() {
-    let mut h = open(sample::book());
+    let mut h = open(bare());
     click(&mut h, Role::Button, "Start with a blank parchment");
     assert_eq!(book(&h).maps.len(), 1);
     click(&mut h, Role::Button, "Add a map");
@@ -500,6 +507,33 @@ fn playback_in_both_orders() {
 }
 
 #[test]
+fn the_story_plays_with_the_same_keys_on_every_screen_and_then_rests() {
+    for view in [View::Map, View::Timeline, View::Relations] {
+        let mut h = open(sample::series());
+        nav(&mut h).view = view;
+        h.run_steps(30);
+        let at = |h: &Ui| session(h).nav.playhead.at;
+        let rests = |h: &mut Ui, when: &str| {
+            h.run_steps(36); // 0.6 s
+            assert!(h.try_run().is_ok(), "{view:?} still moves {when}");
+        };
+        press(&mut h, Modifiers::NONE, Key::Space);
+        assert!(session(&h).nav.playhead.playing, "{view:?}");
+        let first = at(&h).unwrap();
+        h.run_steps((PACE * 60.0) as usize);
+        assert_eq!(at(&h), Some(first + 1), "{view:?}");
+        press(&mut h, Modifiers::NONE, Key::Space);
+        assert!(!session(&h).nav.playhead.playing, "{view:?}");
+        rests(&mut h, "after a pause");
+        press(&mut h, Modifiers::NONE, Key::ArrowRight);
+        assert_eq!(at(&h), Some(first + 2), "{view:?}");
+        rests(&mut h, "after a step");
+        press(&mut h, Modifiers::NONE, Key::ArrowLeft);
+        assert_eq!(at(&h), Some(first + 1), "{view:?}");
+    }
+}
+
+#[test]
 fn a_click_on_a_scene_makes_it_the_moment() {
     let mut h = open(with_places());
     let offer = scene(book(&h), "An offer");
@@ -558,130 +592,14 @@ fn an_empty_book_and_a_broken_picture() {
 
 // --- pictures ------------------------------------------------------------------------------
 
-/// A blank parchment as the app makes it, or with an island drawn on it.
-fn parchment(island: bool) -> Vec<u8> {
-    let mut h = open(sample::book());
-    click(&mut h, Role::Button, "Start with a blank parchment");
-    let b = book(&h);
-    let bytes = b.assets[&b.maps[0].image].bytes.to_vec();
-    if !island {
-        return bytes;
-    }
-    let mut img = image::load_from_memory(&bytes).unwrap().into_rgb8();
-    let coast = |x: f32, y: f32| {
-        let (dx, dy) = ((x - 850.0) / 640.0, (y - 590.0) / 400.0);
-        let a = dy.atan2(dx);
-        let shore = 0.8 + 0.12 * (a * 3.0 + 0.6).sin() + 0.07 * (a * 7.0).cos() + 0.03 * (a * 17.0).sin();
-        (dx * dx + dy * dy).sqrt() - shore - 0.012 * (x / 21.0).sin() * (y / 17.0).cos()
-    };
-    for (x, y, p) in img.enumerate_pixels_mut() {
-        if !(60..1740).contains(&x) || !(60..1140).contains(&y) {
-            continue;
-        }
-        let (east, south) = (x as f32 - 1565.0, y as f32 - 965.0);
-        let clear = (((east * east + south * south).sqrt() - 120.0) / 60.0).clamp(0.0, 1.0);
-        let d = coast(x as f32, y as f32);
-        let mut tone = |c: [f32; 3], t: f32| {
-            for (v, c) in p.0.iter_mut().zip(c) {
-                *v = (*v as f32 + (c - *v as f32) * t * clear) as u8;
-            }
-        };
-        if d > 0.0 {
-            tone([120.0, 158.0, 160.0], 0.34);
-        } else {
-            tone([170.0, 178.0, 120.0], 0.22);
-        }
-        let line = [(0.0, 0.006, 0.85), (0.035, 0.003, 0.4), (0.075, 0.0025, 0.26), (0.125, 0.002, 0.16)];
-        for (at, width, ink) in line {
-            if (d - at).abs() < width {
-                tone([80.0, 56.0, 34.0], ink);
-            }
-        }
-    }
-    let mut out = std::io::Cursor::new(vec![]);
-    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
-    out.into_inner()
-}
-
-/// Nine places, eighteen scenes and five people.
-fn rich(bytes: Vec<u8>) -> Book {
-    let mut b = Book::new("The Salt Road", "Defne Aydın", Language::EnglishUk);
-    let first = b.children(b.first())[0];
-    b.trash_node(first);
-    b.empty_trash();
-    let people = ["Ela Tuna", "Suna Tuna", "İlyas", "Dr Holt", "Meryem Aksoy"];
-    let people = people.map(|n| b.add_sheet(SheetKind::Character, n));
-    let [ela, suna, ilyas, holt, meryem] = people;
-    let places = [
-        ("The lighthouse", [0.17, 0.36]),
-        ("Kızılada harbour", [0.33, 0.68]),
-        ("Salt pans", [0.45, 0.43]),
-        ("Old customs house", [0.36, 0.2]),
-        ("The archive", [0.62, 0.24]),
-        ("St Nicholas chapel", [0.66, 0.6]),
-        ("Pine ridge", [0.53, 0.77]),
-        ("The missing island", [0.86, 0.3]),
-        ("Holt's villa", [0.78, 0.47]),
-    ];
-    let places = places.map(|(n, at)| (b.add_sheet(SheetKind::Place, n), at));
-    let scenes: [(&str, &str, Option<usize>, &[SheetId]); 18] = [
-        ("A key without a door", "Ela inherits the lighthouse and a map.", Some(0), &[ela, suna]),
-        ("Suna counts the cost", "Eleven rooms, and nine of them leak.", Some(0), &[suna, ela]),
-        ("The ferry captain", "İlyas knows the current on the map.", Some(1), &[ela, ilyas]),
-        ("An offer", "Dr Holt offers far too much money.", Some(1), &[suna, holt]),
-        ("White fields", "Meryem shows Ela the old salt road.", Some(2), &[ela, meryem]),
-        ("The clerk's drawer", "A receipt with her father's name on it.", Some(3), &[ela]),
-        ("Paper dust", "Someone has cut a page from the atlas.", Some(4), &[ela, meryem]),
-        ("Tea with Dr Holt", "Suna signs something she has not read.", Some(8), &[suna, holt]),
-        ("Eleven waves", "Ela goes on board although she cannot look at the water.", None, &[ela, ilyas]),
-        (
-            "Bells",
-            "The chapel bell rings, and nobody pulls the rope.",
-            Some(5),
-            &[ela, ilyas, meryem, suna, holt],
-        ),
-        (
-            "The ridge at night",
-            "From up here the current is a line of light. Ela draws it again, and this time she sees \
-             what her father had been listening to for thirty years.",
-            Some(6),
-            &[ela, ilyas],
-        ),
-        ("What Suna burned", "Suna confesses to the letter.", Some(0), &[suna, ela]),
-        ("The boat is gone", "Holt has left before them.", Some(1), &[ilyas, holt]),
-        ("Two maps", "The cut page and the drawing fit together.", Some(4), &[ela, suna]),
-        ("A debt is paid", "İlyas gives back the money.", Some(8), &[ilyas, holt]),
-        ("Low tide", "The island exists for one hour a day.", Some(7), &[ela, ilyas, holt]),
-        ("The door", "The key fits.", Some(7), &[ela, suna]),
-        ("The lamp", "The lighthouse is lit again.", Some(0), &[ela, suna, ilyas]),
-    ];
-    let mut chapter = b.first();
-    let mut pins: Vec<_> = places.iter().map(|(id, at)| (PinTarget::Place(*id), *at)).collect();
-    for (i, (title, synopsis, place, who)) in scenes.into_iter().enumerate() {
-        if i % 5 == 0 {
-            chapter = b.add_node(b.first(), usize::MAX, NodeKind::Chapter, "").unwrap();
-        }
-        let id = b.add_node(chapter, usize::MAX, NodeKind::Scene, title).unwrap();
-        let n = b.node_mut(id);
-        (n.synopsis, n.when) = (synopsis.into(), format!("{} March", 3 + i));
-        n.place = place.map(|p| places[p].0);
-        n.pov = who.first().copied();
-        n.characters = who.iter().copied().collect();
-        if title == "The door" {
-            pins.push((PinTarget::Scene(id), [0.9, 0.2]));
-        }
-    }
-    b.add_sheet(SheetKind::Place, "The mainland");
-    add_map(&mut b, "The island", bytes, &pins);
-    b
-}
-
 // --- a series ------------------------------------------------------------------------------
 
 /// Three books with the places of the series spread over a map.
 fn series(bytes: Vec<u8>) -> Book {
     let mut b = sample::series();
     b.uid = "series with a map".into();
+    b.maps.clear();
+    b.assets.clear();
     let spots = [[0.28, 0.24], [0.7, 0.36], [0.5, 0.72], [0.25, 0.6], [0.8, 0.7], [0.55, 0.45]];
     let places = b.sheets.iter().filter(|(_, s)| s.kind == SheetKind::Place).map(|(id, _)| *id);
     let pins: Vec<_> = places.zip(spots).map(|(id, pos)| (PinTarget::Place(id), pos)).collect();
@@ -768,8 +686,8 @@ fn every_map_keeps_its_zoom() {
     assert!(pin_at(&h, &name).distance(near) < 1.0);
 }
 
-/// Frames while the story plays through the largest series; none may take longer than 4 ms
-/// in the middle.
+/// Whole frames of the largest series: below 2 ms while the picture stands, below 4 ms while
+/// it moves.
 #[test]
 #[ignore = "timing: tools/test.py --speed"]
 fn speed_of_a_long_series() {
@@ -786,37 +704,48 @@ fn speed_of_a_long_series() {
     let mut h = open_at(b, vec2(1440.0, 900.0));
     nav(&mut h).playhead.at = Some(700);
     h.run_steps(40);
-    let mut run = |name: &str, playing: bool| {
-        nav(&mut h).playhead.playing = playing;
+    let middle = canvas(&h).center();
+    h.hover_at(middle);
+    let mut slow = vec![];
+    let mut run = |name: &str, most: f64, before: &dyn Fn(&mut Ui, usize)| {
         let mut times: Vec<f64> = (0..150)
-            .map(|_| {
+            .map(|i| {
+                before(&mut h, i);
                 let start = std::time::Instant::now();
                 h.step();
+                // The window has to do this as well before anything is on the screen.
+                std::hint::black_box(h.ctx.tessellate(h.output().shapes.clone(), 1.0));
                 start.elapsed().as_secs_f64() * 1000.0
             })
             .collect();
         times.sort_by(f64::total_cmp);
         println!("{name}: median {:.2} ms, slowest of 150 {:.2} ms", times[75], times[149]);
-        assert!(times[75] < 4.0, "{:.2} ms", times[75]);
+        slow.extend((times[75] >= most).then(|| format!("{name}: {:.2} ms", times[75])));
     };
-    run("map at rest", false);
-    run("map playing", true);
+    run("map at rest", 2.0, &|_, _| {});
+    run("map playing", 2.0, &|h, _| nav(h).playhead.playing = true);
+    run("map from scene to scene", 4.0, &|h, i| nav(h).playhead.at = Some(700 + i * 9));
+    run("map zooming", 4.0, &|h, i| h.event(Event::Zoom(if i % 40 < 20 { 1.05 } else { 1.0 / 1.05 })));
+    assert!(slow.is_empty(), "{slow:?}");
 }
 
-fn shoot(theme: ThemeKind, blank: &Book, island: &Book, series: &Book) {
+fn shoot(theme: ThemeKind) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
     std::fs::create_dir_all(&dir).unwrap();
-    let ela = Some(sheet(island, "Ela Tuna"));
-    let big = vec2(1280.0, 800.0);
+    let (one, series) = (sample::book(), sample::series());
+    let ela = |b: &Book| Some(sheet(b, "Ela Tuna"));
+    let (big, small) = (vec2(1280.0, 800.0), vec2(820.0, 560.0));
     for (name, book, size, at, follow, played) in [
-        ("all", island, big, None, None, 0.0),
-        ("follow", island, big, None, ela, 0.0),
-        ("moment", island, big, Some(10), ela, 0.7),
-        ("everyone", blank, big, Some(9), None, 0.0),
-        ("small", island, vec2(820.0, 560.0), Some(10), None, 0.0),
-        ("series", series, big, None, None, 0.0),
-        ("series-moment", series, big, Some(24), None, 0.7),
-        ("series-small", series, vec2(820.0, 560.0), Some(24), None, 0.0),
+        ("none", &bare(), big, None, None, 0.0),
+        ("none-small", &bare(), small, None, None, 0.0),
+        ("all", &one, big, None, None, 0.0),
+        ("moment", &one, big, Some(6), None, 0.0),
+        ("on-the-way", &one, big, Some(5), None, PACE + 0.2),
+        ("small", &one, small, Some(4), ela(&one), 0.0),
+        ("series", &series, big, None, None, 0.0),
+        ("series-moment", &series, big, Some(20), None, 0.0),
+        ("series-follow", &series, big, Some(37), ela(&series), 0.0),
+        ("series-small", &series, small, Some(24), None, 0.0),
     ] {
         let mut session = Session::new(book.clone(), None, None);
         session.nav.view = View::Map;
@@ -828,22 +757,19 @@ fn shoot(theme: ThemeKind, blank: &Book, island: &Book, series: &Book) {
         let mut h = h.wgpu().build_ui(move |ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), prefs.clone(), session.take())).ui(ui);
         });
-        h.run_steps(20 + (played * 60.0) as usize);
+        h.run_steps(if played > 0.0 { (played * 60.0) as usize } else { 30 });
         let theme = format!("{theme:?}").to_lowercase();
         h.render().unwrap().save(dir.join(format!("map-{name}-{theme}.png"))).unwrap();
     }
 }
 
-/// `cargo test -p storyloom --test map -- --ignored` writes target/shots/map-*.png.
+/// `cargo test -p storyloom --test map -- --ignored pictures` writes target/shots/map-*.png.
 #[test]
 #[ignore = "writes pictures instead of checking anything"]
 fn pictures() {
-    let (blank, island) = (rich(parchment(false)), rich(parchment(true)));
-    let series = series(parchment(true));
     std::thread::scope(|s| {
         for theme in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment] {
-            let (blank, island, series) = (&blank, &island, &series);
-            s.spawn(move || shoot(theme, blank, island, series));
+            s.spawn(move || shoot(theme));
         }
     });
 }

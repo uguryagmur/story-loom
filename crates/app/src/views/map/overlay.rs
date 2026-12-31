@@ -17,6 +17,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
+use std::sync::Arc;
 
 /// Space between the edge of the map and what floats above it.
 const GAP: f32 = 12.0;
@@ -24,6 +25,11 @@ const GAP: f32 = 12.0;
 fn plate(ui: &Ui, t: &Theme, rect: Rect) {
     ui.painter().add(t.shadow(16).as_shape(rect, 12));
     ui.painter().rect(rect, 12, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+}
+/// Where the zoom buttons are.
+pub fn zoom_plate(view: Rect) -> Rect {
+    let size = vec2(38.0, 98.0);
+    Rect::from_min_size(view.max - size - Vec2::splat(GAP), size)
 }
 /// Keeps clicks and drags from reaching the map below.
 fn shield(ui: &Ui, name: &str, rect: Rect) -> Response {
@@ -39,8 +45,7 @@ impl MapView {
 
     fn zoom_buttons(&mut self, ui: &mut Ui, cx: &Cx, look: &Look, image: Vec2) {
         let t = cx.theme;
-        let size = vec2(38.0, 98.0);
-        let rect = Rect::from_min_size(look.view.max - size - Vec2::splat(GAP), size);
+        let rect = zoom_plate(look.view);
         shield(ui, "zoom-shield", rect);
         plate(ui, &t, rect);
         let mut goal = None;
@@ -104,14 +109,68 @@ impl MapView {
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, font, t.text);
     }
 
-    // --- the scene of the moment -----------------------------------------------------------
-
-    /// Title and synopsis of the scene the playhead stands on, in the corner where it covers the
-    /// fewest `spots` and not the current `stop`.
-    pub(super) fn card(&self, ui: &Ui, cx: &Cx, look: &Look, spots: &[Spot], stop: Option<Pos2>) {
+    /// Title and synopsis of the scene the playhead stands on, at `rect`.
+    pub(super) fn card(&self, ui: &Ui, cx: &Cx, look: &Look, rect: Rect) {
         let t = cx.theme;
-        let Some((i, id)) = look.now.and_then(|i| Some((i, *self.stage.order.get(i)?))) else { return };
-        let Some(scene) = cx.book.get(id) else { return };
+        let (Some(card), Some(i)) = (Card::new(self, ui, cx, look), look.now) else { return };
+        let r = shield(ui, "scene-card", rect);
+        r.widget_info(|| WidgetInfo::labeled(Role::Note, true, card.spoken()));
+        plate(ui, &t, rect);
+
+        let top = rect.min + vec2(14.0, 18.0);
+        let of = format!("{} {} {} {}", tr("Scene"), i + 1, tr("of"), self.stage.order.len());
+        let (x, of) = match self.stage.line.book_at(i) {
+            Some(book) => {
+                let x = spine(ui, ui.painter(), &t, top.x, top.y + 2.0, book) + 7.0;
+                (x, book.name.clone())
+            }
+            None => {
+                ui.painter().circle_filled(top + vec2(SCENE / 2.0, 2.0), 4.0, t.accent);
+                (top.x + 14.0, of)
+            }
+        };
+        let of = widgets::line(ui, widgets::text(of, 11.5, 600.0, t.muted), rect.right() - 14.0 - x);
+        widgets::paint_line(ui, x, top.y + 2.0, of);
+        let mut y = rect.top() + TOP;
+        for (gap, g) in card.lines {
+            y += gap;
+            let height = g.size().y;
+            ui.painter().galley(pos2(rect.left() + 14.0, y), g, t.text);
+            y += height;
+        }
+    }
+
+    /// Brings a stop into view when it becomes the current one.
+    pub(super) fn look_for(&mut self, look: &Look, image: Vec2, stop: Option<(Share, Pos2)>) {
+        let spot = stop.map(|s| s.0);
+        if self.looked == spot {
+            return;
+        }
+        self.looked = spot;
+        if let Some((spot, at)) = stop
+            && !look.view.shrink(56.0).contains(at)
+        {
+            let mut goal = Camera { center: spot, zoom: self.camera.zoom };
+            goal.settle(look.view, image);
+            self.goal = Some(goal);
+        }
+    }
+}
+
+/// The scene of the moment in a few lines.
+pub struct Card {
+    lines: Vec<(f32, Arc<Galley>)>,
+    size: Vec2,
+}
+/// Room for the first line of the card.
+const TOP: f32 = 34.0;
+
+impl Card {
+    pub fn new(map: &MapView, ui: &Ui, cx: &Cx, look: &Look) -> Option<Self> {
+        let t = cx.theme;
+        let i = look.now?;
+        let id = *map.stage.order.get(i)?;
+        let scene = cx.book.get(id)?;
         let small = look.view.height() < 460.0;
         let width = if small { 230.0 } else { 270.0 };
         let inner = width - 28.0;
@@ -142,7 +201,7 @@ impl MapView {
             lines.push((8.0, quiet(&names.join(", "))));
         }
         let away = look.follow.filter(|f| !people.contains(f));
-        let note = match (self.stage.at[i], away) {
+        let note = match (map.stage.at[i], away) {
             (None, _) => Some(tr("This scene has no spot on this map.").to_owned()),
             (_, Some(f)) => Some(format!("{} {}", sheet_name(cx.book, f), tr("is not in this scene."))),
             _ => None,
@@ -150,15 +209,21 @@ impl MapView {
         if let Some(note) = &note {
             lines.push((8.0, block(note, FontId::proportional(12.0), t.accent, 2)));
         }
-
-        const TOP: f32 = 34.0;
         let height = TOP + lines.iter().map(|(gap, g)| gap + g.size().y).sum::<f32>() + 14.0;
+        Some(Self { lines, size: vec2(width, height) })
+    }
+    fn spoken(&self) -> String {
+        self.lines.iter().map(|(_, g)| g.job.text.as_str()).collect::<Vec<_>>().join("\n")
+    }
+    /// The corner where it covers the fewest `spots` and not the current `stop`.
+    pub fn corner(&self, look: &Look, spots: &[Spot], stop: Option<Pos2>) -> Rect {
         // Judged by a usual height, so that the card stays where it is from scene to scene.
-        let usual = if small { 140.0 } else { 180.0 };
-        let (view, right) = (look.view.shrink(GAP), look.view.right() - GAP - 38.0 - GAP - width);
+        let usual = if look.view.height() < 460.0 { 140.0 } else { 180.0 };
+        let view = look.view.shrink(GAP);
+        let right = zoom_plate(look.view).left() - GAP - self.size.x;
         let corner = |x: f32, low: bool, height: f32| {
             let y = if low { view.bottom() - height } else { view.top() };
-            Rect::from_min_size(pos2(x, y), vec2(width, height))
+            Rect::from_min_size(pos2(x, y), vec2(self.size.x, height))
         };
         let covers = |(x, low): &(f32, bool)| {
             let r = corner(*x, *low, usual).expand(16.0);
@@ -167,48 +232,6 @@ impl MapView {
         };
         let corners = [(view.left(), true), (view.left(), false), (right, true), (right, false)];
         let (x, low) = corners.into_iter().min_by_key(covers).unwrap_or(corners[0]);
-        let rect = corner(x, low, height);
-        let r = shield(ui, "scene-card", rect);
-        let spoken = lines.iter().map(|(_, g)| g.job.text.as_str()).collect::<Vec<_>>().join("\n");
-        r.widget_info(|| WidgetInfo::labeled(Role::Note, true, &spoken));
-        plate(ui, &t, rect);
-
-        let top = rect.min + vec2(14.0, 18.0);
-        let of = format!("{} {} {} {}", tr("Scene"), i + 1, tr("of"), self.stage.order.len());
-        let (x, of) = match self.stage.line.book_at(i) {
-            Some(book) => {
-                let x = spine(ui, ui.painter(), &t, top.x, top.y + 2.0, book) + 7.0;
-                (x, book.name.clone())
-            }
-            None => {
-                ui.painter().circle_filled(top + vec2(SCENE / 2.0, 2.0), 4.0, t.accent);
-                (top.x + 14.0, of)
-            }
-        };
-        let of = widgets::line(ui, widgets::text(of, 11.5, 600.0, t.muted), rect.right() - 14.0 - x);
-        widgets::paint_line(ui, x, top.y + 2.0, of);
-        let mut y = rect.top() + TOP;
-        for (gap, g) in lines {
-            y += gap;
-            let height = g.size().y;
-            ui.painter().galley(pos2(rect.left() + 14.0, y), g, t.text);
-            y += height;
-        }
-    }
-
-    /// Brings a stop into view when it becomes the current one.
-    pub(super) fn look_for(&mut self, look: &Look, image: Vec2, stop: Option<(Share, Pos2)>) {
-        let spot = stop.map(|s| s.0);
-        if self.looked == spot {
-            return;
-        }
-        self.looked = spot;
-        if let Some((spot, at)) = stop
-            && !look.view.shrink(56.0).contains(at)
-        {
-            let mut goal = Camera { center: spot, zoom: self.camera.zoom };
-            goal.settle(look.view, image);
-            self.goal = Some(goal);
-        }
+        corner(x, low, self.size.y)
     }
 }

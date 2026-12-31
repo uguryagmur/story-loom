@@ -29,7 +29,7 @@ impl Camera {
         let zoom = (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end());
         Self { pan: at - (at - self.pan) * (zoom / self.zoom), zoom }
     }
-    /// Shows everybody, with room for names around them.
+    /// Shows everybody, with room for names around them and for the news above.
     pub fn fit(people: impl Iterator<Item = Pos2>, canvas: Vec2) -> Self {
         let mut all = Rect::NOTHING;
         people.for_each(|p| all.extend_with(p));
@@ -37,8 +37,11 @@ impl Camera {
             return Self { pan: canvas / 2.0, zoom: 1.0 };
         }
         let all = Rect::from_min_max(all.min - vec2(95.0, 62.0), all.max + vec2(95.0, 82.0));
-        let zoom = (canvas.x / all.width()).min(canvas.y / all.height()).clamp(*ZOOM.start(), 1.25);
-        Self { pan: canvas / 2.0 - all.center().to_vec2() * zoom, zoom }
+        const NEWS: f32 = 44.0;
+        let high = (canvas.y - NEWS).max(canvas.y * 0.8);
+        let zoom = (canvas.x / all.width()).min(high / all.height()).clamp(*ZOOM.start(), 1.25);
+        let middle = vec2(canvas.x / 2.0, canvas.y - high / 2.0);
+        Self { pan: middle - all.center().to_vec2() * zoom, zoom }
     }
     /// A step from here to `goal`, for gliding. `part` is 0..1.
     pub fn toward(self, goal: Self, part: f32) -> Self {
@@ -70,7 +73,8 @@ pub fn bends(relations: &[Relation], at: &BTreeMap<SheetId, Pos2>) -> HashMap<Re
             let reach = curve.a.distance(curve.b) + bend.abs() * 2.0 + RADIUS;
             let near = others.iter().filter(|p| p.distance(curve.a) < reach);
             // A little lower than the portrait: the name belongs to it.
-            near.filter(|p| curve.distance(**p + vec2(0.0, 6.0)) < RADIUS + 12.0).count()
+            let name = |p: Pos2| curve.distance(p + vec2(0.0, RADIUS + 16.0)) < 16.0;
+            near.filter(|p| name(**p) || curve.distance(**p + vec2(0.0, 6.0)) < RADIUS + 12.0).count()
         };
         let ways = [0.0, 50.0, -50.0, 90.0, -90.0, 130.0, -130.0];
         let cost = |way: f32| (0..ids.len()).map(|i| hits(way + lane(i))).sum::<usize>();
@@ -137,39 +141,35 @@ pub fn distance(line: &[Pos2], p: Pos2) -> f32 {
     line.windows(2).map(|w| part(w[0], w[1])).fold(f32::INFINITY, f32::min)
 }
 
-/// Finds a place on its line for every label, away from portraits and other labels.
-pub fn place_labels(lines: &[(&[Pos2], Vec2)], people: &[Rect]) -> Vec<Pos2> {
-    const PLACES: [f32; 13] = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8, 0.14, 0.86];
-    let at = |line: &[Pos2], t: f32| match line.len() {
-        0 => Pos2::ZERO,
-        n => line[((n - 1) as f32 * t).round() as usize],
+/// Finds a place on its line for every label, away from portraits, names and other labels, the
+/// first ones first. Where the whole label does not fit there is only its sign, of size `sign`;
+/// `None` where even that would cover something.
+pub fn place_labels(lines: &[(&[Pos2], Vec2)], people: &[Rect], sign: f32) -> Vec<Option<Rect>> {
+    const PLACES: [f32; 15] =
+        [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8, 0.14, 0.86, 0.08, 0.92];
+    let mut taken = people.to_vec();
+    let mut place = |(line, size): &(&[Pos2], Vec2)| {
+        let last = line.len().checked_sub(1)? as f32;
+        let free = |size: Vec2| {
+            let rects =
+                PLACES.iter().map(|t| Rect::from_center_size(line[(last * t).round() as usize], size));
+            rects.into_iter().find(|r| !taken.iter().any(|t| t.intersects(r.expand2(vec2(3.0, 2.0)))))
+        };
+        let found = free(*size).or_else(|| free(Vec2::splat(sign)))?;
+        taken.push(found);
+        Some(found)
     };
-    let mut labels: Vec<Rect> =
-        lines.iter().map(|(line, size)| Rect::from_center_size(at(line, 0.5), *size)).collect();
-    // The second time everybody knows where the later ones went.
-    for _ in 0..2 {
-        for (i, (line, size)) in lines.iter().enumerate().filter(|(_, l)| !l.0.is_empty()) {
-            let mut best = (f32::INFINITY, labels[i]);
-            for t in PLACES {
-                let label = Rect::from_center_size(at(line, t), *size);
-                let wide = label.expand2(vec2(3.0, 2.0));
-                let over = |o: &Rect| {
-                    let both = wide.intersect(*o);
-                    if both.is_positive() { both.area() } else { 0.0 }
-                };
-                let others = labels.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, r)| r);
-                let cost = people.iter().chain(others).map(over).sum::<f32>() + (t - 0.5).abs() * 60.0;
-                if cost < best.0 {
-                    best = (cost, label);
-                }
-                if best.0 < 4.0 {
-                    break;
-                }
-            }
-            labels[i] = best.1;
-        }
-    }
-    labels.into_iter().map(|r| r.center()).collect()
+    lines.iter().map(&mut place).collect()
+}
+
+/// The line without the ends that would run through the names of its two people.
+pub fn outside(line: Vec<Pos2>, names: [Option<Rect>; 2]) -> Vec<Pos2> {
+    let free = |p: &Pos2| !names.iter().flatten().any(|n| n.contains(*p));
+    let (Some(first), Some(last)) = (line.iter().position(free), line.iter().rposition(free)) else {
+        return line;
+    };
+    // Very short lines rather touch a name than disappear.
+    if last - first < line.len() / 4 { line } else { line[first..=last].to_vec() }
 }
 
 /// Draws somebody to the place of others when they are nearly in line. Returns the place and
@@ -231,11 +231,31 @@ mod tests {
     }
 
     #[test]
+    fn a_line_ends_beside_the_names_of_its_people() {
+        let line: Vec<Pos2> = (0..=40).map(|i| pos2(i as f32 * 10.0, 0.0)).collect();
+        let name = |x: f32| Some(Rect::from_center_size(pos2(x, 0.0), vec2(90.0, 20.0)));
+        let free = outside(line.clone(), [name(0.0), name(400.0)]);
+        assert_eq!((free[0].x, free[free.len() - 1].x), (50.0, 350.0));
+        assert_eq!(outside(line.clone(), [name(0.0), None]).len(), line.len() - 5);
+        let wide = Some(Rect::EVERYTHING);
+        assert_eq!(outside(line.clone(), [wide, None]), line, "better covered than gone");
+    }
+
+    #[test]
     fn labels_make_room_for_each_other() {
         let line: Vec<Pos2> = (0..=40).map(|i| pos2(i as f32 * 10.0, 0.0)).collect();
         let size = vec2(60.0, 20.0);
-        let at = place_labels(&[(&line, size), (&line, size), (&[], size)], &[]);
-        assert!((at[0].x - at[1].x).abs() > 60.0);
+        let at = place_labels(&[(&line, size), (&line, size), (&[], size)], &[], 22.0);
+        assert!((at[0].unwrap().center().x - at[1].unwrap().center().x).abs() > 60.0);
+        assert_eq!(at[2], None, "no line, no label");
+        // Many on one short line: some are only a sign, some are not there, none is covered.
+        let person = Rect::from_center_size(pos2(0.0, 0.0), vec2(40.0, 40.0));
+        let many = place_labels(&[(&line[..], vec2(150.0, 20.0)); 12], &[person], 22.0);
+        let shown: Vec<Rect> = many.iter().flatten().copied().collect();
+        assert!(shown.len() < 12 && shown.iter().any(|r| r.width() == 22.0));
+        for (i, a) in shown.iter().enumerate() {
+            assert!(!a.intersects(person) && shown[..i].iter().all(|b| !a.intersects(*b)), "{a:?}");
+        }
         assert_eq!(align(pos2(3.0, 50.0), [pos2(0.0, 0.0)].into_iter(), 5.0).0, pos2(0.0, 50.0));
     }
 }

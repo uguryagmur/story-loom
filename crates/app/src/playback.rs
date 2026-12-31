@@ -15,6 +15,13 @@ use std::{collections::HashMap, ops::Range, sync::Arc};
 /// Seconds a scene stays on while playing.
 pub const PACE: f64 = 1.4;
 
+/// Seconds in which the screens move from one scene to the next; then they stand still.
+pub const GLIDE: f64 = 0.35;
+/// The keys of the bar, the same on every screen that plays the story.
+const PLAY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Space);
+const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::ArrowLeft);
+const ON: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::ArrowRight);
+
 /// Neighbouring steps in the same book of a series.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stretch {
@@ -121,20 +128,69 @@ pub fn limit(ctx: &Context, cx: &mut Cx, volume: Option<NodeId>) {
 }
 
 /// The story line and the scene of it that is now.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Moment {
     pub line: Arc<Line>,
     /// Index into the shown scenes. `None` shows the whole story at once.
     pub now: Option<usize>,
+    /// What was shown until now, while the screen still moves away from it.
+    pub before: Option<usize>,
+    /// How much of the way from there is done, up to 1.
+    pub part: f32,
+}
+impl Default for Moment {
+    fn default() -> Self {
+        Self { line: Arc::default(), now: None, before: None, part: 1.0 }
+    }
 }
 impl Moment {
     pub fn of(ctx: &Context, cx: &mut Cx) -> Self {
         let line = Line::of(ctx, cx);
         let now = cx.nav.playhead.at.and_then(|at| line.step(at));
-        Self { line, now }
+        Self { line, now, ..Self::default() }
+    }
+    /// The moment with the movement towards it, the same for every screen.
+    fn moving(ui: &Ui, cx: &mut Cx) -> Self {
+        #[derive(Clone)]
+        struct Seen {
+            line: Arc<Line>,
+            now: Option<usize>,
+            before: Option<usize>,
+            since: f64,
+            frame: u64,
+        }
+        let mut moment = Self::of(ui.ctx(), cx);
+        let (id, frame) = (Id::unique("story-moving"), ui.ctx().cumulative_frame_nr());
+        let time = ui.input(|i| i.time);
+        // On a screen that was just opened, and after a change of the book, nothing moves.
+        let seen = ui.data(|d| d.get_temp::<Seen>(id));
+        let mut seen =
+            seen.filter(|s| frame <= s.frame + 1 && Arc::ptr_eq(&s.line, &moment.line)).unwrap_or(Seen {
+                line: moment.line.clone(),
+                now: moment.now,
+                before: None,
+                since: f64::MIN,
+                frame,
+            });
+        if seen.now != moment.now {
+            (seen.before, seen.now, seen.since) = (seen.now, moment.now, time);
+        }
+        seen.frame = frame;
+        let part = ((time - seen.since) / GLIDE).clamp(0.0, 1.0) as f32;
+        if part < 1.0 {
+            ui.ctx().request_repaint();
+            (moment.before, moment.part) = (seen.before, emath::easing::cubic_in_out(part));
+        }
+        ui.data_mut(|d| d.insert_temp(id, seen));
+        moment
     }
     pub fn scene(&self) -> Option<NodeId> {
         self.line.shown.get(self.now?).copied()
+    }
+    /// Where between the scenes the story is while it moves on.
+    pub fn light(&self) -> f32 {
+        let now = self.now.unwrap_or_default() as f32;
+        lerp(self.before.map_or(now, |b| b as f32)..=now, self.part)
     }
     /// The book of a series that is now.
     pub fn book(&self) -> Option<&Shelved> {
@@ -174,10 +230,58 @@ fn advance(p: &mut Playhead, line: &Line, time: f64) -> Option<f64> {
     Some(PACE - (time - p.since))
 }
 
+fn play_or_pause(p: &mut Playhead, line: &Line) {
+    let (step, start) = (p.at.and_then(|at| line.step(at)), !p.playing);
+    if start && step.is_none_or(|step| step + 1 >= line.shown.len()) {
+        go_to(p, line, 0);
+    }
+    (p.playing, p.since) = (start && !line.shown.is_empty(), 0.0);
+}
+/// One scene on or back. A scene that is chosen because it was the moment goes along.
+fn step_by(cx: &mut Cx, line: &Line, on: bool) {
+    let p = &mut cx.nav.playhead;
+    let step = p.at.and_then(|at| line.step(at));
+    let to = if on { step.map_or(0, |s| s + 1) } else { step.unwrap_or(0).saturating_sub(1) };
+    go_to(p, line, to);
+    if step.is_some_and(|s| cx.nav.node == line.shown.get(s).copied()) {
+        cx.nav.node = line.shown.get(to).copied().or(cx.nav.node);
+    }
+}
+
+/// Space plays and pauses, the arrows go from scene to scene once a moment is shown.
+fn keys(ui: &Ui, cx: &mut Cx, line: &Line) {
+    let id = Id::unique("story-space");
+    let elsewhere = ui.memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
+    if elsewhere || line.shown.is_empty() || Popup::is_any_open(ui.ctx()) {
+        return ui.data_mut(|d| _ = d.remove_temp::<bool>(id));
+    }
+    let (pressed, released, mouse) = ui.input(|i| {
+        let plain = i.modifiers.is_none();
+        (plain && i.key_pressed(Key::Space), i.key_released(Key::Space), i.pointer.any_down())
+    });
+    if pressed {
+        ui.data_mut(|d| d.insert_temp(id, true));
+    }
+    if mouse {
+        // Held down to move the picture with the mouse.
+        ui.data_mut(|d| _ = d.remove_temp::<bool>(id));
+    }
+    if released && ui.data_mut(|d| d.remove_temp::<bool>(id)).is_some() {
+        play_or_pause(&mut cx.nav.playhead, line);
+    }
+    if cx.nav.playhead.at.is_some() {
+        for (key, on) in [(BACK, false), (ON, true)] {
+            if ui.input_mut(|i| i.consume_shortcut(&key)) {
+                step_by(cx, line, on);
+            }
+        }
+    }
+}
+
 /// Shows the bar and returns the moment to show. Clicking a scene's name opens it.
-/// `follow` adds the choice of one character whose journey is shown.
-pub fn bar(ui: &mut Ui, cx: &mut Cx, follow: bool) -> Moment {
+pub fn bar(ui: &mut Ui, cx: &mut Cx) -> Moment {
     let line = Line::of(ui.ctx(), cx);
+    keys(ui, cx, &line);
     if let Some(wait) = advance(&mut cx.nav.playhead, &line, ui.input(|i| i.time)) {
         ui.ctx().request_repaint_after_secs(wait as f32);
     }
@@ -185,9 +289,7 @@ pub fn bar(ui: &mut Ui, cx: &mut Cx, follow: bool) -> Moment {
     ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
         ui.set_min_height(row.y);
         let before = Moment::of(ui.ctx(), cx);
-        if follow {
-            follow_menu(ui, cx, if wide { 150.0 } else { 124.0 });
-        }
+        follow_menu(ui, cx, if wide { 150.0 } else { 124.0 });
         if let Some(order) = order_choice(ui, cx, wide) {
             // Stay on the same scene.
             let at = before.scene().and_then(|s| order.scenes(cx.book).iter().position(|o| *o == s));
@@ -208,27 +310,22 @@ pub fn bar(ui: &mut Ui, cx: &mut Cx, follow: bool) -> Moment {
             name(ui, cx);
         });
     });
-    Moment::of(ui.ctx(), cx)
+    Moment::moving(ui, cx)
 }
 
 fn controls(ui: &mut Ui, cx: &mut Cx, line: &Line) {
-    let (t, last) = (cx.theme, line.shown.len().saturating_sub(1));
+    let t = cx.theme;
     ui.spacing_mut().item_spacing.x = 4.0;
-    let p = &mut cx.nav.playhead;
-    let step = p.at.and_then(|at| line.step(at));
-    if widgets::icon_button(ui, &t, icons::SKIP_BACK, tr("Previous scene"), false).clicked() {
-        go_to(p, line, step.unwrap_or(0).saturating_sub(1));
+    if widgets::tool(ui, &t, icons::SKIP_BACK, tr("Previous scene"), Some(BACK), false).clicked() {
+        step_by(cx, line, false);
     }
-    let (icon, label) = if p.playing { (icons::PAUSE, tr("Pause")) } else { (icons::PLAY, tr("Play")) };
-    if widgets::icon_button(ui, &t, icon, label, p.playing).clicked() {
-        let start = !p.playing;
-        if start && step.is_none_or(|step| step >= last) {
-            go_to(p, line, 0);
-        }
-        (p.playing, p.since) = (start, 0.0);
+    let on = cx.nav.playhead.playing;
+    let (icon, label) = if on { (icons::PAUSE, tr("Pause")) } else { (icons::PLAY, tr("Play")) };
+    if widgets::tool(ui, &t, icon, label, Some(PLAY), on).clicked() {
+        play_or_pause(&mut cx.nav.playhead, line);
     }
-    if widgets::icon_button(ui, &t, icons::SKIP_FORWARD, tr("Next scene"), false).clicked() {
-        go_to(p, line, step.map_or(0, |step| step + 1));
+    if widgets::tool(ui, &t, icons::SKIP_FORWARD, tr("Next scene"), Some(ON), false).clicked() {
+        step_by(cx, line, true);
     }
     slider(ui, cx, line);
     let whole = cx.nav.playhead.at.is_none();
@@ -322,7 +419,9 @@ fn slider(ui: &mut Ui, cx: &mut Cx, line: &Line) {
     }
     let painter = ui.painter();
     let now = p.at.and_then(|at| line.step(at));
-    let until = now.map_or(track.left(), |step| x(step as f32));
+    let glide = if r.dragged() { 0.0 } else { GLIDE as f32 };
+    let until = ui.ctx().animate_value_with_time(r.id, now.unwrap_or(0) as f32, glide);
+    let until = if now.is_some() { x(until) } else { track.left() };
     painter.rect_filled(track, 2.0, t.line);
     if line.books.len() > 1 {
         // Every book in its colour, fuller where the story has been.

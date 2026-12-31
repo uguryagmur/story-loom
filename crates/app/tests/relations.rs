@@ -266,14 +266,14 @@ fn a_new_relation_is_drawn_from_one_portrait_to_another() {
     let mut h = open(sample::book());
     let (from, to) = (handle(&mut h, "Suna Tuna"), portrait(&h, "İlyas"));
     drag(&mut h, from, to);
-    assert_eq!(book(&h).chart.relations.len(), 4, "nothing changes before the question is answered");
+    assert_eq!(book(&h).chart.relations.len(), 5, "nothing changes before the question is answered");
     h.get_by_role_and_label(Role::RadioButton, "Love").click();
     h.run_steps(5);
     h.get_by_role_and_label(Role::TextInput, "Label").click();
     h.run_steps(3);
     write(&mut h, "gizli aşk");
     press(&mut h, Modifiers::NONE, Key::Enter);
-    let r = book(&h).chart.relations[4].clone();
+    let r = book(&h).chart.relations[5].clone();
     let (suna, ilyas) = (who(book(&h), "Suna Tuna"), who(book(&h), "İlyas"));
     assert_eq!((r.from, r.to, r.kind, r.label.as_str()), (suna, ilyas, RelationKind::Love, "gizli aşk"));
     assert!(tie(&h, "Suna Tuna and İlyas: gizli aşk"));
@@ -284,13 +284,13 @@ fn a_new_relation_is_drawn_from_one_portrait_to_another() {
     drag(&mut h, from, to);
     press(&mut h, Modifiers::NONE, Key::Escape);
     assert!(h.query_by_label("Add relation").is_none());
-    assert_eq!(book(&h).chart.relations.len(), 4);
+    assert_eq!(book(&h).chart.relations.len(), 5);
     drag(&mut h, from, to);
     let beside = portrait(&h, "Ela Tuna") - vec2(150.0, 0.0);
     mouse(&mut h, beside, true);
     mouse(&mut h, beside, false);
     h.run_steps(10);
-    assert_eq!(book(&h).chart.relations.len(), 5);
+    assert_eq!(book(&h).chart.relations.len(), 6);
 
     // Dropped on nobody: nothing happens.
     drag(&mut h, from, beside);
@@ -350,6 +350,37 @@ fn several_people_are_framed_and_moved_together() {
 }
 
 #[test]
+fn what_is_new_and_what_is_over_is_said() {
+    let mut h = open(sample::book());
+    let news = |h: &Ui, what: &str| h.query_by_role_and_label(Role::Button, what).is_some();
+    let (offer, quarrel) =
+        ("New: Suna Tuna and Dr Holt: owes money", "New: Suna Tuna and Ela Tuna: not speaking");
+    go_to(&mut h, moment::Order::Story, Some(4));
+    assert!(news(&h, offer) && news(&h, quarrel));
+    go_to(&mut h, moment::Order::Story, Some(5));
+    assert!(!news(&h, offer), "only in the scene in which it starts");
+    go_to(&mut h, moment::Order::Story, Some(7));
+    click(&mut h, "Over: Suna Tuna and Ela Tuna: not speaking");
+    h.run_steps(20);
+    assert!(h.query_by_role_and_label(Role::TextInput, "Label").is_some(), "its details are open");
+    go_to(&mut h, moment::Order::Story, None);
+    assert!(h.query_by_label_contains("Over: ").is_none() && h.query_by_label_contains("New: ").is_none());
+}
+
+#[test]
+fn one_person_is_followed_from_her_menu() {
+    let mut h = open(sample::book());
+    for (item, who_is_followed) in [("Follow through the story", true), ("Stop following", false)] {
+        h.get_by_role_and_label(Role::Figure, "İlyas").click_secondary();
+        h.run_steps(8);
+        click(&mut h, item);
+        let ilyas = who(book(&h), "İlyas");
+        assert_eq!(session_mut(&mut h).nav.playhead.follow, who_is_followed.then_some(ilyas));
+    }
+    assert_eq!(plan(&h), sample::book(), "looking changes nothing");
+}
+
+#[test]
 fn removing_somebody_keeps_the_character_and_the_ties() {
     let mut h = open(sample::book());
     h.get_by_role_and_label(Role::Figure, "Ela Tuna").click();
@@ -357,7 +388,7 @@ fn removing_somebody_keeps_the_character_and_the_ties() {
     press(&mut h, Modifiers::NONE, Key::Delete);
     assert!(!here(&h, "Ela Tuna") && !tie(&h, ELA_SUNA));
     assert!(h.query_by_label_contains("stays in the book").is_some(), "says so");
-    assert_eq!(book(&h).chart.relations.len(), 4);
+    assert_eq!(book(&h).chart.relations.len(), 5);
     click(&mut h, "Add Ela Tuna");
     h.run_steps(30);
     assert!(here(&h, "Ela Tuna") && tie(&h, ELA_SUNA), "the ties are back");
@@ -428,7 +459,7 @@ fn the_side_panel_changes_a_relation() {
     h.run_steps(3);
     press(&mut h, Modifiers::COMMAND, Key::A);
     press(&mut h, Modifiers::NONE, Key::Backspace);
-    assert_eq!(book(&h).chart.relations.len(), 4, "Backspace in a field deletes only letters");
+    assert_eq!(book(&h).chart.relations.len(), 5, "Backspace in a field deletes only letters");
     write(&mut h, "büyülü");
     assert_eq!(relation(&h).label, "büyülü");
 
@@ -449,9 +480,9 @@ fn the_side_panel_changes_a_relation() {
     assert_eq!(relation(&h).span.from, Some(s[3]));
 
     click(&mut h, "Delete relation");
-    assert_eq!(book(&h).chart.relations.len(), 3);
-    undo(&mut h);
     assert_eq!(book(&h).chart.relations.len(), 4);
+    undo(&mut h);
+    assert_eq!(book(&h).chart.relations.len(), 5);
     click(&mut h, ELA_SUNA);
     press(&mut h, Modifiers::NONE, Key::Delete);
     assert!(!tie(&h, ELA_SUNA) && here(&h, "Ela Tuna"));
@@ -748,15 +779,30 @@ fn pictures_of_a_series() {
             let name = format!("rich-series-{what}-{theme:?}.png").to_lowercase();
             h.render().unwrap().save(dir.join(name)).unwrap();
         };
-        let mut h = harness(series(), vec2(1280.0, 800.0), theme, true, Some(24));
-        go_to(&mut h, moment::Order::Reading, Some(24));
-        click(&mut h, QUARREL);
+        let big = vec2(1280.0, 800.0);
+        let mut h = harness(sample::series(), big, theme, true, None);
+        save("whole", &mut h);
+        for (what, at) in [("new", 6), ("over", 19), ("late", 44)] {
+            go_to(&mut h, moment::Order::Reading, Some(at));
+            h.run_steps(40);
+            save(what, &mut h);
+        }
+        session_mut(&mut h).nav.playhead.follow = Some(who(&sample::series(), "Suna Tuna"));
         h.run_steps(40);
-        save("tie", &mut h);
-        let mut h = harness(series(), vec2(820.0, 560.0), theme, true, None);
+        save("follow", &mut h);
+        let mut h = harness(sample::series(), vec2(820.0, 560.0), theme, true, None);
         go_to(&mut h, moment::Order::Reading, Some(24));
         h.run_steps(40);
         save("small", &mut h);
+        let mut h = harness(sample::book(), big, theme, true, None);
+        go_to(&mut h, moment::Order::Story, Some(6));
+        h.run_steps(40);
+        save("book", &mut h);
+        for (what, book) in [("huge", sample::huge(5)), ("none", Book::default())] {
+            let mut h = harness(book, big, theme, true, None);
+            h.run_steps(40);
+            save(what, &mut h);
+        }
     };
     std::thread::scope(|s| {
         for theme in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::Parchment] {

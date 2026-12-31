@@ -16,8 +16,13 @@ use loom_core::{LabelId, Named, Rgb, SheetId, SheetKind, TextRef};
 use story::Story;
 
 /// From this width on the story stands beside the facts instead of below them.
-const WIDE: f32 = 780.0;
-const GAP: f32 = 16.0;
+pub const WIDE: f32 = 780.0;
+pub const GAP: f32 = 16.0;
+
+/// The width of the smaller column on a wide page.
+pub fn side(width: f32) -> f32 {
+    (width * 0.34).clamp(280.0, 340.0)
+}
 
 #[derive(Default)]
 pub struct Page {
@@ -50,8 +55,7 @@ impl Page {
         let out = ScrollArea::vertical().id_salt(item).auto_shrink([false, false]).show(ui, |ui| {
             let room = ui.available_width();
             let margin = if room > 640.0 { 32.0 } else { 18.0 };
-            let most = if matches!(item, Item::Sheet(_)) { 1040.0 } else { 680.0 };
-            let width = (room - 2.0 * margin).min(most);
+            let width = (room - 2.0 * margin).min(1040.0);
             let left = ui.max_rect().left() + (room - width) / 2.0;
             let area = Rect::from_min_size(pos2(left, ui.cursor().top() + 24.0), vec2(width, f32::INFINITY));
             // Every page has its own fields, with their own cursor.
@@ -62,7 +66,7 @@ impl Page {
                     Item::Sheet(id) => self.sheet(ui, cx, id, &story.2, pictures),
                     _ => {
                         let write = std::mem::take(&mut self.write_name);
-                        threads::page(ui, cx, item, &story.2, &mut self.all_scenes, write)
+                        threads::page(ui, cx, item, &story.2, pictures, &mut self.all_scenes, write)
                     }
                 };
                 ui.add_space(40.0);
@@ -95,7 +99,7 @@ impl Page {
         }
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            let side = (width * 0.34).clamp(280.0, 340.0);
+            let side = side(width);
             ui.vertical(|ui| {
                 ui.set_width(width - side - GAP);
                 self.facts(ui, cx, id, kind);
@@ -247,7 +251,8 @@ impl Page {
         card(ui, &mut |ui| story::scenes(ui, cx, story, color, hint, &mut self.all_scenes));
         if story.has_company() {
             ui.add_space(GAP - 8.0);
-            card(ui, &mut |ui| act = story::company(ui, cx, story, pictures, kind).or(act));
+            let head = if kind == SheetKind::Place { tr("Who is here") } else { tr("Most often with") };
+            card(ui, &mut |ui| act = story::company(ui, cx, story, pictures, head).or(act));
         }
         if kind == SheetKind::Character {
             ui.add_space(GAP - 8.0);

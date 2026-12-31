@@ -111,7 +111,7 @@ impl TimelineView {
         let moment = Panel::bottom("timeline-play")
             .resizable(false)
             .frame(bar)
-            .show(ui, |ui| playback::bar(ui, cx, true))
+            .show(ui, |ui| playback::bar(ui, cx))
             .inner;
         if moment.line.shown.is_empty() {
             return self.empty_book(ui, cx);

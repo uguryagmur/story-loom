@@ -71,8 +71,7 @@ impl Fields {
                 SheetKind::Place => tr("What makes this place feel real:"),
                 SheetKind::Note => tr("Facts at a glance:"),
             };
-            let examples = suggested.join(", ");
-            ui.label(widgets::text(format!("{what} {examples}…"), 13.0, 400.0, t.muted));
+            ui.label(widgets::text(what, 13.0, 400.0, t.muted));
         }
 
         let base = ui.make_persistent_id("fields");
@@ -113,13 +112,23 @@ impl Fields {
 
         ui.add_space(4.0);
         let empty = sheet.fields.is_empty();
+        let new = missing(cx.book.language, &sheet.fields, suggested);
         let row = Layout::left_to_right(Align::Center).with_main_wrap(true);
+        if !new.is_empty() {
+            outdent(ui, 0.0, row, |ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for f in &new {
+                    if suggestion(ui, &t, &f.name).clicked() {
+                        self.append(cx, id, vec![f.clone()], Part::Value);
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
         // Buttons without a frame line up by their text.
         outdent(ui, if empty { 0.0 } else { 12.0 }, row, |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            let new = missing(cx.book.language, &sheet.fields, suggested);
-            if !new.is_empty() && button(ui, &t, empty, icons::SPARKLES, tr("Add suggested fields")).clicked()
-            {
+            if new.len() > 1 && button(ui, &t, empty, icons::SPARKLES, tr("Add suggested fields")).clicked() {
                 self.append(cx, id, new, Part::Value);
             }
             let r = button(ui, &t, false, icons::PLUS, tr("Add a field"));
@@ -361,6 +370,15 @@ impl Fields {
             });
         None
     }
+}
+
+/// One field she might want, added with a click.
+fn suggestion(ui: &mut Ui, t: &Theme, name: &str) -> Response {
+    let label = widgets::text(format!("{}  {name}", icons::PLUS), 12.0, 500.0, t.muted);
+    let b = Button::new(label).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, t.line));
+    let r = ui.add(b.corner_radius(12).min_size(vec2(0.0, 24.0)).wrap_mode(TextWrapMode::Extend));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {name}", tr("Add field"))));
+    r
 }
 
 fn button(ui: &mut Ui, t: &Theme, strong: bool, icon: &str, label: &str) -> Response {

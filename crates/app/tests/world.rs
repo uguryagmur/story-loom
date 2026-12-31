@@ -33,6 +33,17 @@ fn open_as(book: Book, size: Vec2, theme: ThemeKind, pictures: bool) -> Ui {
 fn open(book: Book) -> Ui {
     open_as(book, vec2(1280.0, 800.0), ThemeKind::Light, false)
 }
+/// The sample with pages she has only begun: a few facts, no notes.
+fn begun() -> Book {
+    let mut b = sample::book();
+    for (name, facts) in [("Ela Tuna", 3), ("Suna Tuna", 2), ("İlyas", 2), ("Dr Holt", 2)] {
+        let id = named(&b, name);
+        let sheet = b.sheet_mut(id).unwrap();
+        sheet.fields.truncate(facts);
+        sheet.notes = Text::default();
+    }
+    b
+}
 fn session(h: &Ui) -> &Session {
     h.state().as_ref().unwrap().session.as_ref().unwrap()
 }
@@ -190,7 +201,7 @@ fn typing_is_kept_and_undone() {
 
 #[test]
 fn notes_are_rich_text() {
-    let mut h = open(sample::book());
+    let mut h = open(begun());
     let id = session(&h).nav.sheet.unwrap();
     let head = h.get_by_role_and_label(Role::Label, "Notes").rect();
     let below = pos2(head.left() + 20.0, head.bottom() + 18.0);
@@ -225,8 +236,39 @@ fn suggested_fields_and_tab_through_the_values() {
 }
 
 #[test]
+fn a_suggested_field_is_added_alone() {
+    let mut h = open(Book::new("", "", Language::Turkish));
+    click(&mut h, "New character");
+    let before = plan(&h);
+    click(&mut h, "Add field: Sır");
+    write(&mut h, "Haritayı o yaktı");
+    assert_eq!(sheet(&h).fields, [Field { name: "Sır".into(), value: "Haritayı o yaktı".into() }]);
+    assert!(h.query_by_label("Add field: Sır").is_none() && h.query_by_label("Add field: Yaş").is_some());
+    click(&mut h, "Undo");
+    click(&mut h, "Undo");
+    assert_eq!(plan(&h), before);
+}
+
+#[test]
+fn the_scenes_of_a_series_stand_under_their_books() {
+    let mut h = open_as(sample::series(), vec2(1280.0, 1400.0), ThemeKind::Light, false);
+    row(&mut h, "Ela Tuna");
+    let scenes = book(&h).scenes();
+    let first = book(&h).node(scenes[0]).title.clone();
+    assert!(h.query_by_label(&format!("First: {first}")).is_some());
+    click_role(&mut h, Role::Tab, "Threads");
+    row(&mut h, "The missing island");
+    let who = h
+        .get_all_by_role(Role::Link)
+        .find(|n| n.accesskit_node().label().is_some_and(|l| l.starts_with("Ela Tuna, ")));
+    who.expect("she is on the plotline").click();
+    h.run_steps(12);
+    assert_eq!(sheet(&h).name, "Ela Tuna");
+}
+
+#[test]
 fn a_field_of_her_own_with_the_keyboard_only() {
-    let mut h = open(sample::book());
+    let mut h = open(begun());
     row(&mut h, "İlyas");
     click_role(&mut h, Role::MultilineTextInput, "Habit");
     press(&mut h, Modifiers::NONE, Key::Tab);
@@ -240,7 +282,7 @@ fn a_field_of_her_own_with_the_keyboard_only() {
 
 #[test]
 fn fields_are_dragged_moved_and_removed() {
-    let mut h = open(sample::book());
+    let mut h = open(begun());
     row(&mut h, "Ela Tuna");
     assert_eq!(field_names(&h), ["Goal", "Fear", "Voice"]);
     let from = h.get_by_label("Move Voice").rect().center();
@@ -266,7 +308,7 @@ fn fields_are_dragged_moved_and_removed() {
 
 #[test]
 fn field_names_come_from_another_sheet() {
-    let mut h = open(sample::book());
+    let mut h = open(begun());
     row(&mut h, "Dr Holt");
     click(&mut h, "Copy fields from…");
     click_role(&mut h, Role::MenuItem, "Suna Tuna");
@@ -297,8 +339,7 @@ fn the_scenes_of_a_character_open_with_a_click() {
     let mut h = open(sample::book());
     let scenes = book(&h).scenes();
     row(&mut h, "Ela Tuna");
-    assert!(h.query_by_label("First: A key without a door").is_some());
-    assert!(h.query_by_label("Last: The door").is_some());
+    assert!(h.query_by_label("First: A key without a door").is_none(), "a short list shows it anyway");
     assert!(h.query_by_label("Point of view: The ferry captain").is_some());
     assert!(h.query_by_label("Point of view: Suna counts the cost").is_none());
     assert!(h.query_by_label("An offer").is_none(), "she is not in it");
@@ -323,7 +364,7 @@ fn deleting_says_where_it_is_used_and_can_be_undone() {
     let before = book(&h).clone();
     row(&mut h, "Ela Tuna");
     row_menu(&mut h, "Ela Tuna", "Delete…");
-    assert!(h.query_by_label_contains("in 6 scenes and on the chart with 3 relations").is_some());
+    assert!(h.query_by_label_contains("in 6 scenes and on the chart with 4 relations").is_some());
     click(&mut h, "Cancel");
     assert_eq!(plan(&h), without_days(&before));
     press(&mut h, Modifiers::NONE, Key::Delete);
@@ -342,7 +383,7 @@ fn deleting_says_where_it_is_used_and_can_be_undone() {
 
 #[test]
 fn an_unused_sheet_goes_at_once_and_a_copy_stands_alone() {
-    let mut h = open(sample::book());
+    let mut h = open(begun());
     row_menu(&mut h, "İlyas", "Duplicate");
     assert_eq!(sheet(&h).name, "İlyas (copy)");
     assert_eq!(sheet(&h).fields.len(), 2);
@@ -552,7 +593,6 @@ fn rich_book() -> Book {
     let s = b.sheet_mut(ela).unwrap();
     s.labels.insert(labels[0]);
     let more = [
-        ("Age", "31"),
         (
             "Appearance",
             "Ink on her left hand, always. Wears her father’s coat, which is two sizes too large, and never the hood.",
@@ -578,9 +618,12 @@ fn rich_book() -> Book {
 
 /// Takes one picture after `at` has gone where it should be.
 fn shoot(name: &str, theme: ThemeKind, size: Vec2, at: impl Fn(&mut Ui)) {
+    shoot_book(name, theme, size, rich_book(), at);
+}
+fn shoot_book(name: &str, theme: ThemeKind, size: Vec2, book: Book, at: impl Fn(&mut Ui)) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut h = open_as(rich_book(), size, theme, true);
+    let mut h = open_as(book, size, theme, true);
     at(&mut h);
     // Pictures are read beside the screen.
     for _ in 0..40 {
@@ -603,6 +646,13 @@ fn shoot_theme(theme: ThemeKind) {
         row(h, "The missing island");
     });
     shoot("small", theme, vec2(820.0, 560.0), |h| row(h, "Ela Tuna"));
+    shoot_book("series", theme, normal, sample::series(), |h| row(h, "Suna Tuna"));
+    shoot_book("series-plot", theme, normal, sample::series(), |h| {
+        click_role(h, Role::Tab, "Threads");
+        row(h, "The missing island");
+    });
+    shoot_book("huge", theme, normal, sample::huge(5), |_| {});
+    shoot_book("none", theme, normal, Book::default(), |_| {});
 }
 
 // `cargo test -p storyloom --test world -- --ignored` writes target/shots/world-*.png,

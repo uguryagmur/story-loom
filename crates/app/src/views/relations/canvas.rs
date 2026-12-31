@@ -3,25 +3,20 @@
 use super::{
     Act, Look, Selection,
     geometry::{self, Camera, Curve, RADIUS},
+    news,
     paint::{self, Line, Person},
-    presence,
+    presence::{self, Presence},
 };
-use crate::{
-    cx::Cx,
-    i18n::tr,
-    icons,
-    views::publish::books::{Shelved, spine},
-    widgets,
-};
+use crate::{cx::Cx, i18n::tr, icons, playback::GLIDE, widgets};
 use eframe::egui::*;
-use loom_core::{Chart, NodeId, RelationId, SheetId};
+use loom_core::{Chart, RelationId, SheetId};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
 };
 
-/// Seconds something new stays marked.
-const MARKED: f64 = 1.6;
+/// How much of them others keep while one looks at a single person.
+const ASIDE: f32 = 0.3;
 
 pub(super) enum Drag {
     People {
@@ -57,7 +52,6 @@ pub struct Canvas {
     pub(super) bends: Option<(Arc<Chart>, HashMap<RelationId, f32>)>,
     /// Frames left to bring the selection out from under the side panel.
     pub(super) reveal: u8,
-    pub(super) moment: (Option<NodeId>, f64),
     pub(super) menu_on: Option<RelationId>,
 }
 
@@ -74,25 +68,9 @@ impl Default for Canvas {
             drag: None,
             bends: None,
             reveal: 0,
-            moment: (None, 0.0),
             menu_on: None,
         }
     }
-}
-
-/// The book of the current scene, in the corner of the chart.
-fn plate(ui: &Ui, cx: &Cx, canvas: Rect, book: &Shelved) {
-    let t = cx.theme;
-    let room = (canvas.width() * 0.4).min(300.0);
-    let name = widgets::line(ui, widgets::title(&book.name, 14.0, t.text), room);
-    let size = vec2(name.size().x + 42.0, 31.0);
-    let rect = Rect::from_min_size(canvas.min + vec2(8.0, 8.0), size);
-    ui.painter().add(t.shadow(8).as_shape(rect, 10));
-    ui.painter().rect(rect, 10, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
-    let x = spine(ui, ui.painter(), &t, rect.left() + 8.0, rect.center().y, book);
-    widgets::paint_line(ui, x + 8.0, rect.center().y, name);
-    let r = ui.interact(rect, ui.scope_id().with("current-book"), Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(Role::Note, true, format!("{} {}", tr("Scene in"), book.name)));
 }
 
 fn places(chart: &Chart) -> impl Iterator<Item = Pos2> {
@@ -165,9 +143,7 @@ impl Canvas {
             let (at, font) = (r.rect.center(), FontId::proportional(12.0));
             ui.painter().text(at, Align2::CENTER_CENTER, icons::PLUS, font, cx.theme.on_fill);
         }
-        if let Some(book) = look.moment.book() {
-            plate(ui, cx, self.rect, book);
-        }
+        news::plate(ui, cx, self.rect, look, &people, acts);
         if let Some(hint) = self.hint(cx) {
             banner(ui, cx, self.rect, &hint);
         } else if person.is_none() && line.is_some() && self.drag.is_none() {
@@ -279,21 +255,8 @@ impl Canvas {
 
     // --- what is there -----------------------------------------------------------------
 
-    /// How new something is, from 1 to 0.
-    fn glow(&self, ui: &Ui, new: bool) -> f32 {
-        let past = ui.input(|i| i.time) - self.moment.1;
-        if !new || past >= MARKED {
-            return 0.0;
-        }
-        ui.ctx().request_repaint();
-        (1.0 - past / MARKED).clamp(0.0, 1.0) as f32
-    }
-
     fn people(&mut self, ui: &Ui, cx: &Cx, look: &Look) -> Vec<Person> {
-        let scene = look.moment.scene();
-        if self.moment.0 != scene {
-            self.moment = (scene, ui.input(|i| i.time));
-        }
+        let near = look.near(cx.book);
         let camera = self.camera();
         let person = |n: &loom_core::ChartNode| {
             let (at, sheet) = (self.shown.get(&n.sheet)?, cx.book.sheets.get(&n.sheet)?);
@@ -303,9 +266,15 @@ impl Canvas {
                 id: n.sheet,
                 at: camera.to_screen(self.rect, *at),
                 radius: RADIUS * camera.zoom,
-                alpha: alpha(ui, ui.scope_id().with(("alpha", n.sheet)), state.here, state.ending, look.fade),
+                alpha: alpha(
+                    ui,
+                    ui.scope_id().with(("alpha", n.sheet)),
+                    state,
+                    look.fade,
+                    near.as_ref().is_none_or(|near| near.contains(&n.sheet)),
+                ),
                 shown: state.here || look.fade,
-                glow: self.glow(ui, state.new),
+                new: state.new,
                 in_scene,
                 selected: matches!(look.selected, Selection::People(p) if p.contains(&n.sheet)),
                 name: paint::name_line(ui, &cx.theme, sheet, camera.zoom, in_scene),
@@ -339,9 +308,11 @@ impl Canvas {
             let curve = Curve::new(from, to, bend * zoom);
             let curve = if r.from < r.to { curve } else { curve.reversed() };
             let state = presence::of(&r.span, look.moment);
-            let shown = state.here || look.fade;
-            let own = alpha(ui, ui.scope_id().with(("alpha", r.id)), state.here, state.ending, look.fade);
+            let shown = state.here || state.ended || look.fade;
+            let near = look.focus.is_none_or(|f| f == r.from || f == r.to);
+            let own = alpha(ui, ui.scope_id().with(("alpha", r.id)), state, look.fade, near);
             let points = curve.between((RADIUS + 7.0) * zoom);
+            let points = geometry::outside(points, [a.name_rect(), b.name_rect()]);
             lines.push(Line {
                 id: r.id,
                 kind: r.kind,
@@ -349,18 +320,23 @@ impl Canvas {
                 points,
                 alpha: own.min(a.alpha).min(b.alpha),
                 shown: shown && a.shown && b.shown,
-                glow: self.glow(ui, state.new),
+                new: state.new,
+                ended: state.ended,
+                weak: !state.here || !near,
                 selected: *look.selected == Selection::Relation(r.id),
                 chip: Rect::NOTHING,
             });
         }
         if zoom > 0.42 {
-            let rects: Vec<Rect> = people.iter().map(Person::rect).collect();
-            let wanted: Vec<_> =
-                lines.iter().map(|l| (&l.points[..], paint::chip_size(l.label.as_deref(), zoom))).collect();
-            let places = geometry::place_labels(&wanted, &rects);
-            for (l, at) in lines.iter_mut().zip(places).filter(|(l, _)| !l.points.is_empty()) {
-                l.chip = Rect::from_center_size(at, paint::chip_size(l.label.as_deref(), zoom));
+            let rects: Vec<Rect> = people.iter().filter(|p| p.shown).map(Person::rect).collect();
+            // What counts now chooses first; what is only shown faintly takes the rest.
+            let mut order: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].shown).collect();
+            order.sort_by_key(|i| (!lines[*i].selected, !lines[*i].new, !lines[*i].ended, lines[*i].weak));
+            let size = |l: &Line| paint::chip_size(l.label.as_deref(), zoom);
+            let wanted: Vec<_> = order.iter().map(|i| (&lines[*i].points[..], size(&lines[*i]))).collect();
+            let places = geometry::place_labels(&wanted, &rects, 22.0 * paint::chip_scale(zoom));
+            for (i, place) in order.into_iter().zip(places) {
+                lines[i].chip = place.unwrap_or(Rect::NOTHING);
             }
         }
         lines
@@ -389,7 +365,7 @@ impl Canvas {
         }
         let visible = |l: &&Line| l.alpha > 0.01 && seen(Rect::from_points(&l.points));
         for l in lines.iter().filter(visible) {
-            paint::line(painter, &t, l, zoom, line == Some(l.id));
+            paint::line(painter, &t, l, zoom, line == Some(l.id), look.moment.part);
         }
         if let Some((from, to, kind)) = look.draft {
             let at = |id| people.iter().find(|p| p.id == id).map(|p| p.at);
@@ -408,10 +384,10 @@ impl Canvas {
             }
         }
         for l in lines.iter().filter(visible) {
-            paint::chip(painter, &t, l, zoom, line == Some(l.id));
+            paint::chip(painter, &t, l, zoom, line == Some(l.id), look.moment.part);
         }
         for p in people.iter().filter(|p| p.alpha > 0.01 && seen(p.rect())) {
-            paint::person(painter, cx, p, target == Some(p.id));
+            paint::person(painter, cx, p, target == Some(p.id), look.moment.part);
         }
         let pointer = ui.input(|i| i.pointer.latest_pos());
         match (&self.drag, pointer) {
@@ -434,15 +410,18 @@ impl Canvas {
     }
 }
 
-/// Fades people and lines in and out as the story goes on.
-fn alpha(ui: &Ui, id: Id, here: bool, ending: bool, fade: bool) -> f32 {
-    let goal = match (here, ending) {
-        (true, false) => 1.0,
-        (true, true) => 0.5,
-        (false, _) if fade => 0.14,
-        (false, _) => 0.0,
+/// Fades people and lines in and out as the story goes on, and what is not `near` the person
+/// one looks at.
+fn alpha(ui: &Ui, id: Id, state: Presence, fade: bool, near: bool) -> f32 {
+    let goal = match state {
+        Presence { here: true, ending: false, .. } => 1.0,
+        Presence { here: true, .. } => 0.6,
+        Presence { ended: true, .. } => 0.5,
+        _ if fade => 0.14,
+        _ => 0.0,
     };
-    ui.ctx().animate_value_with_time(id, goal, 0.45)
+    let goal = if near { goal } else { goal * ASIDE };
+    ui.ctx().animate_value_with_time(id, goal, GLIDE as f32)
 }
 
 fn banner(ui: &Ui, cx: &Cx, canvas: Rect, text: &str) {

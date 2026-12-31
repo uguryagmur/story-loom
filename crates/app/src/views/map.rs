@@ -4,6 +4,9 @@ mod ask;
 mod camera;
 mod canvas;
 mod change;
+pub mod chart;
+mod empty;
+mod layout;
 mod legend;
 mod overlay;
 mod parchment;
@@ -18,11 +21,13 @@ use crate::{cx::Cx, i18n::tr, icons, playback, widgets};
 use ask::Asking;
 use camera::Camera;
 use eframe::egui::*;
+use layout::Drawn;
 use loom_core::{Book, MapId, NodeId, PinTarget, SheetId};
 use stage::Stage;
 use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
+    rc::Rc,
     sync::Arc,
 };
 
@@ -62,6 +67,10 @@ pub struct MapView {
     /// Longest side of the picture as a texture.
     detail: u32,
     stage: Stage,
+    /// The picture that shows what a map could look like, once it was needed.
+    example: Option<TextureHandle>,
+    /// What was drawn last; it stays until something on it changes.
+    layout: Option<Rc<Drawn>>,
     /// The map for which the stage was worked out.
     staged: Option<MapId>,
     shown: Option<MapId>,
@@ -74,8 +83,6 @@ pub struct MapView {
     /// The panel on the left, open or closed by the author; before that the width decides.
     side: Option<bool>,
     query: String,
-    /// The scene shown last and when it came on.
-    now: (Option<usize>, f64),
     /// The stop the camera looked for last.
     looked: Option<camera::Share>,
     /// The open book, to start afresh with another one.
@@ -91,6 +98,8 @@ impl Default for MapView {
             goal: None,
             detail: 0,
             stage: Stage::default(),
+            example: None,
+            layout: None,
             staged: None,
             shown: None,
             hand: None,
@@ -99,7 +108,6 @@ impl Default for MapView {
             paths: None,
             side: None,
             query: String::new(),
-            now: (None, 0.0),
             looked: None,
             book: String::new(),
         }
@@ -156,7 +164,7 @@ impl MapView {
         let moment = Panel::bottom("map-playback")
             .resizable(false)
             .frame(bar)
-            .show(ui, |ui| playback::bar(ui, cx, true))
+            .show(ui, |ui| playback::bar(ui, cx))
             .inner;
         // The map may have changed above; what is new shows in the next frame.
         if cx.nav.map != Some(map.id) || !cx.book.maps.contains(&map) {
@@ -165,7 +173,7 @@ impl MapView {
         // The line is made anew after every change.
         if self.staged != Some(map.id) || !Arc::ptr_eq(&self.stage.line, &moment.line) {
             self.stage = Stage::new(cx.book, &map, &moment.line);
-            self.staged = Some(map.id);
+            (self.staged, self.layout) = (Some(map.id), None);
         }
         widgets::side(&t, Panel::left("map-side"), 232.0).show_collapsible(ui, &mut side, |ui| {
             self.legend(ui, cx);
@@ -182,22 +190,6 @@ impl MapView {
         if let Some(map) = self.shown.take() {
             self.kept.insert((self.book.clone(), map), self.goal.unwrap_or(self.camera));
         }
-    }
-
-    fn empty(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let t = cx.theme;
-        let body = tr("Add a picture of your world to see where each scene happens and who travels where: \
-             a drawn kingdom, a city plan or the floor of one house.");
-        let action = Some((icons::IMAGE_PLUS, tr("Add a picture…")));
-        if widgets::empty(ui, &t, icons::MAP, tr("No map yet"), body, action) {
-            self.add_from_file(cx);
-        }
-        ui.vertical_centered(|ui| {
-            if widgets::quiet(ui, &t, icons::SCROLL, tr("Start with a blank parchment")).clicked() {
-                add_parchment(cx);
-            }
-        });
-        self.drop_hint(ui, cx, ui.max_rect());
     }
 
     // --- pictures --------------------------------------------------------------------------

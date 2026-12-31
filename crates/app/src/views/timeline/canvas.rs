@@ -75,7 +75,7 @@ pub fn hit(picture: &Picture, pos: Pos2) -> Hit {
     if let Some(c) = column.filter(|c| picture.card_rect(*c).contains(pos)) {
         return Hit::Card(c);
     }
-    let near = plan.links.iter().map(|l| (picture.curve(l.from, l.to).distance(pos), l.id));
+    let near = plan.links.iter().enumerate().map(|(i, l)| (picture.way(i).distance(pos), l.id));
     if let Some((_, id)) = near.filter(|(d, _)| *d < 6.0).min_by(|a, b| a.0.total_cmp(&b.0)) {
         return Hit::Link(id);
     }
@@ -135,6 +135,7 @@ impl TimelineView {
             dim: &dim,
             selected: cx.nav.node.and_then(|id| plan.column(id)),
             now: moment.now,
+            light: moment.light(),
             follow: cx.nav.playhead.follow,
             lifted: None,
             hovered: None,
@@ -317,7 +318,10 @@ impl TimelineView {
         }
 
         if canvas.clicked() {
-            canvas.request_focus();
+            // The keys belong to the timeline again, not to the field one was writing in.
+            if let Some(field) = ui.memory(|m| m.focused()) {
+                ui.memory_mut(|m| m.surrender_focus(field));
+            }
             self.click(cx, plan, grid, over, canvas.interact_pointer_pos().unwrap_or_default());
         }
         if canvas.double_clicked()

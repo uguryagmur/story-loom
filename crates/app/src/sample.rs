@@ -1,5 +1,6 @@
 //! A small finished-looking book, to explore the app and for tests and screenshots.
 
+mod details;
 mod series;
 
 pub use series::{huge, series};
@@ -226,6 +227,74 @@ pub fn book() -> Book {
         nodes: nodes.map(|(sheet, pos)| ChartNode { sheet, pos, span: Span::default() }).to_vec(),
         relations,
     });
+    // They make up on the island; appended last, so that the ids above stay what they were.
+    let quarrel = Span { from: Some(scenes[3]), until: Some(scenes[6]) };
+    let id = b.new_id();
+    Arc::make_mut(&mut b.chart).relations.push(Relation {
+        id,
+        from: suna,
+        to: ela,
+        kind: RelationKind::Rival,
+        label: "not speaking".into(),
+        span: quarrel,
+    });
+    for (id, tagline, fields, notes) in [
+        (
+            ela,
+            "",
+            [("Age", "31"), ("Change over the story", "Learns to trust what cannot be measured")].as_slice(),
+            "She counts steps when she is afraid. Forty-one from the door to the lamp.\nNever says “home”; she says “the lighthouse”, until the last chapter.",
+        ),
+        (
+            suna,
+            "",
+            &[("Fear", "To end up like their father")],
+            "Funny when she is angry, quiet when she lies.\nThe burned letter: she kept the envelope.",
+        ),
+        (
+            ilyas,
+            "",
+            &[("Voice", "Short sentences, long pauses")],
+            "He has seen the island once, as a boy, and was beaten for telling it.",
+        ),
+        (
+            holt,
+            "",
+            &[("Appearance", "Grey gloves, even in June")],
+            "He is not evil. He has collected every map of these waters but one.",
+        ),
+        (
+            light,
+            "Eleven rooms, nine of them leak",
+            &[
+                ("Mood", "Stubborn, a little proud"),
+                ("Sounds and smells", "Paraffin, salt, a door that never closes"),
+            ],
+            "The lamp has not been lit since the father left.",
+        ),
+        (
+            harbour,
+            "One ferry, one café, no secrets",
+            &[("Mood", "Everybody watches"), ("Sounds and smells", "Diesel, fried fish, gulls")],
+            "Red rock in the evening sun; that is where the name comes from.",
+        ),
+        (
+            sea,
+            "Between the lighthouse and what is not on any map",
+            &[("Mood", "Wide awake")],
+            "Every eleventh wave is the big one. The current runs in a circle.",
+        ),
+    ] {
+        details::describe(&mut b, id, tagline, fields, notes);
+    }
+    let pins = [
+        (PinTarget::Place(light), [0.2, 0.265]),
+        (PinTarget::Place(harbour), [0.364, 0.585]),
+        (PinTarget::Place(sea), [0.61, 0.735]),
+        (PinTarget::Scene(scenes[6]), [0.678, 0.56]),
+        (PinTarget::Scene(scenes[7]), [0.735, 0.59]),
+    ];
+    details::add_map(&mut b, "The father's chart", &pins);
     b.node_mut(volume).word_goal = Some(80_000);
     b.goals = Goals { daily_words: Some(500), session_words: None };
     b
@@ -235,6 +304,16 @@ pub fn book() -> Book {
 mod tests {
     #[test]
     fn the_sample_is_a_valid_book() {
-        super::book().check();
+        let b = super::book();
+        b.check();
+        assert!(b.sheets.values().all(|s| !s.notes.is_empty() && !s.fields.is_empty()));
+        let size = b.assets[&b.maps[0].image].bytes.len();
+        assert!((20_000..300_000).contains(&size), "{size} bytes");
+        let pins: Vec<_> = b.maps[0].pins.iter().map(|p| p.target).collect();
+        let nowhere = b.scenes().into_iter().filter(|id| {
+            let place = b.node(*id).place.map(super::PinTarget::Place);
+            !pins.contains(&super::PinTarget::Scene(*id)) && !place.is_some_and(|p| pins.contains(&p))
+        });
+        assert_eq!(nowhere.count(), 0, "every scene is on the map");
     }
 }

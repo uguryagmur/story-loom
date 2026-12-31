@@ -1,39 +1,47 @@
-//! A blank sheet of old paper with a compass, for authors who have no picture of their world yet.
+//! A blank sheet of old paper with a compass, for authors who have no picture of their world yet,
+//! and the pen with which `chart` draws on it.
 
-use image::{ImageFormat, Rgb, RgbImage, imageops};
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage, imageops::FilterType};
 use std::f32::consts::TAU;
 
-const SIZE: [u32; 2] = [1800, 1200];
+pub const SIZE: [u32; 2] = [1800, 1200];
 /// The paper itself is soft, so it is painted this much smaller and then enlarged.
 const SOFT: u32 = 6;
-const PAPER: [f32; 3] = [241.0, 229.0, 200.0];
-const STAIN: [f32; 3] = [191.0, 155.0, 100.0];
-const INK: [f32; 3] = [92.0, 64.0, 36.0];
+const PAPER: Color = [241.0, 229.0, 200.0];
+const STAIN: Color = [191.0, 155.0, 100.0];
+pub const INK: Color = [92.0, 64.0, 36.0];
 
-type Point = [f32; 2];
+pub type Point = [f32; 2];
+type Color = [f32; 3];
 
 /// The picture as PNG. It is the same every time.
 pub fn png() -> Vec<u8> {
-    let [w, h] = SIZE;
-    let soft = RgbImage::from_fn(w / SOFT, h / SOFT, |x, y| paper(x as f32, y as f32));
-    let mut img = imageops::resize(&soft, w, h, imageops::FilterType::CatmullRom);
-    let (w, h) = (w as f32, h as f32);
-    fibres(&mut img, w, h);
-    frame(&mut img, w, h);
-    compass(&mut img, [w - 235.0, h - 235.0], 118.0);
+    let mut img = sheet();
+    frame(&mut img);
     let mut out = std::io::Cursor::new(vec![]);
     // Writing to memory cannot fail.
     _ = img.write_to(&mut out, ImageFormat::Png);
     out.into_inner()
 }
 
+/// The paper with its compass, still without the frame.
+pub fn sheet() -> RgbImage {
+    let [w, h] = SIZE;
+    let soft = RgbImage::from_fn(w / SOFT, h / SOFT, |x, y| paper(x as f32, y as f32));
+    let mut img = DynamicImage::from(soft).resize_exact(w, h, FilterType::CatmullRom).into_rgb8();
+    let (w, h) = (w as f32, h as f32);
+    fibres(&mut img, w, h);
+    compass(&mut img, [w - 235.0, h - 235.0], 118.0);
+    img
+}
+
 /// A number from 0 to 1 that looks random but belongs to the place.
-fn chance(x: i32, y: i32) -> f32 {
+pub fn chance(x: i32, y: i32) -> f32 {
     let mut n = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
     n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
     ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
 }
-fn noise(x: f32, y: f32) -> f32 {
+pub fn noise(x: f32, y: f32) -> f32 {
     let (left, top) = (x.floor(), y.floor());
     let soft = |t: f32| t * t * (3.0 - 2.0 * t);
     let (u, v) = (soft(x - left), soft(y - top));
@@ -52,20 +60,24 @@ fn paper(x: f32, y: f32) -> Rgb<u8> {
     let stain = (clouds - 0.42).max(0.0) * 0.42 + far + worn * 0.42;
     blend(PAPER, STAIN, stain.min(0.85))
 }
-fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> Rgb<u8> {
+fn blend(a: Color, b: Color, t: f32) -> Rgb<u8> {
     Rgb([0, 1, 2].map(|i| (a[i] + (b[i] - a[i]) * t).round().clamp(0.0, 255.0) as u8))
 }
 
-/// Mixes some ink into one pixel; outside the picture nothing happens.
-fn dab(img: &mut RgbImage, x: i32, y: i32, ink: f32) {
+/// Mixes some ink into one pixel.
+pub fn dab(img: &mut RgbImage, x: i32, y: i32, ink: f32) {
+    tint(img, x, y, INK, ink);
+}
+/// Mixes some of a colour into one pixel; outside the picture nothing happens.
+pub fn tint(img: &mut RgbImage, x: i32, y: i32, color: Color, ink: f32) {
     if ink > 0.0
         && let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y))
         && let Some(p) = img.get_pixel_mut_checked(x, y)
     {
-        *p = blend(p.0.map(f32::from), INK, ink.min(1.0));
+        *p = blend(p.0.map(f32::from), color, ink.min(1.0));
     }
 }
-fn line(img: &mut RgbImage, a: Point, b: Point, width: f32, ink: f32) {
+pub fn line(img: &mut RgbImage, a: Point, b: Point, width: f32, ink: f32) {
     let steep = (b[1] - a[1]).abs() > (b[0] - a[0]).abs();
     let turn = |p: Point| if steep { [p[1], p[0]] } else { p };
     let (mut a, mut b) = (turn(a), turn(b));
@@ -83,7 +95,7 @@ fn line(img: &mut RgbImage, a: Point, b: Point, width: f32, ink: f32) {
         }
     }
 }
-fn ring(img: &mut RgbImage, [cx, cy]: Point, radius: f32, width: f32, ink: f32) {
+pub fn ring(img: &mut RgbImage, [cx, cy]: Point, radius: f32, width: f32, ink: f32) {
     let r = (radius + width) as i32 + 1;
     for y in -r..=r {
         for x in -r..=r {
@@ -93,7 +105,7 @@ fn ring(img: &mut RgbImage, [cx, cy]: Point, radius: f32, width: f32, ink: f32) 
         }
     }
 }
-fn triangle(img: &mut RgbImage, corners: [Point; 3], ink: f32) {
+pub fn triangle(img: &mut RgbImage, corners: [Point; 3], ink: f32) {
     let [a, b, c] = corners;
     let side = |p: Point, q: Point, x: Point| {
         let d = [q[0] - p[0], q[1] - p[1]];
@@ -126,7 +138,8 @@ fn fibres(img: &mut RgbImage, w: f32, h: f32) {
 }
 
 /// A double line with a scale of light and dark pieces, like the edge of an old chart.
-fn frame(img: &mut RgbImage, w: f32, h: f32) {
+pub fn frame(img: &mut RgbImage) {
+    let [w, h] = SIZE.map(|s| s as f32);
     const PIECE: f32 = 60.0;
     for (inset, width) in [(34.0, 2.4), (48.0, 1.2), (56.0, 0.9)] {
         let (r, b) = (w - inset, h - inset);

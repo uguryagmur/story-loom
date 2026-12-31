@@ -32,10 +32,16 @@ pub struct Spot {
 pub fn gather(places: &[(SheetId, Pos2)], scenes: &[(usize, Pos2, Option<SheetId>)]) -> Vec<Spot> {
     let mut spots: Vec<Spot> = vec![];
     let mut hosts = HashMap::new();
-    let join = |spots: &mut Vec<Spot>, at: Pos2, mark| {
-        let i = spots.iter().position(|s| s.at.distance(at) < NEAR).unwrap_or(spots.len());
+    // Only the squares around a pin can hold a spot that is near.
+    let mut squares: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut join = |spots: &mut Vec<Spot>, at: Pos2, mark| {
+        let (x, y) = ((at.x / NEAR).floor() as i32, (at.y / NEAR).floor() as i32);
+        let around = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)));
+        let near = around.filter_map(|s| squares.get(&s)).flatten();
+        let i = near.copied().filter(|i| spots[*i].at.distance(at) < NEAR).min().unwrap_or(spots.len());
         if i == spots.len() {
             spots.push(Spot { at, marks: vec![] });
+            squares.entry((x, y)).or_default().push(i);
         }
         spots[i].marks.push(mark);
         i

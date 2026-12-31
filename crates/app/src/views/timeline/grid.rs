@@ -21,7 +21,7 @@ pub const CELLS: f32 = 16.0;
 pub struct Camera {
     pub scale: f32,
     pub offset: Vec2,
-    goal: Option<(f32, Vec2)>,
+    pub(super) goal: Option<(f32, Vec2)>,
 }
 impl Default for Camera {
     fn default() -> Self {
