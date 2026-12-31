@@ -125,13 +125,7 @@ fn arabic_can_be_written_and_read() {
 #[test]
 fn files_stay_small() {
     /// Older files that are still too long. Shorten them, never add one.
-    const LONG: [&str; 5] = [
-        "core/src/templates.rs",
-        "io/src/import/docx.rs",
-        "io/src/export/pdf/layout.rs",
-        "io/src/import/split.rs",
-        "core/src/book.rs",
-    ];
+    const LONG: [&str; 1] = ["core/src/book.rs"];
     let mut files = vec![];
     CRATES.iter().for_each(|c| sources(&root().join(c).join("src"), &mut files));
     let long = files.iter().filter(|(name, text)| {

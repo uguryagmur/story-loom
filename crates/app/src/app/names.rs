@@ -1,5 +1,6 @@
 //! Names and places of book files.
 
+pub use crate::folder::show as show_in_folder;
 use crate::{
     i18n::{self, tr},
     prefs::Recent,
@@ -12,9 +13,8 @@ use loom_core::{
 };
 use std::{
     fs,
-    io::{self, ErrorKind},
+    io::ErrorKind,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 /// The longest name in bytes. Leaves room for " (other version …)" within the 255 of most systems.
@@ -72,12 +72,16 @@ pub fn mine(book: &str, when: &str) -> String {
 pub fn earlier(book: &str, when: &str) -> String {
     kept(|| tr!("{book} (version {when})##name of a file, without / and :", book = book, when = when))
 }
-/// Whether [`mine`] or [`earlier`] gave this name, in whatever language the menus were then.
+/// The name of the file that a version from outside gets when hers takes its place.
+pub fn other(book: &str, when: &str) -> String {
+    tr!("{book} (other version {when})##name of a file, without / and :", book = book, when = when)
+}
+/// Whether [`mine`], [`earlier`] or [`other`] gave this name, in whatever language the menus were then.
 pub fn is_version(name: &str, book: &str) -> bool {
     let now = i18n::language();
     let found = Language::ALL.into_iter().any(|language| {
         i18n::set(language);
-        [mine, earlier].iter().any(|named| {
+        [mine, earlier, other].iter().any(|named| {
             let pattern = named(book, "\n");
             let (before, after) = pattern.split_once('\n').unwrap_or((&pattern, ""));
             name.strip_prefix(before).is_some_and(|rest| rest.contains(after))
@@ -124,6 +128,7 @@ pub fn describe(recent: &mut Recent, s: &Session) {
     recent.title = project(book).into();
     recent.author.clone_from(&book.volume(book.first()).info.author);
     recent.words = s.words();
+    recent.characters = book.language.counts_characters();
     if tree::series(book).is_some() {
         recent.colors = book.volumes().iter().map(|v| tree::color_of(book, *v)).collect();
     }
@@ -135,28 +140,6 @@ pub fn spoken(path: &Path) -> String {
     let short = home.and_then(|h| path.strip_prefix(h).ok()).filter(|p| !p.as_os_str().is_empty());
     let Some(short) = short else { return path.display().to_string() };
     short.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(" › ")
-}
-
-/// Opens the folder of a file in the file manager of the system.
-pub fn show_in_folder(path: &Path) -> io::Result<()> {
-    let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    let mut command = if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        if path.is_file() {
-            c.arg("-R").arg(path);
-        } else {
-            c.arg(folder);
-        }
-        c
-    } else {
-        let mut c = Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" });
-        c.arg(folder);
-        c
-    };
-    let mut child = command.spawn()?;
-    // Somebody has to wait for it, or it stays in the list of processes.
-    std::thread::spawn(move || _ = child.wait());
-    Ok(())
 }
 
 #[cfg(test)]
@@ -206,7 +189,8 @@ mod tests {
     fn versions_are_known_by_their_name() {
         for language in Language::ALL {
             i18n::set(language);
-            for name in [mine("Kış", "2027-03-04 0930"), earlier("Kış", "2027-03-04 0930") + " 2"] {
+            let when = "2027-03-04 0930";
+            for name in [mine("Kış", when), earlier("Kış", when) + " 2", other("Kış", when)] {
                 i18n::set(Language::EnglishUs);
                 assert!(is_version(&name, "Kış") && !is_version(&name, "Yaz"), "{name}");
             }

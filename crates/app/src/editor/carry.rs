@@ -7,6 +7,7 @@ use super::{
     selection::{Part, join},
 };
 use crate::cx::Cx;
+use crate::i18n::msg;
 use eframe::egui::{CursorIcon, Modifiers, Pos2, Ui};
 use loom_core::{Format, Pos, Text, TextRef};
 use std::ops::Range;
@@ -75,7 +76,7 @@ impl Editor {
         let at = place(&mut target, spot, &words, whole, here);
         let cursor = Cursor { from: to.text, anchor: at.start, ..Cursor::at(to.text, at.end) };
         texts.push((to.text, target));
-        self.commit(cx, if copy { "copy text" } else { "move text" }, false, texts, cursor);
+        self.commit(cx, if copy { msg!("copy text") } else { msg!("move text") }, false, texts, cursor);
     }
 }
 

@@ -34,7 +34,7 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 | buttons, fields, chips, menus, dialogs, side panels, empty states | `widgets.rs` |
 | colours, shadows, the families of fonts | `Theme` from `theme.rs` ✓ |
 | font files, those of the system for Chinese, Japanese, Korean | `fonts.rs`; tests fix them with `fonts::fix` |
-| Arabic in a label | `bidi::line`, for several lines `bidi::wrapped`; in a text field `editor::text_field` |
+| Arabic, and the window from right to left | draw from left to right as always: `mirror.rs` mirrors the picture, brings all texts into order and turns the pointer back. Text fields with `widgets::input` ✓, shortcuts with `widgets::keys` ✓. What must not be mirrored (a map, a printed page) asks `mirror::on`, `mirror::same`, `mirror::on_page` |
 | choosing scenes by text, label, person … | `filter_bar.rs` |
 | playing the story | `playback.rs` |
 | dates | `clock.rs` (tests fix it with `clock::fix`) |
@@ -79,6 +79,7 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 - What the mouse is on reacts at once; what moves glides in 0.15–0.25 s and then stands still. Repaint only while something moves.
 - First do it directly (drag, double-click, type in place), and always also with a button or a menu entry. Right click opens a menu wherever something is. Escape goes one step back. Two fingers scroll, pinch or Cmd + wheel zooms.
 - Every icon-only button has a tooltip, with the shortcut if there is one. Every empty state says what the screen is for and offers the first step.
+- `tr!` puts signs that are not seen around names in Arabic sentences; words for the book or a file name are made in `i18n::within`.
 - Words ✓ go through `tr("…")`: plain, sentence case, no jargon, no exclamation marks; "…" only where a question follows. Errors say what happened and what to do.
 - It must work at 820 × 560, with very long names, with nothing in the book, and with 3,000 scenes and 150 characters.
 - Speed: under 4 ms per frame for any screen, 100 ms for anything a click starts; longer work runs in `app/jobs.rs`.

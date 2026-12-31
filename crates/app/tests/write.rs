@@ -304,6 +304,19 @@ fn searching_filters_the_titles() {
 }
 
 #[test]
+fn searching_knows_which_letters_are_the_same() {
+    let mut b = sample::book();
+    b.language = Language::German;
+    let first = b.scenes()[0];
+    b.node_mut(first).title = "Lange Straße".into();
+    let mut h = open(b);
+    h.get_by_label("Search titles").click();
+    h.run_steps(2);
+    write(&mut h, "strasse");
+    assert!(h.query_by_role_and_label(Role::TreeItem, "Lange Straße").is_some());
+}
+
+#[test]
 fn the_picker_creates_a_character() {
     let mut h = open(sample::book());
     let scene = selected(&h);

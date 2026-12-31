@@ -13,6 +13,19 @@ use crate::IoError;
 use loom_core::{Align, AssetId, Format, Language, Para, ParaKind, Style, Text};
 use std::sync::Arc;
 
+/// The indent of a paragraph in em. `after` is one that follows another, not a heading or a break.
+pub fn first_line(language: Language, text: &str, after: bool) -> f32 {
+    match language {
+        // The empty half of the bracket is a part of it.
+        Language::Japanese if text.trim_start().starts_with(script::opens) => 0.5,
+        // In East Asia every paragraph has its indent, also the first one.
+        Language::Japanese | Language::Korean => 1.0,
+        Language::Chinese => 2.0,
+        _ if after => 1.4,
+        _ => 0.0,
+    }
+}
+
 impl Press<'_> {
     /// The paragraphs of a section with their footnotes.
     pub fn running(&self, paras: &[Arc<Para>], look: Look) -> Result<Vec<Row>, IoError> {
@@ -181,17 +194,9 @@ impl Press<'_> {
         let own = alignment(self.fonts, para);
         let align = if own == Align::Auto { look.align } else { own };
         let goal = if align == Align::Auto { Goal::Justify } else { Goal::Ragged };
-        // In East Asia every paragraph has its indent, also the first one.
-        let (indent, always) = match self.fonts.language() {
-            // The empty half of the bracket is a part of it.
-            Language::Japanese if para.text.trim_start().starts_with(script::opens) => (0.5, true),
-            Language::Japanese | Language::Korean => (1.0, true),
-            Language::Chinese => (2.0, true),
-            _ => (1.4, indent),
-        };
-        let indented = always && look.opening && matches!(align, Align::Auto | Align::Left);
         let mut setting = Setting::new(look.kind, self.page.measure, goal, align);
-        if indented {
+        if look.opening && matches!(align, Align::Auto | Align::Left) {
+            let indent = first_line(self.fonts.language(), &para.text, indent);
             setting.room.insets.push(indent * look.kind.size);
         }
         self.set(para, setting)
@@ -229,7 +234,7 @@ impl Press<'_> {
         let image = match (known, self.book.assets.get(&id)) {
             (Some(image), _) => image,
             (None, Some(asset)) => picture::load(asset)?,
-            (None, None) => return Err(IoError::Failed("an image is missing in the book".into())),
+            (None, None) => return Err(IoError::MissingPicture),
         };
         self.images.borrow_mut().insert(id, image.clone());
 

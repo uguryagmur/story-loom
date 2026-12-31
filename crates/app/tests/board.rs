@@ -140,7 +140,7 @@ fn a_card_is_dragged_to_another_chapter_or_back_to_its_place() {
     drag(&mut h, from.center(), to.right_center() - vec2(10.0, 0.0));
     assert_eq!(scenes(book(&h), 0).last(), Some(&"An offer"));
     assert_eq!(scenes(book(&h), 1), ["The ferry captain"]);
-    assert_eq!(session(&h).history.undo_label(), Some("move"));
+    assert_eq!(session(&h).history.undo_label(), Some("move##undo, a book, chapter or scene"));
 
     let revision = session(&h).revision;
     let from = card(&h, "An offer");

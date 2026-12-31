@@ -545,7 +545,11 @@ impl WriteView {
                 _ => 0,
             })
             .sum();
-        let words = widgets::line(ui, widgets::text(volume::words(words), 12.0, 400.0, t.faint), 200.0);
+        let words = widgets::line(
+            ui,
+            widgets::text(volume::length(cx.book.language, words), 12.0, 400.0, t.faint),
+            200.0,
+        );
         widgets::paint_line(ui, all.center().x - words.size().x / 2.0, all.bottom() - 17.0, words);
 
         let edge = if self.focus_bar { 64.0 } else { 6.0 };

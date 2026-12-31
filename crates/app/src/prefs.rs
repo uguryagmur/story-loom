@@ -42,6 +42,8 @@ pub struct Recent {
     pub title: String,
     pub author: String,
     pub words: usize,
+    /// `words` are characters, as authors count in Chinese and Japanese.
+    pub characters: bool,
     /// The colours of the books of a series, in order; empty for a single book.
     pub colors: Vec<loom_core::Rgb>,
     /// `2027-01-31T18:20`

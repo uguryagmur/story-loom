@@ -7,12 +7,12 @@ use crate::{
     theme::{Theme, mix},
     views::{
         publish::books::spine,
-        write::volume::{Length, words},
+        write::volume::{Length, length},
     },
     widgets::{self, line, number, paint_line, text},
 };
 use eframe::egui::*;
-use loom_core::{Day, NodeId, Status};
+use loom_core::{Day, Language, NodeId, Status};
 use std::f32::consts::TAU;
 
 /// A ring that closes when the goal is reached, with the goal of the day as a finer one inside.
@@ -138,14 +138,14 @@ pub fn columns(
 
 /// The books of a series below each other, all to the same scale: how long each is, on a
 /// track that ends at its goal. Returns the clicked one.
-pub fn books(ui: &mut Ui, t: &Theme, items: &[Volume]) -> Option<NodeId> {
+pub fn books(ui: &mut Ui, t: &Theme, language: Language, items: &[Volume]) -> Option<NodeId> {
     const LEFT: f32 = 30.0;
     ui.spacing_mut().item_spacing.y = 6.0;
     let most = items.iter().map(|v| v.words.max(v.goal.unwrap_or(0))).max().unwrap_or(0).max(1);
     let mut clicked = None;
     for v in items {
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
-        let length = Length { words: v.words, goal: v.goal }.spoken();
+        let length = Length { words: v.words, goal: v.goal }.spoken(language);
         let part = v.goal.map(|g| percent(v.words * 100 / g));
         let due = v.deadline.as_ref().map(|d| tr!("until {date}##the deadline", date = clock::spoken(d)));
         let facts = [due, Some(length), part].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
@@ -191,20 +191,38 @@ pub fn tip(r: &Response, t: &Theme, lines: &[String]) {
 }
 
 /// What a day brought, for tooltips.
-pub fn day_tip(date: &str, day: &Day) -> Vec<String> {
+pub fn day_tip(language: Language, date: &str, day: &Day) -> Vec<String> {
     let mut out = vec![clock::spoken(date)];
     if day.added == 0 && day.minutes == 0 {
         out.push(tr("A day of rest").into());
         return out;
     }
-    out.push(words(written(day)));
+    out.push(length(language, written(day)));
     let removed = i64::from(day.added) - day.net;
     if removed > 0 {
         let gone = usize::try_from(removed).unwrap_or(0);
+        let (written, deleted) = match language.counts_characters() {
+            true => (
+                count!(
+                    day.added as usize,
+                    "{n} character written##length of a text",
+                    "{n} characters written##length of a text"
+                ),
+                count!(
+                    gone,
+                    "{n} character deleted##length of a text",
+                    "{n} characters deleted##length of a text"
+                ),
+            ),
+            false => (
+                count!(day.added as usize, "{n} word written", "{n} words written"),
+                count!(gone, "{n} word deleted", "{n} words deleted"),
+            ),
+        };
         out.push(tr!(
             "{written}, {deleted}##such as “6 words written, 2 words deleted”",
-            written = count!(day.added as usize, "{n} word written", "{n} words written"),
-            deleted = count!(gone, "{n} word deleted", "{n} words deleted")
+            written = written,
+            deleted = deleted
         ));
     }
     if day.minutes > 0 {
@@ -275,9 +293,12 @@ mod tests {
     fn tooltips_tell_about_the_day() {
         let day = Day { net: 340, added: 620, minutes: 75 };
         let expect = ["4 March 2027", "340 words", "620 words written, 280 words deleted", "1 h 15 min"];
-        assert_eq!(day_tip("2027-03-04", &day), expect);
-        assert_eq!(day_tip("2027-03-04", &Day::default())[1], "A day of rest");
+        assert_eq!(day_tip(Language::Turkish, "2027-03-04", &day), expect);
+        assert_eq!(day_tip(Language::Turkish, "2027-03-04", &Day::default())[1], "A day of rest");
         let small = Day { net: 1, added: 2, minutes: 0 };
-        assert_eq!(day_tip("2027-03-04", &small)[1..], ["1 word", "2 words written, 1 word deleted"]);
+        assert_eq!(
+            day_tip(Language::Turkish, "2027-03-04", &small)[1..],
+            ["1 word", "2 words written, 1 word deleted"]
+        );
     }
 }

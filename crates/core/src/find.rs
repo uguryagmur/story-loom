@@ -51,11 +51,27 @@ pub fn find_in_scene(book: &Book, scene: NodeId, query: &Query) -> Vec<(TextRef,
     out
 }
 
-/// Whether a text contains some words, without regard to case. For lists that get shorter while
-/// one types: it knows which letters are the same better than comparing in lower case.
+/// Words that a list is searched for while one types them, without regard to case. They know which
+/// letters are the same better than comparing in lower case. Make them once for the whole list.
+pub struct Words(Option<Search>);
+
+impl Words {
+    pub fn new(words: &str, lang: Language) -> Self {
+        let text = words.trim().to_owned();
+        Self((!text.is_empty()).then(|| Search::new(&Query { text, ..Query::default() }, lang)))
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+    /// No words are in every text.
+    pub fn are_in(&self, text: &str) -> bool {
+        self.0.as_ref().is_none_or(|search| search.is_in(text))
+    }
+}
+
+/// Whether one text contains some words; for a list see [`Words`].
 pub fn contains(text: &str, words: &str, lang: Language) -> bool {
-    let words = words.trim();
-    words.is_empty() || Search::new(&Query { text: words.into(), ..Query::default() }, lang).is_in(text)
+    Words::new(words, lang).are_in(text)
 }
 
 /// Replaces every match in the given scenes, their footnotes and tables, and returns how many
@@ -379,5 +395,31 @@ mod tests {
             println!("{:?} whole_word={}: {n} matches in {took:?}", q.text, q.whole_word);
             assert!(took.as_millis() < 50);
         }
+    }
+
+    #[test]
+    fn lists_are_searched_without_regard_to_spelling() {
+        for (words, text, language) in [
+            ("strasse", "Lange Straße", Language::German),
+            (" IŞIK ", "Eski ışık", Turkish),
+            ("ışık", "ESKİ IŞIK", Turkish),
+            ("", "anything", EnglishUs),
+        ] {
+            assert!(Words::new(words, language).are_in(text), "{words} in {text}");
+        }
+        assert!(!Words::new("strasse", Language::German).are_in("Platz"));
+        assert!(Words::new("  ", Turkish).is_empty());
+    }
+
+    #[test]
+    #[ignore = "timing: tools/test.py --speed"]
+    fn speed_of_searching_a_list() {
+        let names: Vec<String> = (0..3000).map(|n| format!("{n}. Şule kıyıda bekliyor")).collect();
+        let start = Instant::now();
+        let words = Words::new("bekliyor", Turkish);
+        assert_eq!(names.iter().filter(|n| words.are_in(n)).count(), 3000);
+        let took = start.elapsed();
+        println!("{} names in {took:?}", names.len());
+        assert!(took.as_millis() < 4);
     }
 }

@@ -3,7 +3,7 @@
 use super::{Hand, MapView, scene_name, sheet_name};
 use crate::{cx::Cx, i18n::tr, icons, views::publish::books::spine, widgets};
 use eframe::egui::*;
-use loom_core::{NodeId, PinTarget, lang};
+use loom_core::{NodeId, PinTarget, find::Words};
 
 const ROW: f32 = 30.0;
 
@@ -44,9 +44,8 @@ impl MapView {
     }
 
     fn rows(&self, cx: &Cx) -> Vec<Row> {
-        let language = cx.book.language;
-        let wanted = lang::lower(language, self.query.trim());
-        let fits = |name: &str| wanted.is_empty() || lang::lower(language, name).contains(&wanted);
+        let wanted = Words::new(&self.query, cx.book.language);
+        let fits = |name: &str| wanted.are_in(name);
         let places = self.stage.loose_places.iter().filter(|id| fits(sheet_name(cx.book, **id)));
         let places: Vec<Row> = places.map(|id| Row::Item(PinTarget::Place(*id), None)).collect();
         let scenes = self.stage.loose_scenes.iter().map(|i| (*i, self.stage.order[*i]));

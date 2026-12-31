@@ -81,10 +81,8 @@ impl Sheets {
     pub fn paint(&self, ui: &Ui, t: &Theme, rect: Rect, number: usize) {
         let gap = if self.print { 0.0 } else { GAP };
         let all = Rect::from_center_size(rect.center(), vec2(2.0 * self.size.x + gap, self.size.y));
-        for (n, page) in self.spread(number).into_iter().enumerate() {
+        for (side, page) in self.spread(number).into_iter().enumerate() {
             let Some(page) = page else { continue };
-            // The sides of the paper, also in a mirrored window.
-            let side = if self.rtl { 1 - n } else { n };
             let min = all.min + vec2(side as f32 * (self.size.x + gap), 0.0);
             let paper = Rect::from_min_size(min, self.size);
             let sheet = mirror::same(paper, all);
@@ -93,7 +91,7 @@ impl Sheets {
             if self.print {
                 fold(ui, t, sheet, (side == 0) != mirror::on());
             }
-            let left = match (side == 0, self.print, self.rtl) {
+            let left = match (side == 0, self.print, self.mirrored) {
                 (true, true, _) => self.outer,
                 (_, false, true) => self.outer,
                 _ => self.inner,
@@ -234,7 +232,8 @@ fn spread(
     ui.add_space(2.0);
     let row = vec2(ui.available_width(), 32.0);
     ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-        let pages: Vec<_> = sheets.spread(now).into_iter().flatten().map(|p| p + 1).collect();
+        let mut pages: Vec<_> = sheets.spread(now).into_iter().flatten().map(|p| p + 1).collect();
+        pages.sort_unstable();
         let label = match pages[..] {
             [from, to] => tr!("Pages {from}–{to}", from = from, to = to),
             _ => tr!("Page {n}", n = pages.first().copied().unwrap_or(1)),

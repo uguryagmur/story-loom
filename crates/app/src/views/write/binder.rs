@@ -15,7 +15,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
-use loom_core::{MoveError, NodeId, NodeKind, lang};
+use loom_core::{MoveError, NodeId, NodeKind, find::Words};
 use std::collections::BTreeSet;
 
 const ROW: f32 = 30.0;
@@ -128,14 +128,11 @@ impl Binder {
                 at = up;
             }
         }
-        let language = cx.book.language;
-        let wanted = lang::lower(language, self.query.trim());
+        let wanted = Words::new(&self.query, cx.book.language);
         if wanted.is_empty() {
             return tree::unfolded(rows, &self.closed);
         }
-        tree::matching(rows, |r| {
-            lang::lower(language, &tree::name(cx.book, r.id, r.number)).contains(&wanted)
-        })
+        tree::matching(rows, |r| wanted.are_in(&tree::name(cx.book, r.id, r.number)))
     }
 
     fn list(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row], shown: &[Row], trash: Rect) {
@@ -314,7 +311,7 @@ impl Binder {
             // The title of a book comes first; its words are in the tooltip then.
             let title = widgets::line(ui, book_title(&name, t.text), f32::INFINITY).size().x;
             if volume && left + 20.0 + title + g.size().x + 12.0 > right {
-                hint = format!("{name}\n{}", volume::words(words));
+                hint = format!("{name}\n{}", volume::length(cx.book.language, words));
             } else {
                 right -= g.size().x;
                 widgets::paint_line(ui, right, y, g);
@@ -391,7 +388,7 @@ impl Binder {
             if volume {
                 volume::menu(ui, cx, r.id);
             } else if widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate##verb"), None).clicked() {
-                let new = cx.edit("duplicate", |b| tree::duplicate(b, r.id));
+                let new = cx.edit("duplicate##undo, a chapter or scene", |b| tree::duplicate(b, r.id));
                 cx.nav.node = new.or(cx.nav.node);
             }
             widgets::menu_line(ui, &t);
@@ -560,7 +557,9 @@ impl Binder {
         if let Some(p) = d.parent {
             self.closed.remove(&p);
         }
-        if let Err(e) = cx.edit("move", |b| tree::move_to(b, id, d.parent, d.index)) {
+        if let Err(e) =
+            cx.edit("move##undo, a book, chapter or scene", |b| tree::move_to(b, id, d.parent, d.index))
+        {
             cx.say(cannot_move(e));
         }
     }

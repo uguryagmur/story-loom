@@ -7,7 +7,7 @@ use crate::{
     widgets::{self, Choice, Pick},
 };
 use eframe::egui::*;
-use loom_core::{Language, lang};
+use loom_core::{Language, find::Words, lang};
 
 /// Longer lists get a search field.
 const LONG: usize = 8;
@@ -44,16 +44,16 @@ pub fn list<K: Clone + PartialEq>(
     }
 
     let wanted = lang::lower(language, query.trim());
-    let mut found: Vec<(&Choice<K>, String)> =
-        options.iter().map(|o| (o, lang::lower(language, &o.name))).collect();
-    let new = create && !wanted.is_empty() && found.iter().all(|(_, n)| *n != wanted);
-    found.retain(|(_, n)| n.contains(&wanted));
-    found.sort_by(|a, b| lang::compare(language, &a.0.name, &b.0.name));
+    let is_new = || options.iter().all(|o| lang::lower(language, &o.name) != wanted);
+    let new = create && !wanted.is_empty() && is_new();
+    let words = Words::new(&query, language);
+    let mut found: Vec<&Choice<K>> = options.iter().filter(|o| words.are_in(&o.name)).collect();
+    found.sort_by(|a, b| lang::compare(language, &a.name, &b.name));
 
     let mut pick = None;
     // The least height lets the list grow again after typing has made it short.
     ScrollArea::vertical().max_height(260.0).min_scrolled_height(260.0).show(ui, |ui| {
-        for (i, (o, _)) in found.iter().enumerate() {
+        for (i, o) in found.iter().enumerate() {
             let on = chosen.contains(&o.key);
             let label = if o.name.is_empty() { tr("Without a name") } else { &o.name };
             let first = enter && !wanted.is_empty() && i == 0;

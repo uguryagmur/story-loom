@@ -2,6 +2,7 @@
 
 use super::{Action, Cursor, Editor, State, edit};
 use crate::cx::Cx;
+use crate::i18n::msg;
 use loom_core::{Book, Comment, CommentId, Format, ParaKind, Style};
 
 impl Editor {
@@ -40,12 +41,12 @@ impl Editor {
                     .filter(|p| !p.1.is_empty())
                     .all(|(at, range)| cx.book.text(*at).is_some_and(|t| t.all_have(range.clone(), style)));
                 let label = match style {
-                    Style::BOLD => "bold",
-                    Style::ITALIC => "italic",
-                    Style::UNDERLINE => "underline",
-                    Style::STRIKE => "strikethrough",
-                    Style::SMALL_CAPS => "small caps",
-                    _ => "formatting",
+                    Style::BOLD => msg!("bold"),
+                    Style::ITALIC => msg!("italic"),
+                    Style::UNDERLINE => msg!("underline"),
+                    Style::STRIKE => msg!("strikethrough"),
+                    Style::SMALL_CAPS => msg!("small caps"),
+                    _ => msg!("formatting"),
                 };
                 self.each(cx, label, &parts, |t, range| {
                     t.format(range, |f| f.style = f.style.with(style, on));
@@ -54,10 +55,10 @@ impl Editor {
             Action::Kind(ParaKind::Screen(kind)) => self.set_screen_kind(cx, kind),
             Action::Kind(kind) => {
                 let label = match kind {
-                    ParaKind::Heading(_) => "heading",
-                    ParaKind::Quote => "quote",
-                    ParaKind::Bullet | ParaKind::Numbered => "list",
-                    _ => "body text",
+                    ParaKind::Heading(_) => msg!("heading"),
+                    ParaKind::Quote => msg!("quote"),
+                    ParaKind::Bullet | ParaKind::Numbered => msg!("list"),
+                    _ => msg!("body text"),
                 };
                 if !matches!(kind, ParaKind::SceneBreak | ParaKind::Image(_) | ParaKind::Table) {
                     self.each(cx, label, &parts, |t, r| {

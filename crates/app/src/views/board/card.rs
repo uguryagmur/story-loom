@@ -2,10 +2,12 @@
 
 use super::{cards::Size, desk, fields::Set};
 use crate::{
-    i18n::{count, tr},
+    i18n::tr,
     icons,
     theme::{Theme, mix, serif},
-    tree, widgets,
+    tree,
+    views::write::volume::length,
+    widgets,
 };
 use eframe::egui::*;
 use loom_core::{Book, Node, NodeId, NodeKind};
@@ -77,8 +79,7 @@ pub fn paint(ui: &Ui, book: &Book, t: &Theme, rect: Rect, face: &Face) -> Parts 
     let y = area.bottom() - 7.0;
     let mut right = area.right();
     if face.words > 0 {
-        let words =
-            if small { widgets::number(face.words) } else { count!(face.words, "{n} word", "{n} words") };
+        let words = if small { widgets::number(face.words) } else { length(book.language, face.words) };
         let words = widgets::line(ui, widgets::text(words, 12.0, 450.0, t.muted), 120.0);
         right -= words.size().x;
         widgets::paint_line(ui, right, y, words);

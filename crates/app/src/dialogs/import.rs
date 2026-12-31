@@ -14,11 +14,11 @@ use crate::{
     i18n::{count, tr},
     icons,
     theme::Theme,
-    views::publish::job::Job,
+    views::{publish::job::Job, write::volume::length},
     widgets,
 };
 use eframe::egui::{Layout as Flow, *};
-use loom_core::{NodeId, SheetId};
+use loom_core::{Language, NodeId, SheetId};
 use manuscript::Plan;
 pub use read::ENDINGS;
 use read::Found;
@@ -69,7 +69,7 @@ pub struct Added {
 impl Added {
     /// "24 characters", "61 scenes" and so on, without what is not there.
     /// With `plot` the scenes come from a table and have no text yet.
-    fn list(&self, plot: bool) -> Vec<(&'static str, String)> {
+    fn list(&self, language: Language, plot: bool) -> Vec<(&'static str, String)> {
         let scenes = match plot {
             true => count!(self.scenes, "{n} scene for the plot", "{n} scenes for the plot"),
             false => count!(self.scenes, "{n} scene", "{n} scenes"),
@@ -88,7 +88,7 @@ impl Added {
             (icons::STICKY_NOTE, self.notes, count!(self.notes, "{n} note", "{n} notes")),
             (icons::FILE_TEXT, self.scenes, scenes),
             (icons::WAYPOINTS, self.plotlines, count!(self.plotlines, "{n} plotline", "{n} plotlines")),
-            (icons::PEN_LINE, self.words, count!(self.words, "{n} word", "{n} words")),
+            (icons::PEN_LINE, self.words, length(language, self.words)),
         ];
         all.into_iter().filter(|a| a.1 > 0).map(|(icon, _, line)| (icon, line)).collect()
     }
@@ -329,7 +329,7 @@ fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
     frame.inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 10.0;
-        let mut lines = added.list(false);
+        let mut lines = added.list(cx.book.language, false);
         if added.completed > 0 {
             let more = count!(added.completed, "{n} entry was completed", "{n} entries were completed");
             lines.push((icons::CIRCLE_CHECK, more));

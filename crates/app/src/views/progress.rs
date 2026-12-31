@@ -62,17 +62,24 @@ impl ProgressView {
                     self.all = false;
                 }
                 if way::shown(f) {
-                    let pace = count!(
-                        f.pace,
-                        "{n} word a day in the last four weeks",
-                        "{n} words a day in the last four weeks",
-                    );
+                    let pace = match f.language.counts_characters() {
+                        true => count!(
+                            f.pace,
+                            "{n} character a day in the last four weeks##length of a text",
+                            "{n} characters a day in the last four weeks##length of a text",
+                        ),
+                        false => count!(
+                            f.pace,
+                            "{n} word a day in the last four weeks",
+                            "{n} words a day in the last four weeks",
+                        ),
+                    };
                     card(ui, cx, tr("The way to the goal"), &pace, |ui, cx| way::chart(ui, &cx.theme, f));
                 }
                 goals(ui, cx, volume);
                 weeks(ui, cx, f);
                 card(ui, cx, tr("Your year"), &year_note(f, series), |ui, cx| {
-                    tapestry::year(ui, &cx.theme, &f.days, f.daily);
+                    tapestry::year(ui, &cx.theme, f.language, &f.days, f.daily);
                 });
                 chapters(ui, cx, f);
                 scenes(ui, cx, f);
@@ -143,7 +150,7 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.add_space(4.0);
                 {
-                    let [before, words, after] = length(f.words, f.goal);
+                    let [before, words, after] = length(f.language, f.words, f.goal);
                     let large = widgets::line(ui, widgets::title(&words, 42.0, t.text), 400.0);
                     let size = vec2(ui.available_width(), large.size().y);
                     let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
@@ -169,14 +176,20 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                 ui.columns(3, |ui| {
                     let today = written(&f.today);
                     let value = number(today);
+                    let characters = f.language.counts_characters();
                     let note = match f.daily {
                         Some(goal) if today >= goal => tr("your goal for the day is done").into(),
+                        Some(goal) if characters => count!(
+                            goal,
+                            "of {n} character##below a large number: length written today, of the goal",
+                            "of {n} characters##below a large number: length written today, of the goal",
+                        ),
                         Some(goal) => count!(
                             goal,
                             "of {n} word##below a large number: words written today, of the goal",
                             "of {n} words##below a large number: words written today, of the goal",
                         ),
-                        None => count!(today, "word##below a large number", "words##below a large number"),
+                        None => volume::unit(f.language, today),
                     };
                     let series = cx.book.is_series();
                     let head =
@@ -202,12 +215,12 @@ fn standing(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
 }
 
 /// "12,345 of 80,000 words" as what stands before the first number, the number and the rest.
-fn length(words: usize, goal: Option<usize>) -> [String; 3] {
+fn length(language: Language, words: usize, goal: Option<usize>) -> [String; 3] {
     let number = number(words);
     let (sentence, place) = match goal {
         // A sign that no translation has finds the right one of the two numbers.
-        Some(goal) => (volume::words_of("\n", goal), "\n"),
-        None => (volume::words(words), number.as_str()),
+        Some(goal) => (volume::length_of(language, "\n", goal), "\n"),
+        None => (volume::length(language, words), number.as_str()),
     };
     match sentence.split_once(place) {
         Some((before, after)) => [before.into(), number, after.into()],
@@ -248,7 +261,11 @@ fn volumes(ui: &mut Ui, cx: &mut Cx, f: &Facts) -> Option<NodeId> {
         return None;
     }
     let note = tr("Click a book to see more");
-    card(ui, cx, tr("Words per book"), note, |ui, cx| charts::books(ui, &cx.theme, &f.books))
+    let head = match f.language.counts_characters() {
+        true => tr("Characters per book##length of a text"),
+        false => tr("Words per book"),
+    };
+    card(ui, cx, head, note, |ui, cx| charts::books(ui, &cx.theme, f.language, &f.books))
 }
 
 /// The goals of a book and of the days; the latter are the same for all books.
@@ -256,22 +273,36 @@ fn goals(ui: &mut Ui, cx: &mut Cx, volume: Option<NodeId>) {
     card(ui, cx, tr("Your goals"), tr("Leave empty what you do not need"), |ui, cx| {
         let all = if volume.is_some() { 4 } else { 2 };
         let fields = if ui.available_width() > 640.0 { all } else { 2 };
+        // The name and an example: a Japanese novel has about 120,000 characters.
+        let [book, day, session] = match cx.book.language.counts_characters() {
+            true => [
+                (tr("Characters for the book##length of a text"), "120000"),
+                (tr("Characters per day##length of a text"), "1000"),
+                (tr("Characters per session##length of a text, of writing"), "500"),
+            ],
+            false => [
+                (tr("Words for the book"), "80000"),
+                (tr("Words per day"), "500"),
+                (tr("Words per session##of writing"), "250"),
+            ],
+        };
         ui.columns(fields, |ui| {
             if volume.is_some() {
-                goal(&mut ui[0], cx, tr("Words for the book"), "80000", |b, v| &mut b.node_mut(v).word_goal);
+                goal(&mut ui[0], cx, book, |b, v| &mut b.node_mut(v).word_goal);
                 deadline(&mut ui[1], cx);
             }
-            goal(&mut ui[(all - 2) % fields], cx, tr("Words per day"), "500", |b, _| {
-                &mut b.goals.daily_words
-            });
-            goal(&mut ui[(all - 1) % fields], cx, tr("Words per session##of writing"), "250", |b, _| {
-                &mut b.goals.session_words
-            });
+            goal(&mut ui[(all - 2) % fields], cx, day, |b, _| &mut b.goals.daily_words);
+            goal(&mut ui[(all - 1) % fields], cx, session, |b, _| &mut b.goals.session_words);
         });
     });
 }
 
-fn goal(ui: &mut Ui, cx: &mut Cx, name: &str, hint: &str, get: fn(&mut Book, NodeId) -> &mut Option<u32>) {
+fn goal(
+    ui: &mut Ui,
+    cx: &mut Cx,
+    (name, hint): (&str, &str),
+    get: fn(&mut Book, NodeId) -> &mut Option<u32>,
+) {
     left(ui, |ui| widgets::section(ui, &cx.theme, name));
     let volume = cx.volume();
     // Reading through `get` copies shared parts at most once; it changes nothing.
@@ -297,7 +328,7 @@ fn deadline(ui: &mut Ui, cx: &mut Cx) {
 fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
     let days = &f.days[f.days.len().saturating_sub(RECENT)..];
     let total: usize = days.iter().map(|d| written(&d.1)).sum();
-    let mut note = volume::words(total);
+    let mut note = volume::length(f.language, total);
     if cx.book.is_series() {
         note = format!("{} · {note}", tr("All books"));
     }
@@ -309,10 +340,14 @@ fn weeks(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
                 n if n % 7 == 0 => clock::day_month(date),
                 _ => String::new(),
             };
-            Column { value: written(day), label, tip: charts::day_tip(date, day) }
+            Column { value: written(day), label, tip: charts::day_tip(f.language, date, day) }
         };
         let items: Vec<Column> = days.iter().enumerate().map(column).collect();
-        charts::columns(ui, &cx.theme, tr("Words of the last weeks"), &items, f.daily, false);
+        let name = match f.language.counts_characters() {
+            true => tr("Characters of the last weeks##length of a text"),
+            false => tr("Words of the last weeks"),
+        };
+        charts::columns(ui, &cx.theme, name, &items, f.daily, false);
     });
 }
 
@@ -321,30 +356,28 @@ fn chapters(ui: &mut Ui, cx: &mut Cx, f: &Facts) {
         return;
     }
     let average = number(f.words / f.chapters.len().max(1));
-    card(
-        ui,
-        cx,
-        tr("Words per chapter"),
-        &tr!("On average {n}##words per chapter", n = average),
-        |ui, cx| {
-            let slot = ui.available_width() / f.chapters.len() as f32;
-            let column = |(i, c): (usize, &facts::Chapter)| {
-                let label = if slot > 44.0 {
-                    c.name.clone()
-                } else if i % (24.0 / slot).ceil() as usize == 0 {
-                    number(i + 1)
-                } else {
-                    String::new()
-                };
-                Column { value: c.words, label, tip: vec![c.name.clone(), volume::words(c.words)] }
+    let head = match f.language.counts_characters() {
+        true => tr("Characters per chapter##length of a text"),
+        false => tr("Words per chapter"),
+    };
+    card(ui, cx, head, &tr!("On average {n}##words per chapter", n = average), |ui, cx| {
+        let slot = ui.available_width() / f.chapters.len() as f32;
+        let column = |(i, c): (usize, &facts::Chapter)| {
+            let label = if slot > 44.0 {
+                c.name.clone()
+            } else if i % (24.0 / slot).ceil() as usize == 0 {
+                number(i + 1)
+            } else {
+                String::new()
             };
-            let items: Vec<Column> = f.chapters.iter().enumerate().map(column).collect();
-            let clicked = charts::columns(ui, &cx.theme, tr("Words per chapter"), &items, None, true);
-            if let Some(id) = clicked.and_then(|i| f.chapters[i].id) {
-                cx.commands.push(Command::Write(id));
-            }
-        },
-    );
+            Column { value: c.words, label, tip: vec![c.name.clone(), volume::length(f.language, c.words)] }
+        };
+        let items: Vec<Column> = f.chapters.iter().enumerate().map(column).collect();
+        let clicked = charts::columns(ui, &cx.theme, head, &items, None, true);
+        if let Some(id) = clicked.and_then(|i| f.chapters[i].id) {
+            cx.commands.push(Command::Write(id));
+        }
+    });
 }
 
 /// Status, point of view and plotlines, beside each other if there is room.
@@ -387,9 +420,14 @@ mod tests {
 
     #[test]
     fn the_large_number_is_found_in_its_sentence() {
-        assert_eq!(length(1234, Some(1234)), ["", "1,234", " of 1,234 words"]);
-        assert_eq!(length(0, Some(1)), ["", "0", " of 1 word"]);
-        assert_eq!([length(1, None), length(20, None)], [["", "1", " word"], ["", "20", " words"]]);
+        use Language::{Chinese, Turkish};
+        assert_eq!(length(Chinese, 1234, Some(120_000)), ["", "1,234", " of 120,000 characters"]);
+        assert_eq!(length(Turkish, 1234, Some(1234)), ["", "1,234", " of 1,234 words"]);
+        assert_eq!(length(Turkish, 0, Some(1)), ["", "0", " of 1 word"]);
+        assert_eq!(
+            [length(Turkish, 1, None), length(Turkish, 20, None)],
+            [["", "1", " word"], ["", "20", " words"]]
+        );
     }
 
     #[test]

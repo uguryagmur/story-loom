@@ -47,7 +47,7 @@ pub struct Session {
     /// Why the last save failed; `None` once a save has worked.
     pub problem: Option<StoreError>,
     /// Why the last backup failed.
-    pub backup_problem: Option<String>,
+    pub backup_problem: Option<StoreError>,
     timer: Timer,
     /// Since when a save has brought no answer.
     waiting: Option<f64>,

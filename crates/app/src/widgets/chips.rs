@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{i18n::tr, icons, theme::Theme};
 use eframe::egui::*;
-use loom_core::{Language, Rgb, lang};
+use loom_core::{Language, Rgb, find::Words, lang};
 
 /// A small coloured tag. With `removable`, a click on it asks for removal.
 pub fn chip(ui: &mut Ui, t: &Theme, label: &str, color: loom_core::Rgb, removable: bool) -> Response {
@@ -125,18 +125,18 @@ fn pick_list<K: Clone + PartialEq>(
     }
 
     let wanted = lang::lower(language, query.trim());
-    let mut found: Vec<(&Choice<K>, String)> =
-        options.iter().map(|o| (o, lang::lower(language, &o.name))).collect();
-    let create = !wanted.is_empty() && found.iter().all(|(_, n)| *n != wanted);
-    found.retain(|(o, n)| !chosen.contains(&o.key) && n.contains(&wanted));
-    found.sort_by(|a, b| lang::compare(language, &a.0.name, &b.0.name));
+    let create = !wanted.is_empty() && options.iter().all(|o| lang::lower(language, &o.name) != wanted);
+    let words = Words::new(&query, language);
+    let fits = |o: &&Choice<K>| !chosen.contains(&o.key) && words.are_in(&o.name);
+    let mut found: Vec<&Choice<K>> = options.iter().filter(fits).collect();
+    found.sort_by(|a, b| lang::compare(language, &a.name, &b.name));
     let count = found.len() + usize::from(create);
     at = (at + usize::from(down)).saturating_sub(usize::from(up)).min(count.saturating_sub(1));
 
     let mut picked = None;
     ScrollArea::vertical().max_height(230.0).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
-        for (i, (o, _)) in found.iter().enumerate() {
+        for (i, o) in found.iter().enumerate() {
             let label = if o.name.is_empty() { tr("Without a name") } else { &o.name };
             let r = list_row(ui, t, Sign::Dot(t.tint(o.color)), label, t.text, None, i == at);
             if (up || down) && i == at {

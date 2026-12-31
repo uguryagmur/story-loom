@@ -9,6 +9,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
+use loom_core::Language;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -20,7 +21,7 @@ pub enum Column {
 pub const TITLE: Column = Column::Text(Field::Title);
 
 impl Column {
-    pub fn name(self) -> &'static str {
+    pub fn name(self, language: Language) -> &'static str {
         match self {
             Column::Text(Field::Title) => tr("Title##of a book, chapter or scene"),
             Column::Text(Field::Synopsis) => tr("Synopsis"),
@@ -28,6 +29,7 @@ impl Column {
             Column::Text(Field::Goal) => tr("Goal##words to reach"),
             Column::Status => tr("Status##of a scene"),
             Column::Set(set) => set.name(),
+            Column::Words if language.counts_characters() => tr("Characters##length of a text"),
             Column::Words => tr("Words##number of words"),
         }
     }
@@ -107,7 +109,7 @@ impl Columns {
     }
 
     /// The button that opens the list of columns.
-    pub fn menu(&mut self, ui: &mut Ui, t: &Theme) {
+    pub fn menu(&mut self, ui: &mut Ui, t: &Theme, language: Language) {
         let hidden = self.0.iter().filter(|e| !e.shown).count();
         let label = match hidden {
             0 => tr("Columns").into(),
@@ -116,15 +118,15 @@ impl Columns {
         let width = dropdown_width(ui, &label, 290.0);
         let r = widgets::dropdown(ui, t, icons::COLUMNS_2, tr("Columns"), &label, width);
         let menu = Popup::menu(&r).close_behavior(PopupCloseBehavior::CloseOnClickOutside).gap(4.0);
-        menu.show(|ui| self.list(ui, t));
+        menu.show(|ui| self.list(ui, t, language));
     }
     /// The inside of the menu: a click hides or shows a column. The title always stays.
-    pub fn list(&mut self, ui: &mut Ui, t: &Theme) {
+    pub fn list(&mut self, ui: &mut Ui, t: &Theme, language: Language) {
         ui.set_min_width(200.0);
         ui.spacing_mut().item_spacing.y = 1.0;
         for e in self.0.iter_mut().filter(|e| e.column != TITLE) {
             let icon = if e.shown { icons::SQUARE_CHECK } else { icons::SQUARE };
-            if widgets::menu_item(ui, t, icon, e.column.name(), None).clicked() {
+            if widgets::menu_item(ui, t, icon, e.column.name(language), None).clicked() {
                 e.shown = !e.shown;
             }
         }

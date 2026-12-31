@@ -722,6 +722,22 @@ fn backups_that_cannot_be_protected_are_told() {
     assert!(read(&path, Some("ığdır")).is_ok());
 }
 
+#[test]
+fn a_backup_that_failed_is_told_in_her_words() {
+    let mut d = Desk::new();
+    let path = d.path("Kış.loom");
+    let uid = book_file(&path, "Kış", "metin", None).uid;
+    // A file where the folder of the backups should be.
+    fs::create_dir_all(d.backups().dir).unwrap();
+    fs::write(d.backups().dir.join(&uid), "").unwrap();
+    d.open(&path);
+    d.write("!");
+    d.until_saved();
+    d.command(Key::Comma);
+    d.click("Safety");
+    assert!(d.sees("The last backup could not be made: the file cannot be written"));
+}
+
 // --- the list of books, the writing record -----------------------------------------------------
 
 #[test]

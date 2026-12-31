@@ -51,10 +51,6 @@ pub fn month_year(date: &str) -> String {
 pub fn month(date: &str) -> String {
     say(date, &MONTH)
 }
-/// "Mar"
-pub fn short_month(date: &str) -> String {
-    say(date, &SHORT_MONTH)
-}
 
 fn say(date: &str, months: &[&'static str; 12]) -> String {
     let Some(d) = date.get(..10).and_then(|d| d.parse::<Date>().ok()) else { return date.into() };
@@ -132,20 +128,6 @@ const MONTH: [&str; 12] = [
     msg!("November##month alone"),
     msg!("December##month alone"),
 ];
-const SHORT_MONTH: [&str; 12] = [
-    msg!("Jan##short for January"),
-    msg!("Feb##short for February"),
-    msg!("Mar##short for March"),
-    msg!("Apr##short for April"),
-    msg!("May##short for May"),
-    msg!("Jun##short for June"),
-    msg!("Jul##short for July"),
-    msg!("Aug##short for August"),
-    msg!("Sep##short for September"),
-    msg!("Oct##short for October"),
-    msg!("Nov##short for November"),
-    msg!("Dec##short for December"),
-];
 
 #[cfg(test)]
 mod tests {
@@ -165,7 +147,7 @@ mod tests {
         let date = "2026-05-31";
         assert_eq!(day_month(date), "31 May");
         assert_eq!(month_year(date), "May 2026");
-        assert_eq!((month("2026-12-01"), short_month("2026-12-01")), ("December".into(), "Dec".into()));
+        assert_eq!(month("2026-12-01"), "December");
         assert_eq!((short("2026-01-09"), month("winter")), ("9 Jan".into(), "winter".into()));
     }
 }

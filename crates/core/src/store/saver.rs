@@ -18,7 +18,7 @@ pub struct Saved {
     pub revision: u64,
     pub result: Result<(), StoreError>,
     /// Why the last backup failed. The book itself is not affected.
-    pub backup_error: Option<String>,
+    pub backup_error: Option<StoreError>,
     /// The file had been moved, renamed or deleted, and this save has made it again.
     pub was_gone: bool,
 }
@@ -219,7 +219,7 @@ impl Worker {
     }
 
     /// Copies the file if it is time. After a failure the next save tries again.
-    fn back_up(&mut self) -> Option<String> {
+    fn back_up(&mut self) -> Option<StoreError> {
         let backups = self.backups.as_ref()?;
         if self.last_backup.is_some_and(|t| t.elapsed() < self.every) {
             return None;
@@ -229,7 +229,7 @@ impl Worker {
                 self.last_backup = Some(Instant::now());
                 None
             }
-            Err(e) => Some(e.to_string()),
+            Err(e) => Some(e.into()),
         }
     }
 }

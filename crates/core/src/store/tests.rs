@@ -590,21 +590,32 @@ fn changes_from_outside_are_noticed_and_kept() {
 }
 
 #[test]
+fn the_app_names_the_version_from_outside() {
+    let (dir, path, mut file) = new_file(None);
+    fs::write(&path, format::encode(&retitled("Theirs")).unwrap()).unwrap();
+    file.other_version = "{book} (andere Fassung {when})".into();
+    file.save_over(&retitled("Mine")).unwrap();
+    let names = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+    let names: Vec<String> = names.filter(|n| *n != "Kitabım.loom").collect();
+    assert!(names.len() == 1 && names[0].starts_with("Kitabım (andere Fassung 20"), "{names:?}");
+}
+
+#[test]
 fn a_version_set_aside_for_nothing_goes_back() {
     let (dir, path, _file) = new_file(None);
     let before = fs::read(&path).unwrap();
     // The new version could not replace the old one, which is still there …
-    let other = disk::set_aside(&path).unwrap();
+    let other = disk::set_aside(&path, OTHER_VERSION).unwrap();
     disk::put_back(&other, &path);
     assert!(only(dir.path(), &["Kitabım.loom"]));
     // … or had to make room on a disk without links …
-    let other = disk::set_aside(&path).unwrap();
+    let other = disk::set_aside(&path, OTHER_VERSION).unwrap();
     fs::remove_file(&path).unwrap();
     disk::put_back(&other, &path);
     assert!(only(dir.path(), &["Kitabım.loom"]));
     assert_eq!(fs::read(&path).unwrap(), before);
     // … or a third version came in between.
-    let other = disk::set_aside(&path).unwrap();
+    let other = disk::set_aside(&path, OTHER_VERSION).unwrap();
     fs::remove_file(&path).unwrap();
     fs::write(&path, "third").unwrap();
     disk::put_back(&other, &path);

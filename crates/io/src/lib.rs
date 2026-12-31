@@ -20,8 +20,10 @@ pub struct FontFile {
 
 #[derive(Debug, thiserror::Error)]
 pub enum IoError {
-    #[error("this file cannot be read: {0}")]
-    Unreadable(String),
+    #[error("a picture is missing in the book")]
+    MissingPicture,
+    #[error("the picture “{name}” cannot be printed: {why}")]
+    BadPicture { name: String, why: String },
     #[error("the file could not be made: {0}")]
     Failed(String),
 }

@@ -263,7 +263,9 @@ impl WorldView {
                 self.added(cx, Item::Label(id));
             }
             Act::Duplicate(id) => {
-                if let Some(new) = cx.edit("duplicate", |b| duplicate(b, id)) {
+                if let Some(new) =
+                    cx.edit("duplicate##undo, a page about a character or place", |b| duplicate(b, id))
+                {
                     self.added(cx, Item::Sheet(new));
                 }
             }

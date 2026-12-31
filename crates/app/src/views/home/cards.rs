@@ -8,7 +8,7 @@ use crate::{
     icons,
     prefs::{Recent, file_name},
     theme::{BRAND_GOLD, BRAND_GREEN, Theme, mix, serif},
-    views::write::volume::words,
+    views::write::volume::counted,
     widgets,
 };
 use eframe::egui::{text::LayoutJob, *};
@@ -151,7 +151,7 @@ fn facts(ui: &mut Ui, t: &Theme, book: &Recent, gone: bool) {
         }
         // Of a copy of a book with a password nothing is known.
         if book.words > 0 || !book.title.is_empty() {
-            quiet(ui, words(book.words), t.muted);
+            quiet(ui, counted(book.words, book.characters), t.muted);
         }
     }
     quiet(ui, when(&book.opened), t.muted);

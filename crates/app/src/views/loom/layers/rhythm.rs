@@ -370,7 +370,7 @@ impl Layer for Rhythm {
         tr("The rhythm of the story shows once there are words.")
     }
 
-    fn head(&mut self, ui: &mut Ui, _: &mut Cx, stage: &Stage) {
+    fn head(&mut self, ui: &mut Ui, cx: &mut Cx, stage: &Stage) {
         let (t, left) = (&stage.t, stage.head.left() + 16.0);
         if self.mean > 0.0 {
             let y = self.y(stage, self.mean);
@@ -380,7 +380,11 @@ impl Layer for Rhythm {
             let right = stage.head.right() - 8.0;
             let from = right - line.size().x;
             widgets::paint_line(ui, from, y, line);
-            let what = widgets::text(tr("average words"), 12.0, 450.0, t.muted);
+            let what = match cx.book.language.counts_characters() {
+                true => tr("average characters##length of the scenes"),
+                false => tr("average words"),
+            };
+            let what = widgets::text(what, 12.0, 450.0, t.muted);
             widgets::paint_line(ui, left, y, widgets::line(ui, what, from - left - 6.0));
         }
         for (nth, voice) in self.voices.iter().enumerate().take(self.shown()) {

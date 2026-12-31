@@ -9,7 +9,7 @@ use crate::{
     icons, widgets,
 };
 use eframe::egui::{Layout as Flow, *};
-use loom_core::{AssetId, NodeId, NodeKind, SheetId, SheetKind, TextRef, lang};
+use loom_core::{AssetId, NodeId, NodeKind, SheetId, SheetKind, TextRef, find::Words};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shown {
@@ -103,8 +103,7 @@ impl Split {
             if std::mem::take(&mut self.fresh) {
                 search.request_focus();
             }
-            let language = cx.book.language;
-            let wanted = lang::lower(language, self.query.trim());
+            let wanted = Words::new(&self.query, cx.book.language);
             let scenes = rows.iter().filter(|r| r.kind == NodeKind::Scene).map(|r| Shown::Scene(r.id));
             let sheets = cx.book.sheets.keys().map(|id| Shown::Sheet(*id));
             let images = cx.book.assets.keys().map(|id| Shown::Image(*id));
@@ -113,7 +112,7 @@ impl Split {
                 .chain(images)
                 .chain(scenes)
                 .map(|s| (s, describe(cx, rows, s)))
-                .filter(|(_, (_, name))| lang::lower(language, name).contains(&wanted))
+                .filter(|(_, (_, name))| wanted.are_in(name))
                 .collect();
             if all.is_empty() {
                 ui.label(widgets::text(tr("Nothing found."), 13.0, 400.0, t.muted));

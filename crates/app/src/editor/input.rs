@@ -10,6 +10,7 @@ use super::{
 use crate::{
     bidi::has_rtl,
     cx::{Command, Cx},
+    i18n::msg,
     mirror,
 };
 use eframe::egui::{Event, EventFilter, Id, Key, Modifiers, Pos2, Response, Ui};
@@ -263,7 +264,12 @@ impl Editor {
                     self.edit(cx, "typing", true, |t, r| t.insert(r, "\n", Format::default()));
                     return true;
                 }
-                self.edit(cx, if breaks { "scene break" } else { "typing" }, !breaks, edit::enter);
+                self.edit(
+                    cx,
+                    if breaks { msg!("scene break") } else { msg!("typing") },
+                    !breaks,
+                    edit::enter,
+                );
                 return true;
             }
             Key::Tab => return true,
@@ -437,7 +443,7 @@ impl Editor {
             // What was typed comes first, so that one undo brings it back.
             if let Some((range, new)) = smart(&text.para(c.head.para).text, c.head.byte, language) {
                 let at = |byte| Pos::new(c.head.para, byte);
-                let label = "smart punctuation";
+                let label = msg!("smart punctuation");
                 self.edit(cx, label, false, |t, _| {
                     edit::insert(t, at(range.start)..at(range.end), &new, format)
                 });

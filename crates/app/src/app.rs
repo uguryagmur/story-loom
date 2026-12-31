@@ -200,7 +200,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let state = bars::SaveState::of(session);
         let backups = self.places.backups().map(|b| b.dir);
-        let backup_problem = session.backup_problem.clone();
+        let backup_problem = session.backup_problem.as_ref().map(bars::short);
         let path = session.path.clone();
         let shell = Shell {
             path: path.as_deref(),

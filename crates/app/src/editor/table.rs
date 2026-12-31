@@ -7,7 +7,13 @@ use super::{
     inner::{Leave, inside},
     paint::Set,
 };
-use crate::{cx::Cx, i18n::tr, icons, theme::mix, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{msg, tr},
+    icons,
+    theme::mix,
+    widgets,
+};
 use eframe::egui::{
     Context, CursorIcon, Id, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
     pos2, vec2,
@@ -48,13 +54,13 @@ const LEAST: f32 = 24.0;
 impl Change {
     fn label(self) -> &'static str {
         match self {
-            Self::Row { .. } => "insert row",
-            Self::Column { .. } => "insert column",
-            Self::RemoveRow => "delete row",
-            Self::RemoveColumn => "delete column",
-            Self::Header => "heading row",
-            Self::Even => "column width",
-            Self::Caption | Self::Remove => "delete table",
+            Self::Row { .. } => msg!("insert row"),
+            Self::Column { .. } => msg!("insert column"),
+            Self::RemoveRow => msg!("delete row"),
+            Self::RemoveColumn => msg!("delete column"),
+            Self::Header => msg!("heading row"),
+            Self::Even => msg!("column width"),
+            Self::Caption | Self::Remove => msg!("delete table"),
         }
     }
     /// Changes the table and says which cell the cursor is in then.

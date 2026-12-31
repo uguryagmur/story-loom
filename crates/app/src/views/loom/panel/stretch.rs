@@ -7,6 +7,7 @@ use crate::{
     theme::Theme,
     tree,
     views::loom::{LoomView, layer::Target},
+    views::write::volume::{goal_name, length},
     widgets,
 };
 use eframe::egui::*;
@@ -30,7 +31,7 @@ impl LoomView {
         }
         counts.push(count!(facts.scenes, "{n} scene", "{n} scenes"));
         if kind != NodeKind::Volume {
-            counts.push(count!(facts.words, "{n} word", "{n} words"));
+            counts.push(length(cx.book.language, facts.words));
         }
         ui.label(widgets::text(counts.join("  ·  "), 12.5, 500.0, t.muted));
         if kind == NodeKind::Volume {
@@ -59,17 +60,18 @@ impl LoomView {
 /// The words written, a bar, and the goal, which can be changed.
 fn goal(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: usize) {
     let (t, mut goal) = (cx.theme, cx.book.node(id).word_goal);
+    let (name, undo) = goal_name(cx.book.language);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(widgets::text(count!(words, "{n} word", "{n} words"), 15.0, 600.0, t.text));
+        ui.label(widgets::text(length(cx.book.language, words), 15.0, 600.0, t.text));
         ui.add_space(6.0);
         ui.label(widgets::text(tr("Goal:##words to write"), 12.5, 450.0, t.muted));
         ui.scope(|ui| {
             ui.set_max_width(92.0);
-            let r = widgets::number_field(ui, tr("Word goal"), tr("None##no goal"), &mut goal);
+            let r = widgets::number_field(ui, name, tr("None##no goal"), &mut goal);
             if r.changed() {
-                cx.edit_run("word goal", None, |b| b.node_mut(id).word_goal = goal);
+                cx.edit_run(undo, None, |b| b.node_mut(id).word_goal = goal);
             }
             if r.lost_focus() {
                 cx.history.end_run();

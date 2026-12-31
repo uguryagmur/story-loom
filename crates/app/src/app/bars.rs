@@ -49,8 +49,8 @@ impl SaveState {
     }
 }
 
-/// The reason in a few words, for the top bar.
-fn short(problem: &StoreError) -> String {
+/// The reason in a few words.
+pub fn short(problem: &StoreError) -> String {
     use std::io::ErrorKind::*;
     match problem {
         StoreError::ChangedOutside => tr("the file was changed elsewhere"),

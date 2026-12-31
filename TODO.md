@@ -42,4 +42,3 @@ Every text goes through `tr("…")` already. Missing: the table of Turkish texts
 - **Try by hand on a real Mac**, because no machine of GitHub can: Cmd+Q with unsaved words, closing the window, a trackpad pinch on the loom, dictation and the accent menu, and the message box when the graphics do not start.
 
 - **Signed installers**: a developer certificate and notarisation for macOS, a code-signing certificate for Windows. Without them both systems warn before the first start. The build needs the network for this, the app does not.
-- When the first release is out, delete the line with `class="soon"` in `site/index.html` and the sentence about it in `README.md`.

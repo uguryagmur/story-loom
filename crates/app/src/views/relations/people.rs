@@ -3,7 +3,7 @@
 use super::{Act, paint};
 use crate::{cx::Cx, i18n::tr, icons, widgets};
 use eframe::egui::*;
-use loom_core::{SheetId, lang};
+use loom_core::{SheetId, find::Words};
 
 /// Somebody who is dragged from the list to the chart.
 pub struct Waiting(pub SheetId);
@@ -44,11 +44,8 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, all: &[SheetId], search: &mut String, acts: 
         search.clear();
         ui.label(widgets::text(tr("Click or drag to add."), 12.0, 400.0, t.muted));
     }
-    let wanted = lang::lower(cx.book.language, search.trim());
-    let has = |id: &SheetId| {
-        let sheet = cx.book.sheets.get(id);
-        sheet.is_some_and(|s| lang::lower(cx.book.language, &s.name).contains(&wanted))
-    };
+    let wanted = Words::new(search, cx.book.language);
+    let has = |id: &SheetId| cx.book.sheets.get(id).is_some_and(|s| wanted.are_in(&s.name));
     let found: Vec<SheetId> = all.iter().copied().filter(has).collect();
     if found.is_empty() {
         ui.label(widgets::text(tr("Nobody has this name."), 12.5, 400.0, t.muted));

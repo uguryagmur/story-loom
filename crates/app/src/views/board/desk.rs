@@ -197,7 +197,7 @@ impl Desk {
     }
 
     pub fn move_to(&mut self, cx: &mut Cx, id: NodeId, parent: Option<NodeId>, index: usize) {
-        let moved = cx.edit("move", |b| tree::move_to(b, id, parent, index));
+        let moved = cx.edit("move##undo, a book, chapter or scene", |b| tree::move_to(b, id, parent, index));
         if let Err(e) = moved {
             cx.say(match e {
                 MoveError::Missing => tr("That part of the book no longer exists."),
@@ -255,7 +255,7 @@ impl Desk {
         widgets::menu_line(ui, &t);
         if r.kind == NodeKind::Scene
             && widgets::menu_item(ui, &t, icons::COPY, tr("Duplicate##verb"), None).clicked()
-            && let Some(new) = cx.edit("duplicate", |b| tree::duplicate(b, r.id))
+            && let Some(new) = cx.edit("duplicate##undo, a chapter or scene", |b| tree::duplicate(b, r.id))
         {
             (cx.nav.node, self.fresh) = (Some(new), Some(new));
         }

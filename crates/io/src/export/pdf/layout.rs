@@ -1,5 +1,6 @@
 //! The whole book as finished pages: front matter, chapters, page numbers and running heads.
 
+use super::extent::filled;
 use super::{
     PdfTheme,
     breaks::Goal,
@@ -60,9 +61,7 @@ pub fn lay_out(book: &Book, edition: &Edition, design: &Design, fonts: &Fonts) -
         notes: RefCell::default(),
     };
     // The inner margin depends on the number of pages and the other way round.
-    let letters: usize = edition.sections.iter().flat_map(|s| &s.paras).map(|p| p.text.len()).sum();
-    let per_page = press.page.lines as f32 * press.page.measure / (design.body.size * 0.45);
-    let mut room = gutter((letters as f32 / per_page) as usize);
+    let mut room = gutter(filled(edition, design));
     loop {
         press.page = Page::new(design, room);
         let layout = press.layout()?;

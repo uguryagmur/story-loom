@@ -84,7 +84,12 @@ pub struct BookFile {
     /// `None` for a book without a password. Change it to add, change or remove the password;
     /// the next save writes the file accordingly.
     pub key: Option<Key>,
+    /// The name [`BookFile::save_over`] gives to the version from outside, with `{book}` and
+    /// `{when}` in it. The app sets it in the language of the author.
+    pub other_version: String,
 }
+
+const OTHER_VERSION: &str = "{book} (other version {when})";
 
 impl BookFile {
     /// Creates a new file and fails if it exists, unless `replace` is set. Gives the book a uid
@@ -99,7 +104,8 @@ impl BookFile {
             book.uid = new_uid();
         }
         let uid = book.uid.clone();
-        let mut file = Self { path: path.into(), real, uid, seen: None, was_gone: false, _lock: lock, key };
+        let (path, other_version) = (path.into(), OTHER_VERSION.into());
+        let mut file = Self { path, real, uid, seen: None, was_gone: false, _lock: lock, key, other_version };
         file.save(book)?;
         Ok(file)
     }
@@ -143,7 +149,8 @@ impl BookFile {
         _ = fs::remove_file(disk::temp_path(&real));
         let uid = book.uid.clone();
         let seen = Some(seen);
-        Ok((Self { path: path.into(), real, uid, seen, was_gone: false, _lock: lock, key }, book))
+        let (path, other_version) = (path.into(), OTHER_VERSION.into());
+        Ok((Self { path, real, uid, seen, was_gone: false, _lock: lock, key, other_version }, book))
     }
 
     /// Makes a copy of a book a book of its own, with its own backups. If the file cannot be
@@ -185,7 +192,7 @@ impl BookFile {
         let found = self.look()?;
         let other = match found {
             Found::Same | Found::Nothing => None,
-            Found::Another if over => Some(disk::set_aside(&self.real)?),
+            Found::Another if over => Some(disk::set_aside(&self.real, &self.other_version)?),
             Found::Another => return Err(StoreError::ChangedOutside),
         };
         if let Err(e) = temp.replace(&self.real) {
