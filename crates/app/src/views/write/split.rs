@@ -23,13 +23,22 @@ pub struct Split {
     pub ratio: f32,
     shown: Option<Shown>,
     query: String,
+    /// The search was just opened and takes the keyboard.
+    fresh: bool,
     /// The toolbar works on this pane because the author clicked into it last.
     pub active: bool,
 }
 
 impl Default for Split {
     fn default() -> Self {
-        Self { editor: Editor::default(), ratio: 0.56, shown: None, query: String::new(), active: false }
+        Self {
+            editor: Editor::default(),
+            ratio: 0.56,
+            shown: None,
+            query: String::new(),
+            fresh: true,
+            active: false,
+        }
     }
 }
 
@@ -70,7 +79,7 @@ impl Split {
                     && widgets::icon_button(ui, &t, icons::REPLACE, tr("Show something else"), false)
                         .clicked()
                 {
-                    (self.shown, self.active) = (None, false);
+                    (self.shown, self.active, self.fresh) = (None, false, true);
                 }
                 ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                     open = !widgets::icon_button(ui, &t, icons::X, tr("Close this side"), false).clicked();
@@ -90,7 +99,10 @@ impl Split {
         let t = cx.theme;
         Frame::new().inner_margin(Margin::symmetric(14, 0)).show(ui, |ui| {
             let hint = tr("Find a scene, character, place, note or image");
-            widgets::search(ui, &t, tr("Find something to show"), hint, &mut self.query);
+            let search = widgets::search(ui, &t, tr("Find something to show"), hint, &mut self.query);
+            if std::mem::take(&mut self.fresh) {
+                search.request_focus();
+            }
             let language = cx.book.language;
             let wanted = lang::lower(language, self.query.trim());
             let scenes = rows.iter().filter(|r| r.kind == NodeKind::Scene).map(|r| Shown::Scene(r.id));

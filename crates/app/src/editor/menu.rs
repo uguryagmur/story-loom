@@ -1,6 +1,6 @@
 //! The menu of the right mouse button, and spelling.
 
-use super::{Action, Editor, edit, flow::At};
+use super::{Action, Cursor, Editor, edit, flow::At};
 use crate::{cx::Cx, i18n::tr, icons, widgets};
 use eframe::egui::{Button, Key, KeyboardShortcut, Modifiers, Response, RichText, Ui, ViewportCommand};
 use loom_core::{Highlight, ParaKind, Pos, Style, TextRef, lang};
@@ -8,6 +8,7 @@ use std::{ops::Range, sync::Arc};
 
 /// The misspelled word the menu was opened on.
 pub struct Word {
+    text: TextRef,
     range: Range<Pos>,
     word: String,
     suggestions: Vec<String>,
@@ -44,7 +45,8 @@ impl Editor {
             let r = words.iter().find(|r| r.start <= pos.byte && pos.byte <= r.end)?.clone();
             let word = cx.book.text(text)?.paras().get(pos.para)?.text.get(r.clone())?.to_owned();
             let suggestions = cx.speller.suggest(&word, 5);
-            Some(Word { range: Pos::new(pos.para, r.start)..Pos::new(pos.para, r.end), word, suggestions })
+            let range = Pos::new(pos.para, r.start)..Pos::new(pos.para, r.end);
+            Some(Word { text, range, word, suggestions })
         });
     }
 
@@ -87,7 +89,7 @@ impl Editor {
             self.menu = menu;
 
             let key = |key| Some(KeyboardShortcut::new(Modifiers::COMMAND, key));
-            let selected = self.cursor.is_some_and(|c| c.anchor != c.head);
+            let selected = self.cursor.is_some_and(|c| !c.is_empty());
             ui.add_enabled_ui(selected, |ui| {
                 if item(ui, cx, icons::SCISSORS, tr("Cut"), key(Key::X)) {
                     self.copy(ui, cx, true);
@@ -147,6 +149,7 @@ impl Editor {
     }
 
     fn correct_word(&mut self, cx: &mut Cx, m: &Word, new: &str) {
+        self.put(Cursor::at(m.text, m.range.start), super::Reveal::Near);
         self.edit(cx, "spelling", false, |t, _| {
             let format = t.para(m.range.start.para).typing_format(m.range.end.byte);
             edit::insert(t, m.range.clone(), new, format)

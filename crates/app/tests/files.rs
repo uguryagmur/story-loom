@@ -55,7 +55,7 @@ impl Desk {
                         app.pick = Box::new(move |_| answers.borrow_mut().pop());
                         app
                     });
-                    app.ui(ui);
+                    eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
                 },
                 None,
             );
@@ -843,6 +843,163 @@ fn a_manuscript_dropped_on_the_window_is_offered_for_import() {
     d.drop_file(&d.path("two.md"));
     d.until_sees("This is what was found");
     assert!(d.session().book.maps.is_empty() && !d.sees("could not be read"));
+}
+
+#[test]
+fn a_text_file_dropped_on_the_window_is_offered_for_import() {
+    let mut d = Desk::new();
+    let path = d.path("Işık.txt");
+    fs::write(&path, "Kar yağdı.").unwrap();
+    d.drop_file(&path);
+    assert!(d.sees("A new book from your manuscript") && d.sees("Işık.txt"));
+    let mut d = Desk::new();
+    let open = d.path("one.loom");
+    book_file(&open, "One", "one", None);
+    d.open(&open);
+    fs::write(d.path("two.TXT"), "İki").unwrap();
+    d.drop_file(&d.path("two.TXT"));
+    d.until_sees("This is what was found");
+}
+
+// --- never lose a word -----------------------------------------------------------------------
+
+/// A desk with an open book, and where its file is.
+fn at_work() -> (Desk, PathBuf) {
+    let mut d = Desk::new();
+    let path = d.path("Kış.loom");
+    book_file(&path, "Kış", "Kar yağdı.", None);
+    d.open(&path);
+    (d, path)
+}
+/// The author closes the window, and the program ends as soon as it says it can.
+fn close_window(d: &mut Desk) {
+    d.wants_to_close();
+    for _ in 0..200 {
+        if !d.session().unsaved() {
+            break;
+        }
+        d.h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    d.app().exit();
+}
+
+#[test]
+fn a_title_that_is_being_typed_survives_closing_the_window() {
+    let (mut d, path) = at_work();
+    let scene = d.session().book.scenes()[0];
+    let row = d.h.get_all_by_role(Role::TreeItem).last().unwrap().rect().center();
+    for pressed in [true, false, true, false] {
+        let button = eframe::egui::PointerButton::Primary;
+        d.h.event(Event::PointerMoved(row));
+        d.h.event(Event::PointerButton { pos: row, button, pressed, modifiers: Modifiers::NONE });
+        d.h.run_steps(2);
+    }
+    d.h.event(Event::Text("Işık".into()));
+    d.h.run_steps(2);
+    close_window(&mut d);
+    assert_eq!(BookFile::open(&path, None).unwrap().1.node(scene).title, "Işık");
+}
+
+#[test]
+fn an_unfinished_letter_survives_closing_the_window() {
+    let (mut d, path) = at_work();
+    let is_page = |n: &AccessKitNode| n.value().as_deref() == Some("Kar yağdı.");
+    d.h.get(by().predicate(is_page)).focus();
+    d.h.run_steps(3);
+    let composing = eframe::egui::ImeEvent::Preedit { text: "ğı".into(), active_range_chars: Some(2..2) };
+    d.h.event(Event::Ime(composing));
+    d.h.run_steps(2);
+    close_window(&mut d);
+    assert_eq!(text_of(&path), "ğıKar yağdı.");
+}
+
+#[test]
+fn a_crash_saves_what_was_typed_a_moment_ago() {
+    let (mut d, path) = at_work();
+    d.write(" Ela kapıyı açtı.");
+    d.app().pick = Box::new(|_| panic!("the dialog of the system is broken"));
+    let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.command(Key::O)));
+    assert!(crash.is_err(), "the program does not go on as if nothing had happened");
+    assert_eq!(text_of(&path), "Kar yağdı. Ela kapıyı açtı.");
+}
+
+#[test]
+fn a_crash_does_not_save_a_broken_book() {
+    let (mut d, path) = at_work();
+    d.write(" Ela kapıyı açtı.");
+    let s = d.session();
+    s.history.record(&s.book, "move", None);
+    let scene = s.book.scenes()[0];
+    s.book.node_mut(scene).children.push(loom_core::NodeId(9999));
+    s.revision += 1;
+    d.app().pick = Box::new(|_| panic!("the dialog of the system is broken"));
+    let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.command(Key::O)));
+    assert!(crash.is_err());
+    assert_eq!(text_of(&path), "Kar yağdı. Ela kapıyı açtı.", "all but the change that broke it");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_book_is_known_by_another_name_of_its_file() {
+    let (mut d, path) = at_work();
+    let link = d.path("Kısayol.loom");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    d.drop_file(&link);
+    d.until_sees("This book is open already.");
+    assert!(!d.sees("Another StoryLoom window"));
+}
+
+/// A drive that went away can leave a save waiting for minutes.
+#[test]
+fn a_disk_that_does_not_answer_keeps_nobody_waiting() {
+    let (mut d, path) = at_work();
+    let uid = d.session().book.uid.clone();
+    d.session().saver.take().unwrap().finish().unwrap();
+    let file = BookFile::open(&path, None).unwrap().0;
+    // Answers once and then never again.
+    let stuck = || loop {
+        std::thread::park();
+    };
+    d.session().saver = Some(loom_core::store::Saver::new(file, None, stuck));
+    d.write(" Ela bekledi.");
+    d.until_saved();
+    d.write(" Kimse gelmedi.");
+    pass(&mut d, 5.0);
+    assert!(d.sees("Saving…"));
+    pass(&mut d, 25.0);
+    assert!(d.sees("Not saved: the disk does not answer"));
+
+    d.wants_to_close();
+    d.until_sees("Your last changes are not saved yet");
+    assert!(d.sees("The disk does not answer"));
+    d.click("Close anyway");
+    d.until("the window may close", |d| !d.session().unsaved());
+    let start = Instant::now();
+    d.app().exit();
+    assert!(start.elapsed() < Duration::from_secs(5), "ending does not wait for the disk");
+    let kept = d.backups().list(&uid);
+    assert_eq!(text_of(&kept[0].path), "Kar yağdı. Ela bekledi. Kimse gelmedi.");
+}
+
+#[test]
+fn after_a_question_she_writes_on_where_she_was() {
+    let (mut d, path) = at_work();
+    let is_page = |n: &AccessKitNode| n.value().as_deref() == Some("Kar yağdı.");
+    d.h.get(by().predicate(is_page)).focus();
+    d.h.run_steps(3);
+    let theirs = d.path("theirs.loom");
+    book_file(&theirs, "Kış", "Başka bir metin.", None);
+    fs::rename(&theirs, &path).unwrap();
+    d.h.event(Event::Text("O gece ".into()));
+    d.h.run_steps(2);
+    pass(&mut d, 3.0);
+    d.until_sees("There are two versions of this book");
+    d.press(Modifiers::NONE, Key::Escape);
+    d.h.run_steps(4);
+    d.h.event(Event::Text("çok ".into()));
+    d.h.run_steps(2);
+    assert_eq!(d.text(), "O gece çok Kar yağdı.");
 }
 
 // --- pictures --------------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 //! What belongs to the selected scene, chapter, part or book: its plan, notes and comments.
 
 mod book;
+mod group;
+mod summary;
 
 use crate::tree;
 use crate::{
@@ -29,7 +31,7 @@ pub enum Tab {
 #[derive(Default)]
 pub struct Inspector {
     pub tab: Tab,
-    notes: Editor,
+    pub notes: Editor,
     /// The keywords of all scenes, and the revision they were collected at.
     keywords: (Option<u64>, BTreeSet<String>),
     /// The comment to bring into view, and whether to write in it.
@@ -199,28 +201,42 @@ fn plan(ui: &mut Ui, cx: &mut Cx, id: NodeId, words: &BTreeSet<String>) {
             widgets::section(&mut ui[1], &t, tr("Date in the story"));
             cx.field(&mut ui[1], "date", tr("Day 2, winter…"), |b| Some(&mut b.node_mut(id).when));
         });
-        sheets(ui, cx, id, SheetKind::Character, Part::Pov);
-        sheets(ui, cx, id, SheetKind::Character, Part::Characters);
-        sheets(ui, cx, id, SheetKind::Place, Part::Place);
-        plotlines(ui, cx, id);
+        let people = summary::people(cx.book, id);
+        group::show(ui, &t, "people", tr("People and place"), true, &people, |ui| {
+            sheets(ui, cx, id, SheetKind::Character, Part::Pov);
+            sheets(ui, cx, id, SheetKind::Character, Part::Characters);
+            sheets(ui, cx, id, SheetKind::Place, Part::Place);
+        });
+        let threads = summary::threads(cx.book, id);
+        group::show(ui, &t, "threads", tr("Plot and labels"), true, &threads, |ui| {
+            plotlines(ui, cx, id);
+            labels(ui, cx, id);
+            keywords(ui, cx, id, words);
+        });
+        let turn = summary::turn(cx.book, id);
+        group::show(ui, &t, "turn", tr("What changes"), false, &turn, |ui| {
+            widgets::section(ui, &t, tr("Before the scene"));
+            let hint = tr("How things stand when it starts");
+            long_field(ui, cx, "before", tr("Before the scene"), hint, 1, |b| &mut b.node_mut(id).before);
+            widgets::section(ui, &t, tr("After the scene"));
+            let hint = tr("What has changed");
+            long_field(ui, cx, "after", tr("After the scene"), hint, 1, |b| &mut b.node_mut(id).after);
+        });
     } else {
         widgets::section(ui, &t, tr("Status"));
         status(ui, cx, id);
-    }
-    labels(ui, cx, id);
-    keywords(ui, cx, id, words);
-    if scene {
-        widgets::section(ui, &t, tr("Before the scene"));
-        long_field(ui, cx, "before", tr("Before the scene"), tr("How things stand when it starts"), 1, |b| {
-            &mut b.node_mut(id).before
-        });
-        widgets::section(ui, &t, tr("After the scene"));
-        long_field(ui, cx, "after", tr("After the scene"), tr("What has changed"), 1, |b| {
-            &mut b.node_mut(id).after
+        let threads = summary::threads(cx.book, id);
+        group::show(ui, &t, "labels", tr("Labels and keywords"), true, &threads, |ui| {
+            labels(ui, cx, id);
+            keywords(ui, cx, id, words);
         });
     }
-    goal(ui, cx, id);
-    include(ui, cx, id);
+    let written = cx.counts.words(cx.book, id);
+    let length = summary::length(cx.book, id, written);
+    group::show(ui, &t, "length", tr("Goal and export"), false, &length, |ui| {
+        goal(ui, cx, id);
+        include(ui, cx, id);
+    });
 }
 
 fn include(ui: &mut Ui, cx: &mut Cx, id: NodeId) {

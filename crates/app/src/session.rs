@@ -14,6 +14,9 @@ const PAUSE: f64 = 2.0;
 const LONGEST: f64 = 10.0;
 /// Seconds until a failed save is tried again.
 const RETRY: f64 = 10.0;
+/// Seconds after which a save that brings no answer counts as failed. A disk that is asleep or a
+/// lost network drive can keep a program waiting for minutes, and she must know.
+const SILENCE: f64 = 20.0;
 
 /// Changes that count as writing, by their name in the undo history. Everything else, such as
 /// import, paste, restored versions and moved or deleted scenes, moves words but writes none.
@@ -38,6 +41,10 @@ pub struct Session {
     /// Why the last backup failed.
     pub backup_problem: Option<String>,
     timer: Timer,
+    /// Since when a save has brought no answer.
+    waiting: Option<f64>,
+    /// The saver does not answer.
+    silent: bool,
     /// Words of the book and the revision they were counted at.
     words: usize,
     counted: u64,
@@ -102,6 +109,8 @@ impl Session {
             problem: None,
             backup_problem: None,
             timer: Timer::default(),
+            waiting: None,
+            silent: false,
             counted: 0,
             minute: String::new(),
         }
@@ -131,6 +140,7 @@ impl Session {
     pub fn tick(&mut self, now: f64) -> News {
         let mut news = News::default();
         while let Some(done) = self.saver.as_ref().and_then(Saver::poll) {
+            (self.waiting, self.silent) = (None, false);
             match done.result {
                 Ok(()) => {
                     self.saved = self.saved.max(done.revision);
@@ -148,6 +158,15 @@ impl Session {
             news.no_backup |= done.backup_error.is_some() && self.backup_problem.is_none();
             self.backup_problem = done.backup_error;
         }
+        let answered = self.problem.is_some() && !self.silent;
+        if self.saver.is_none() || self.saved >= self.timer.asked || answered {
+            self.waiting = None;
+        } else if now - *self.waiting.get_or_insert(now) >= SILENCE {
+            // She is told once, and again if she tries again.
+            self.waiting = Some(f64::INFINITY);
+            self.problem = Some(StoreError::Io(std::io::ErrorKind::TimedOut.into()));
+            (self.silent, news.failed) = (true, true);
+        }
         self.timer.look(self.revision, now);
         if self.next_save(now).is_some_and(|wait| wait <= 0.0) {
             self.save(false);
@@ -157,6 +176,22 @@ impl Session {
     /// Seconds until the next save, if one is planned.
     pub fn next_save(&self, now: f64) -> Option<f64> {
         self.saver.as_ref().and_then(|_| self.timer.wait(now))
+    }
+    /// Seconds until the app should look again.
+    pub fn next_look(&self, now: f64) -> Option<f64> {
+        let answer = self.waiting.filter(|since| since.is_finite()).map(|since| since + SILENCE - now);
+        let times = [self.next_save(now), answer].into_iter().flatten();
+        times.min_by(f64::total_cmp)
+    }
+    /// Whether the last save has brought no answer.
+    pub fn is_silent(&self) -> bool {
+        self.silent
+    }
+    /// Gives up a saver that does not answer; to end it properly would wait for the disk.
+    pub fn let_go(&mut self) {
+        if std::mem::take(&mut self.silent) {
+            std::mem::forget(self.saver.take());
+        }
     }
     /// Saves without waiting, unless that is happening already or there is nothing to save.
     pub fn save_now(&mut self) {
@@ -173,6 +208,7 @@ impl Session {
         self.timer.seen = self.revision;
         self.timer.asked = self.revision;
         self.timer.retry = None;
+        self.waiting = None;
         if over {
             saver.save_over(self.book.clone(), self.revision);
         } else {
@@ -194,7 +230,9 @@ impl Session {
     }
     /// Goes on in another file that holds the book as it was at `revision`.
     pub fn move_to(&mut self, path: PathBuf, saver: Saver, revision: u64) {
+        self.let_go();
         (self.path, self.saver) = (Some(path), Some(saver));
+        self.waiting = None;
         (self.saved, self.timer.asked) = (revision, revision);
         (self.problem, self.timer.retry) = (None, None);
     }

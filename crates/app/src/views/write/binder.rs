@@ -20,6 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const ROW: f32 = 30.0;
 const INDENT: f32 = 16.0;
+/// Width of a button that is only an icon.
+const TOOL: f32 = 30.0;
 
 #[derive(Default)]
 pub struct Binder {
@@ -55,24 +57,50 @@ impl Binder {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, rows: &[Row]) {
         let t = cx.theme;
         widgets::search(ui, &t, tr("Search titles"), tr("Search titles"), &mut self.query);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.spacing_mut().button_padding.x = 7.0;
-            for (kind, label, name, shortcut) in [
-                (NodeKind::Scene, tr("Scene"), tr("New scene"), Some(NEW_SCENE)),
-                (NodeKind::Chapter, tr("Chapter"), tr("New chapter"), Some(NEW_CHAPTER)),
-                (NodeKind::Part, tr("Part"), tr("New part"), None),
-            ] {
-                if widgets::quiet_named(ui, &t, icons::PLUS, label, name, shortcut).clicked() {
-                    self.added |= add(cx, cx.nav.node, kind);
-                }
-            }
-        });
+        self.adding(ui, cx);
 
         let shown = self.shown(cx, rows);
         let trash = self.trash_panel(ui, cx);
         self.list(ui, cx, rows, &shown, trash);
         self.ask(ui.ctx(), cx);
+    }
+
+    /// What can be added, and the way in for a manuscript. In a narrow binder the last ones are
+    /// only icons.
+    fn adding(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let t = cx.theme;
+        let kinds = [
+            (NodeKind::Scene, icons::FILE_PLUS, tr("Scene"), tr("New scene"), Some(NEW_SCENE)),
+            (NodeKind::Chapter, icons::BOOKMARK, tr("Chapter"), tr("New chapter"), Some(NEW_CHAPTER)),
+            (NodeKind::Part, icons::LAYERS, tr("Part"), tr("New part"), None),
+        ];
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().button_padding.x = 6.0;
+            let wide = kinds.map(|k| {
+                let label = widgets::text(format!("{}  {}", icons::PLUS, k.2), 13.0, 500.0, t.text);
+                widgets::line(ui, label, 200.0).size().x + 13.0
+            });
+            let room = ui.available_width() - TOOL;
+            let fits = |n: &usize| wide[..*n].iter().sum::<f32>() + (3 - n) as f32 * TOOL <= room;
+            let named = (0..=3).rev().find(fits).unwrap_or(0);
+            for (i, (kind, icon, label, name, shortcut)) in kinds.into_iter().enumerate() {
+                let r = if i < named {
+                    widgets::quiet_named(ui, &t, icons::PLUS, label, name, shortcut)
+                } else {
+                    widgets::tool(ui, &t, icon, name, shortcut, false)
+                };
+                if r.clicked() {
+                    self.added |= add(cx, cx.nav.node, kind);
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let name = tr("Import a manuscript or table…");
+                if widgets::tool(ui, &t, icons::IMPORT, name, None, false).clicked() {
+                    cx.commands.push(Command::Import);
+                }
+            });
+        });
     }
 
     fn shown(&mut self, cx: &Cx, rows: &[Row]) -> Vec<Row> {
@@ -425,7 +453,7 @@ impl Binder {
         }
     }
 
-    fn finish_rename(&mut self, cx: &mut Cx) {
+    pub fn finish_rename(&mut self, cx: &mut Cx) {
         let Some(r) = self.rename.take() else { return };
         let title = r.title.trim();
         if cx.book.get(r.id).is_some() && cx.book.title_of(r.id) != title {

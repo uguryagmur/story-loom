@@ -6,61 +6,126 @@ use crate::{clock, cx::Cx, i18n::tr, widgets};
 use eframe::egui::*;
 use loom_core::{Language, NodeKind};
 
+/// Between two things, and between the left and the right half.
+const GAP: f32 = 16.0;
+const MIDDLE: f32 = 24.0;
+const HEIGHT: f32 = 20.0;
+
+/// Something in the line. What has a low rank stays when it gets narrow.
+struct Item {
+    rank: u8,
+    shown: Shown,
+    hint: String,
+}
+enum Shown {
+    Text(String),
+    Part(f32),
+}
+
 /// `all` are the words of all books.
 pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) {
+    let (left, right) = (lengths(cx, rows, all), today(cx));
     let t = cx.theme;
-    let series = cx.book.is_series();
-    let room = ui.available_width();
-    let wide = room > if series { 760.0 } else { 540.0 };
-    let quiet = |s: String| widgets::text(s, 12.0, 450.0, t.muted);
-    let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
-    ui.horizontal(|ui| {
-        ui.set_min_height(20.0);
-        ui.spacing_mut().item_spacing.x = 14.0;
-        if let Some(i) = selected.filter(|i| rows[*i].kind == NodeKind::Scene) {
-            let n = cx.counts.words(cx.book, rows[i].id);
-            ui.label(quiet(format!("{} {}", tr("Scene"), widgets::number(n))));
-        }
-        let chapter = selected.and_then(|i| tree::around(rows, i, NodeKind::Chapter));
-        if let Some(i) = chapter.filter(|_| wide) {
-            let n = cx.counts.words(cx.book, rows[i].id);
-            ui.label(quiet(format!("{} {}", tr("Chapter"), widgets::number(n))));
-        }
-        let volume = cx.volume();
-        let length = Length::of(cx, volume);
-        ui.label(quiet(format!("{} {}", tr("Book"), length.spoken())));
-        if let Some(part) = length.part().filter(|_| room > 600.0) {
-            widgets::progress(ui, &t, part, 64.0);
-        }
-        if series {
-            ui.label(quiet(format!("{} {}", tr("All books"), widgets::number(all)))).on_hover_text(format!(
-                "{}: {}",
-                tr("The whole series"),
-                count(all)
-            ));
-        }
+    let line = |i: &Item| match &i.shown {
+        Shown::Text(s) => Some(widgets::line(ui, widgets::text(s, 12.0, 450.0, t.muted), 400.0)),
+        Shown::Part(_) => None,
+    };
+    let measure = |items: Vec<Item>| -> Vec<_> { items.into_iter().map(|i| (line(&i), i)).collect() };
+    let (left, right) = (measure(left), measure(right));
+    let width = |g: &Option<std::sync::Arc<Galley>>| g.as_ref().map_or(64.0, |g| g.size().x) + GAP;
 
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if wide {
-                let language = match cx.book.language {
-                    Language::Turkish => "Türkçe",
-                    Language::EnglishUs => "English (US)",
-                    Language::EnglishUk => "English (UK)",
-                };
-                ui.label(quiet(language.into()));
+    // Everything up to the last rank for which there is room.
+    let room = ui.available_width() - MIDDLE + 2.0 * GAP;
+    let mut wanted: Vec<_> = left.iter().chain(&right).map(|(g, i)| (i.rank, width(g))).collect();
+    wanted.sort_by_key(|w| w.0);
+    let mut used = 0.0;
+    let fits = |(_, width): &&(u8, f32)| {
+        used += width;
+        used <= room
+    };
+    let last = wanted.iter().take_while(fits).last().map_or(0, |w| w.0);
+
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+    let mut place = |x: f32, (g, i): (Option<std::sync::Arc<Galley>>, Item)| {
+        let width = width(&g) - GAP;
+        let at = Rect::from_min_size(pos2(x, rect.top()), vec2(width, HEIGHT));
+        match i.shown {
+            Shown::Part(part) => {
+                ui.scope_builder(UiBuilder::new().max_rect(at.with_min_y(rect.center().y - 3.0)), |ui| {
+                    widgets::progress(ui, &t, part, width);
+                });
             }
-            let written = cx.book.days.get(&clock::today()).map_or(0, |d| d.net.max(0)) as usize;
-            match cx.book.goals.daily_words.filter(|g| *g > 0) {
-                Some(goal) => {
-                    if !series || wide {
-                        widgets::progress(ui, &t, written as f32 / goal as f32, 64.0);
-                    }
-                    let goal = widgets::number(goal as usize);
-                    let of = format!("{} {} {} {goal}", tr("Today"), widgets::number(written), tr("of"));
-                    ui.label(quiet(of));
+            Shown::Text(text) => {
+                if let Some(g) = g {
+                    widgets::paint_line(ui, x, rect.center().y, g);
                 }
-                None => _ = ui.label(quiet(format!("{} {}", tr("Today"), widgets::number(written)))),
+                let r = ui.interact(at, ui.scope_id().with(i.rank), Sense::hover());
+                r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+                if !i.hint.is_empty() {
+                    r.on_hover_text(i.hint);
+                }
             }
-        });
-    });
+        }
+        width
+    };
+    let mut x = rect.left();
+    for item in left.into_iter().filter(|(_, i)| i.rank <= last) {
+        x += place(x, item) + GAP;
+    }
+    let right: Vec<_> = right.into_iter().filter(|(_, i)| i.rank <= last).collect();
+    let mut x = rect.right() + GAP - right.iter().map(|(g, _)| width(g)).sum::<f32>();
+    for item in right {
+        x += place(x, item) + GAP;
+    }
+}
+
+fn text(rank: u8, name: &str, value: &str, hint: String) -> Item {
+    Item { rank, shown: Shown::Text(format!("{name} {value}")), hint }
+}
+
+/// Scene, chapter, book and series.
+fn lengths(cx: &mut Cx, rows: &[Row], all: usize) -> Vec<Item> {
+    let mut out = vec![];
+    let selected = cx.nav.node.and_then(|id| tree::find(rows, id));
+    let scene = selected.filter(|i| rows[*i].kind == NodeKind::Scene);
+    let chapter = selected.and_then(|i| tree::around(rows, i, NodeKind::Chapter));
+    for (rank, at, name) in [(0, scene, tr("Scene")), (5, chapter, tr("Chapter"))] {
+        if let Some(i) = at {
+            let n = widgets::number(cx.counts.words(cx.book, rows[i].id));
+            let title = tree::name(cx.book, rows[i].id, rows[i].number);
+            out.push(text(rank, name, &n, title));
+        }
+    }
+    let volume = cx.volume();
+    let length = Length::of(cx, volume);
+    let title = tree::name(cx.book, volume, None);
+    out.push(text(2, tr("Book"), &length.spoken(), title));
+    if let Some(part) = length.part() {
+        out.push(Item { rank: 3, shown: Shown::Part(part), hint: String::new() });
+    }
+    if cx.book.is_series() {
+        let hint = format!("{}: {}", tr("The whole series"), count(all));
+        out.push(text(4, tr("All books"), &widgets::number(all), hint));
+    }
+    out
+}
+
+/// The words of today, the goal and the language.
+fn today(cx: &Cx) -> Vec<Item> {
+    let written = cx.book.days.get(&clock::today()).map_or(0, |d| d.net.max(0)) as usize;
+    let mut out = vec![];
+    let language = match cx.book.language {
+        Language::Turkish => "Türkçe",
+        Language::EnglishUs => "English (US)",
+        Language::EnglishUk => "English (UK)",
+    };
+    out.push(Item { rank: 7, shown: Shown::Text(language.into()), hint: String::new() });
+    let mut value = widgets::number(written);
+    if let Some(goal) = cx.book.goals.daily_words.filter(|g| *g > 0) {
+        value = format!("{value} {} {}", tr("of"), widgets::number(goal as usize));
+        let part = written as f32 / goal as f32;
+        out.push(Item { rank: 6, shown: Shown::Part(part), hint: String::new() });
+    }
+    out.push(text(1, tr("Today"), &value, tr("Words written today").into()));
+    out
 }
