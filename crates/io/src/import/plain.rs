@@ -192,7 +192,7 @@ impl Markdown {
                 self.end_para();
                 return;
             }
-        } else if let Some((kind, rest)) = list_item(words) {
+        } else if let Some((kind, rest)) = list_item(words, self.in_numbers()) {
             // A number that only happens to start a line does not begin a list.
             if self.para.is_empty() || self.kind != ParaKind::Body || kind == ParaKind::Bullet {
                 self.end_para();
@@ -210,6 +210,15 @@ impl Markdown {
             self.end_para();
             self.kind = kind;
         }
+    }
+
+    /// Whether the paragraph above is an item of a numbered list.
+    fn in_numbers(&self) -> bool {
+        if !self.para.is_empty() {
+            return self.kind == ParaKind::Numbered;
+        }
+        let last = self.out.iter().rfind(|l| !l.para.text.is_empty() || l.para.is_block());
+        last.is_some_and(|l| l.para.kind == ParaKind::Numbered)
     }
 
     fn end_para(&mut self) {
@@ -232,14 +241,18 @@ fn is_underline(s: &str) -> bool {
     s.len() > 1 && (s.bytes().all(|b| b == b'=') || s.bytes().all(|b| b == b'-'))
 }
 
-fn list_item(s: &str) -> Option<(ParaKind, &str)> {
+/// The kind of a list and the text after its sign. `goes_on`: the item above has a number.
+fn list_item(s: &str, goes_on: bool) -> Option<(ParaKind, &str)> {
     if let Some(rest) = s.strip_prefix(['-', '*', '+']) {
         return rest.starts_with([' ', '\t']).then(|| (ParaKind::Bullet, rest.trim_start()));
     }
     let digits = s.bytes().take_while(u8::is_ascii_digit).count();
     let rest = s[digits..].strip_prefix(['.', ')'])?;
-    // "3. Bölüm" is a heading, and a lone "3." a number.
-    let is_item = (1..=9).contains(&digits) && rest.starts_with([' ', '\t']) && words::heading(s).is_none();
+    // "3. Bölüm" is a heading, a lone "3." a number, and "1984. yılında" a sentence.
+    let is_item = (1..=9).contains(&digits)
+        && rest.starts_with([' ', '\t'])
+        && (goes_on || &s[..digits] == "1")
+        && words::heading(s).is_none();
     is_item.then(|| (ParaKind::Numbered, rest.trim_start()))
 }
 
@@ -291,8 +304,12 @@ fn inline(source: &str, para: &mut Para) -> usize {
             text.push_str(code);
             len
         } else if c == '<'
-            && let Some(len) = tag(rest)
+            && let Some((parts, len)) = tag(rest)
         {
+            let apart = text.chars().next_back().unwrap_or(before).is_whitespace();
+            if parts && !apart && !rest[len..].starts_with(char::is_whitespace) {
+                text.push(' ');
+            }
             len
         } else if c == '&'
             && let Some((sign, len)) = entity(rest)
@@ -382,7 +399,8 @@ fn emphasise(mut pieces: Vec<Piece>, para: &mut Para) {
     }
 }
 
-/// Lengths of `label` and `](address)` if `s` starts with a link.
+/// Lengths of `label` and `](address)` if `s` starts with a link. An address has no spaces, except
+/// before a title in quotation marks; anything else are words in brackets.
 fn link(s: &str) -> Option<(usize, usize)> {
     let label = s.strip_prefix('[')?;
     let mut depth = 1;
@@ -393,7 +411,13 @@ fn link(s: &str) -> Option<(usize, usize)> {
     let close = close.0;
     let address = label[close..].strip_prefix("](")?;
     let end = address.char_indices().take(2000).find(|(_, c)| *c == ')')?.0;
-    Some((close, end + 3))
+    let first = address[..end].trim();
+    let rest = match first.strip_prefix('<') {
+        Some(inner) => inner.split_once('>')?.1,
+        None => first.split_once(char::is_whitespace).map_or("", |a| a.1),
+    };
+    let is_address = rest.is_empty() || rest.trim_start().starts_with(['"', '\'']);
+    is_address.then_some((close, end + 3))
 }
 /// Text between backticks and the length with them.
 fn code(s: &str) -> Option<(&str, usize)> {
@@ -401,13 +425,20 @@ fn code(s: &str) -> Option<(&str, usize)> {
     let end = s[ticks..].find(&s[..ticks]).filter(|e| *e > 0)?;
     Some((&s[ticks..ticks + end], end + 2 * ticks))
 }
-/// Length of an HTML tag for formatting. Its text stays.
-fn tag(s: &str) -> Option<usize> {
+/// Length of an HTML tag for formatting, and whether it parts two words. Its text stays.
+fn tag(s: &str) -> Option<(bool, usize)> {
     let end = s.char_indices().take(100).find(|(_, c)| *c == '>')?.0;
-    let name = s[1..end].trim_matches('/').split([' ', '/']).next()?.to_ascii_lowercase();
+    let inner = s[1..end].trim_matches('/');
+    let (name, settings) = inner.split_once([' ', '/']).unwrap_or((inner, ""));
+    // "<I think so>" are words of the author.
+    if !settings.trim().is_empty() && !settings.contains('=') {
+        return None;
+    }
+    let name = name.to_ascii_lowercase();
     let known =
         ["b", "i", "u", "em", "strong", "s", "del", "ins", "sub", "sup", "span", "br", "p", "div", "center"];
-    known.contains(&name.as_str()).then_some(end + 1)
+    let parts = matches!(name.as_str(), "br" | "p" | "div");
+    known.contains(&name.as_str()).then_some((parts, end + 1))
 }
 fn entity(s: &str) -> Option<(&'static str, usize)> {
     [("&nbsp;", "\u{a0}"), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\"")]
@@ -460,6 +491,31 @@ mod tests {
         ] {
             assert_eq!(marked(source), want, "{source}");
         }
+    }
+
+    #[test]
+    fn tags_and_links_take_no_words_with_them() {
+        for (source, want) in [
+            ("He said<br>nothing", "He said nothing"),
+            ("one<br/> two <br />three", "one two three"),
+            ("<p>one</p><p>two</p>", "one two"),
+            ("<div align=\"center\">one</div>two", "one two"),
+            ("un<b>believ</b>able", "unbelievable"),
+            ("<I think she knows> he said", "<I think she knows> he said"),
+            ("<b and c>", "<b and c>"),
+            ("[He sat](and said no more) x", "[He sat](and said no more) x"),
+            ("[a](x.y \"title\") [b](<x y>)", "a b"),
+        ] {
+            let mut p = Para::default();
+            inline(source, &mut p);
+            assert_eq!(p.text.trim(), want, "{source}");
+        }
+    }
+
+    #[test]
+    fn a_number_that_starts_a_sentence_stays() {
+        let m = read_markdown("1984. yılında geldi.\n\n3. gün gitti.\n\n1. Su\n2. Ekmek\n\n3. Tuz\n\nSon.");
+        assert_eq!(plain(&m), [["1984. yılında geldi.\n3. gün gitti.\nSu\nEkmek\nTuz\nSon."]]);
     }
 
     #[test]

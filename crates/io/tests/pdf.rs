@@ -192,29 +192,66 @@ fn varied(mut book: Book) -> Book {
     book
 }
 
-#[test]
-fn every_word_is_printed_in_order() {
-    for language in [Language::Turkish, Language::EnglishUs] {
-        let book = long(language, 6000);
-        let bytes = pdf(&book, book.first(), &PdfOptions::default()).unwrap();
-        let Some(pages) = read(&format!("order-{language:?}.pdf"), &bytes, "-raw") else { return };
-        // Without running heads and page numbers.
-        let mut got = String::new();
-        for page in &pages {
-            let mut lines: Vec<&str> = page.lines().filter(|l| !l.trim().is_empty()).collect();
-            if lines.last().is_some_and(|l| l.trim().parse::<u32>().is_ok()) {
-                lines.pop();
-            }
-            if lines.first().is_some_and(|l| matches!(l.trim(), "Author" | "Long" | "AUTHOR" | "LONG")) {
-                lines.remove(0);
-            }
-            got.push_str(&squeezed(&lines.concat()));
+/// Paragraphs with places where a line may not end, and formats that change inside words.
+fn awkward(source: &str) -> Vec<Para> {
+    let style = |n: usize| Format { style: Style(n as u8), ..Format::default() };
+    let mut out = vec![];
+    for (i, line) in source.lines().filter(|l| l.len() > 40).enumerate() {
+        out.push(Para::plain(line.replace(' ', "\u{a0}")));
+        // The first words, a little longer every time, up to more than one line.
+        let words: Vec<&str> = line.split(' ').take(4 + i % 12).collect();
+        out.push(Para::plain(format!("{} —", words.join("\u{a0}"))));
+        let mut pieces = Para::default();
+        for (n, c) in line.chars().enumerate() {
+            pieces.push(&c.to_string(), style(n / (1 + i % 5) % 16));
         }
-        let text: String = book.scenes().iter().map(|s| squeezed(&book.node(*s).text.plain())).collect();
-        for (i, chunk) in text.chars().collect::<Vec<_>>().chunks(200).enumerate() {
-            let chunk: String = chunk.iter().collect();
-            let half: String = chunk.chars().take(100).collect();
-            assert!(got.contains(&chunk) || got.contains(&half), "{language:?} {i}: {chunk}");
+        out.push(pieces);
+        let mut glued = Para::default();
+        for (n, word) in words.iter().enumerate() {
+            glued.push(word, style(n % 3));
+        }
+        out.push(glued);
+    }
+    out
+}
+
+/// The whole text of the PDF is the whole text of the book, letter by letter.
+#[test]
+fn every_word_is_printed_once_and_in_order() {
+    let options = [
+        PdfOptions::default(),
+        PdfOptions { paper: PaperSize::ALL[3], theme: PdfTheme::Modern, font_size: 12.5 },
+    ];
+    for (language, source, chapter) in
+        [(Language::Turkish, TURKISH, "Bölüm"), (Language::EnglishUs, ENGLISH, "Chapter")]
+    {
+        let mut book = long(language, 6000);
+        let last = *book.scenes().last().unwrap();
+        book.node_mut(last).text = awkward(source).into();
+        let first = book.first();
+        let matter = &mut book.volume_mut(first).matter;
+        (matter.title_page, matter.contents) = (false, false);
+        let mut text = String::new();
+        for (i, s) in book.scenes().iter().enumerate() {
+            text += &format!("{chapter} {} Again {} ", i + 1, book.node(*s).text.plain());
+        }
+        for (n, options) in options.iter().enumerate() {
+            let bytes = pdf(&book, first, options).unwrap();
+            let Some(pages) = read(&format!("order-{language:?}-{n}.pdf"), &bytes, "-raw") else { return };
+            // Without running heads and page numbers.
+            let mut got = String::new();
+            for page in &pages {
+                let mut lines: Vec<&str> = page.lines().filter(|l| !l.trim().is_empty()).collect();
+                lines.pop_if(|l| matches!(l.trim(), "Author" | "Long"));
+                lines.pop_if(|l| l.trim().parse::<u32>().is_ok());
+                got.push_str(&squeezed(&lines.concat()));
+            }
+            let (got, text): (Vec<char>, Vec<char>) =
+                (got.chars().collect(), squeezed(&text).chars().collect());
+            let same = got.iter().zip(&text).take_while(|(a, b)| a == b).count();
+            let near =
+                |s: &[char]| s[same.saturating_sub(40)..s.len().min(same + 40)].iter().collect::<String>();
+            assert!(got == text, "{language:?} {n}: {} is printed as {}", near(&text), near(&got));
         }
     }
 }

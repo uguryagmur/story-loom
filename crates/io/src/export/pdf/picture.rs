@@ -8,10 +8,14 @@ use krilla::image::Image;
 use loom_core::Asset;
 use std::io::Cursor;
 
+/// Bytes of the largest picture that is unpacked: a photo of 130 megapixels, or a page of
+/// A4 at 1000 dpi in colour.
+const MOST: u64 = 400_000_000;
+
 /// Photos keep their original data. Turned photos are turned upright, and see-through images get
 /// a white background, because printers reject transparency.
 pub fn load(asset: &Asset) -> Result<Image, IoError> {
-    read(asset).map_err(|why| IoError::Failed(format!("the image “{}” cannot be read: {why}", asset.name)))
+    read(asset).map_err(|why| IoError::Failed(format!("the image “{}” cannot be printed: {why}", asset.name)))
 }
 
 fn read(asset: &Asset) -> Result<Image, String> {
@@ -20,6 +24,10 @@ fn read(asset: &Asset) -> Result<Image, String> {
     let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let jpeg = reader.format() == Some(ImageFormat::Jpeg);
     let mut decoder = reader.into_decoder().map_err(text)?;
+    if decoder.total_bytes() > MOST {
+        let (width, height) = decoder.dimensions();
+        return Err(format!("{width} × {height} pixels are too many; please use a smaller copy"));
+    }
     let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut picture = DynamicImage::from_decoder(decoder).map_err(text)?;
     if turn == Orientation::NoTransforms && !picture.color().has_alpha() {
@@ -77,6 +85,26 @@ mod tests {
         let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
         a.bytes = [&a.bytes[..2], exif, &a.bytes[2..]].concat().into();
         assert_eq!(load(&a).unwrap().size(), (20, 30));
+    }
+
+    #[test]
+    fn a_picture_too_large_to_print_is_named() {
+        let mut a = asset(&DynamicImage::new_rgb8(1, 1), ImageFormat::Png);
+        a.name = "map.png".into();
+        let mut bytes = a.bytes.to_vec();
+        // Width, height and the check sum of the first block.
+        bytes[16..24].copy_from_slice(&[0, 0, 0x9c, 0x40, 0, 0, 0x9c, 0x40]);
+        let sum = crc(&bytes[12..29]);
+        bytes[29..33].copy_from_slice(&sum.to_be_bytes());
+        a.bytes = bytes.into();
+        let error = load(&a).unwrap_err().to_string();
+        assert!(error.contains("map.png") && error.contains("40000 × 40000"), "{error}");
+    }
+
+    fn crc(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0, |sum, b| {
+            (0..8).fold(sum ^ u32::from(*b), |s, _| (s >> 1) ^ if s & 1 == 1 { 0xedb8_8320 } else { 0 })
+        })
     }
 
     #[test]

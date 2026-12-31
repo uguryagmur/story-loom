@@ -166,3 +166,104 @@ fn a_comment_on_a_heading_moves_to_the_text() {
     assert_eq!((p.text.as_str(), p.marks[0].end), ("First words.", 5));
     assert_eq!(p.marks[0].format.comment, Some(CommentId(0)));
 }
+
+/// Lines that begin like a heading but whose first words belong to the sentence or the name.
+const NO_NUMBERS: [&str; 14] = [
+    "Kitap bir kenarda duruyordu.",
+    "Birinci kitap masadaydı.",
+    "İkinci kısım zordu!",
+    "Yirmi üçüncü bölüm onun en sevdiği bölümdü.",
+    "Üçüncü Bölüm, dedi Elif.",
+    "Bölüm 3, Elif’in en sevdiği yerdi.",
+    "Kitap 3. rafta duruyordu.",
+    "Kısım iki en uzun olanıydı…",
+    "— Birinci bölüm, dedi.",
+    "— Bölüm 3",
+    "Part one of the plan was simple.",
+    "Part I Remember",
+    "Chapter One was about Ada.",
+    "Book two, the red one, was gone.",
+];
+
+#[test]
+fn a_sentence_at_the_top_of_a_page_stays_whole() {
+    for line in NO_NUMBERS {
+        let got = shape(vec![text("a"), page(text(line)), text("b")]);
+        assert!(got.contains(line), "{line}: {got}");
+        if line.ends_with(['.', '!', '…']) {
+            assert_eq!(got, format!("[a|{line} b]"));
+        }
+    }
+    assert_eq!(shape(vec![text("a"), page(text("Bölüm 3 Deniz")), text("b")]), "Bölüm 3 Deniz[a|b]");
+}
+
+#[test]
+fn a_heading_that_is_a_sentence_or_a_name_keeps_all_its_words() {
+    for line in NO_NUMBERS.into_iter().chain(["I, Claudius", "Bir, iki, üç", "One, two, three"]) {
+        for heading in [styled(1, line), centred(line), page(centred(line))] {
+            let got = shape(vec![heading, text("b"), centred("2. x"), text("c")]);
+            assert!(got.contains(line), "{line}: {got}");
+        }
+    }
+}
+
+#[test]
+fn clean_headings_lose_only_their_number() {
+    for (line, title) in [
+        ("Chapter 3", ""),
+        ("Chapter Three.", ""),
+        ("Bölüm 3", ""),
+        ("BÖLÜM ÜÇ", ""),
+        ("3. Bölüm", ""),
+        ("- Bölüm 7 -", ""),
+        ("Birinci Bölüm", ""),
+        ("Birinci bölüm.", ""),
+        ("Yirmi Üçüncü Bölüm", ""),
+        ("Yirmi Üçüncü Bölüm: Kış Bitti mi?", "Kış Bitti mi?"),
+        ("On İkinci Bölüm - Kış Bitti mi?", "Kış Bitti mi?"),
+        ("BÖLÜM 3 – KİM GELDİ?", "KİM GELDİ?"),
+        ("Chapter 3: He said no.", "He said no."),
+    ] {
+        for heading in [styled(1, line), page(text(line)), centred(line)] {
+            assert_eq!(shape(vec![heading, text("b")]), format!("{title}[b]"), "{line}");
+        }
+    }
+    for (line, title) in [
+        ("Kısım II: Dönüş", "Dönüş"),
+        ("KISIM II", ""),
+        ("İkinci Kısım", ""),
+        ("Kitap Bir – Deniz", "Deniz"),
+        ("Birinci Kitap", ""),
+    ] {
+        for heading in [styled(1, line), page(text(line)), centred(line)] {
+            assert_eq!(shape(vec![heading, text("b")]), format!("{title}/[b]"), "{line}");
+        }
+    }
+}
+
+#[test]
+fn parts_stand_before_their_pages() {
+    let long = "word ".repeat(40);
+    let long = long.trim();
+    let lines = vec![
+        text("Birinci Kısım"),
+        page(text(long)),
+        page(text(long)),
+        page(text("İkinci Kısım")),
+        page(text(long)),
+    ];
+    assert_eq!(shape(lines), format!("/[{long}] [{long}] /[{long}]"));
+}
+
+#[test]
+fn endless_headings_are_quick() {
+    let m = split((0..200_000).map(|_| text("Chapter 1")).collect());
+    assert!(m.word_count() > 0);
+    let threes = (0..150_000).map(|i| if i % 4 == 3 { text("x") } else { text(&format!("Chapter 1: {i}")) });
+    split(threes.collect());
+    let bold = |i: usize| match i % 4 {
+        3 => text("x"),
+        _ => centred("a"),
+    };
+    split((0..200_000).map(bold).collect());
+}
