@@ -2,7 +2,7 @@
 
 Each release takes its notes from its section here. A paragraph is one line, because GitHub shows every line break in them.
 
-## Next
+## 0.2.0
 
 **Characters and places from the text.** After importing a manuscript, or whenever you like from **World**, StoryLoom reads your text and shows the characters and places it finds, with facts such as age or family, each with the sentence that shows it. You take out what is wrong and add the rest in one step. New names are found in Turkish and English; names that already have a page are found in every language. It works by fixed rules on your computer, without artificial intelligence.
 
