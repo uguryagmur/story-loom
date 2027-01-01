@@ -129,6 +129,30 @@ fn a_map_is_not_turned_round() {
     assert!(places[0].x < 0.0 && places[1].x < 0.0, "west stays at the left: {places:?}");
 }
 
+/// A road goes where the hand goes, and west stays west in the book.
+#[test]
+fn a_road_is_drawn_where_the_hand_goes() {
+    let ways = [Language::EnglishUs, Language::Arabic].map(|menus| {
+        let mut h = open(menus, Book::new("", "", Language::EnglishUs), View::Map);
+        click(&mut h, Role::Button, tr("Draw a map"));
+        click(&mut h, Role::SearchInput, tr("Search drawings"));
+        write(&mut h, tr("Roads and borders"));
+        click(&mut h, Role::Button, &format!("{} 1", tr("Roads and borders")));
+        let middle = h.get_by_role(Role::Canvas).rect().center();
+        drag(&mut h, middle - vec2(150.0, 60.0), middle + vec2(120.0, 40.0));
+        let road = book(&h).maps[0].pieces[0].clone();
+        let (first, last) = (road.way[0], road.way[road.way.len() - 1]);
+        assert!(first[0] < last[0] && first[1] < last[1], "{menus:?}: {road:?}");
+        // It is hit where one sees it.
+        drag(&mut h, middle + vec2(-15.0, -10.0), middle + vec2(45.0, -10.0));
+        let moved = book(&h).maps[0].pieces[0].clone();
+        assert!(moved.pos[0] > road.pos[0] + 0.02, "{menus:?}");
+        press(&mut h, Modifiers::NONE, Key::ArrowRight);
+        assert!(book(&h).maps[0].pieces[0].pos[0] > moved.pos[0], "the arrow points to the right: {menus:?}");
+        road
+    });
+    assert!((ways[0].pos[0] - ways[1].pos[0]).abs() < 0.01 && (ways[0].size - ways[1].size).abs() < 0.01);
+}
 #[test]
 fn a_menu_opens_to_the_left_and_is_hit() {
     let mut h = open(Language::Arabic, arabic_book(), View::Write);

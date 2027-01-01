@@ -8,6 +8,7 @@ mod split;
 mod status;
 mod toolbar;
 pub mod volume;
+mod zoom;
 
 use crate::{
     bidi,
@@ -75,6 +76,7 @@ pub struct WriteView {
     newest_comment: Option<CommentId>,
     write_title: bool,
     focus_bar: bool,
+    glimpse: zoom::Glimpse,
     /// The open book, to start afresh with another one.
     book: String,
     list: List,
@@ -109,6 +111,7 @@ impl Default for WriteView {
             newest_comment: None,
             write_title: false,
             focus_bar: false,
+            glimpse: zoom::Glimpse::default(),
             book: String::new(),
             list: List::default(),
         }
@@ -134,6 +137,11 @@ impl WriteView {
             };
         }
         self.keys(ui, cx);
+        self.editor.zoom_by_hand(ui, cx);
+        if let Some(split) = self.split.as_mut().filter(|s| s.text().is_some()) {
+            split.editor.zoom_by_hand(ui, cx);
+        }
+        self.glimpse.look(ui, cx);
         let List { rows, words, .. } = self.list(cx);
         self.changes.update(cx);
         self.find_place(ui.ctx(), cx, &rows);
@@ -192,10 +200,11 @@ impl WriteView {
             });
         }
         let line = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(14, 5));
-        Panel::bottom("write-status")
-            .resizable(false)
-            .frame(line)
-            .show(ui, |ui| status::ui(ui, cx, &rows, words));
+        let status = Panel::bottom("write-status").resizable(false).frame(line);
+        if status.show(ui, |ui| status::ui(ui, cx, &rows, words)).inner {
+            let second = self.split.as_mut().filter(|s| s.active && s.text().is_some());
+            second.map_or(&mut self.editor, |s| &mut s.editor).write_on();
+        }
 
         if on.binder != before.0 {
             self.toggle_binder(on.binder);
@@ -530,7 +539,8 @@ impl WriteView {
                 None => (cx.book.title_of(id).into(), tr("Untitled book").into()),
             };
             // A long title must not fill a narrow column.
-            let size = if width < 400.0 { 21.0 } else { 28.0 };
+            let size = if width < 400.0 * cx.prefs.editor.scale().min(1.0) { 21.0 } else { 28.0 };
+            let size = (size * cx.prefs.editor.scale()).min((width / 12.0).max(size));
             let r = ui
                 .push_id(id, |ui| {
                     widgets::title_input(
@@ -590,6 +600,7 @@ impl WriteView {
             200.0,
         );
         widgets::paint_line(ui, all.center().x - words.size().x / 2.0, all.bottom() - 17.0, words);
+        self.glimpse.ui(ui, &t, pos2(all.center().x, text.bottom() - 28.0));
 
         let edge = if self.focus_bar { 64.0 } else { 6.0 };
         self.focus_bar = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.y < all.top() + edge);

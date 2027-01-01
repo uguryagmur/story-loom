@@ -1,8 +1,15 @@
 //! Land in the sea, from continents down to rocks and reefs.
 
+pub(super) mod continent;
+mod continent_props;
+pub(super) mod hill;
+pub(super) mod island;
+pub(super) mod mountain;
+pub(super) mod volcano;
+
 use super::{
-    edge::{closed, rugged, within},
-    pen::{Art, Pen, Tree, shade},
+    edge::{self, closed, rugged, within},
+    pen::{self, Art, Pen, Tree, shade},
 };
 use crate::theme::Tone;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};

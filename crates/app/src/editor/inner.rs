@@ -13,7 +13,7 @@ pub struct Child {
     /// Its place was looked up in the text of this frame.
     known: bool,
     /// Where the card of a footnote was in the last frame.
-    card: Option<Rect>,
+    pub(super) card: Option<Rect>,
 }
 
 /// How the cursor wants to leave a cell or a footnote.
@@ -315,8 +315,8 @@ impl Editor {
             return;
         };
         let t = cx.theme;
-        let page = self.flow.look.map_or(CARD, |l| l.width);
-        let width = CARD.min(page + 24.0).min(screen.width() - 16.0);
+        let (page, zoom) = self.flow.look.map_or((CARD, 1.0), |l| (l.width, l.zoom));
+        let width = (CARD * zoom).min(page + 24.0).min(screen.width() - 16.0);
         let height = child.card.map_or(110.0, |c| c.height());
         let fits = |y: f32| y >= screen.top() + 4.0 && y + height <= screen.bottom() - 4.0;
         let (below, above) = (spot.bottom() + 8.0, spot.top() - 8.0 - height);

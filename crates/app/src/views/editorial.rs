@@ -4,7 +4,7 @@
 use crate::{
     app::{
         bars::{self, SaveState},
-        keys::{REDO, UNDO},
+        keys::{REDO, UNDO, ZOOM_IN, ZOOM_OUT},
     },
     cx::{Command, Cx},
     dialogs::{buttons, file_line, question},
@@ -63,7 +63,6 @@ type Spot = (usize, (Pos, Option<Part>, Pos));
 
 /// How far the name of the editor repeats across and down.
 const NAMES: Vec2 = vec2(270.0, 150.0);
-const SIZES: [f32; 2] = [12.0, 30.0];
 
 impl EditorialView {
     pub fn ui(&mut self, ui: &mut Ui, cx: &mut Cx, editor: &mut Editor, file: &File) -> Option<Wish> {
@@ -72,6 +71,7 @@ impl EditorialView {
         if let Some(scene) = place::wanted(ui.ctx()).and_then(|(at, _)| scene_of(at)) {
             cx.nav.node = Some(scene);
         }
+        editor.zoom_by_hand(ui, cx);
         let mut wish = self.bar(ui, cx, file);
         self.tools(ui, cx, editor);
         self.chapters(ui, cx, editor);
@@ -186,14 +186,15 @@ impl EditorialView {
                 if widgets::icon_button(ui, &t, kinds[now].1, tr("Change theme"), false).clicked() {
                     cx.prefs.theme = kinds[(now + 1) % 3].0;
                 }
-                let size = &mut cx.prefs.editor.size;
-                let steps =
-                    [(icons::ZOOM_IN, tr("Larger text"), 1.0), (icons::ZOOM_OUT, tr("Smaller text"), -1.0)];
-                for (icon, name, step) in steps {
-                    let to = (*size + step).clamp(SIZES[0], SIZES[1]);
-                    ui.add_enabled_ui(to != *size, |ui| {
-                        if widgets::icon_button(ui, &t, icon, name, false).clicked() {
-                            *size = to;
+                let steps = [
+                    (icons::ZOOM_IN, tr("Larger text"), ZOOM_IN, true),
+                    (icons::ZOOM_OUT, tr("Smaller text"), ZOOM_OUT, false),
+                ];
+                for (icon, name, key, larger) in steps {
+                    let prefs = &mut cx.prefs.editor;
+                    ui.add_enabled_ui(prefs.can_step(larger), |ui| {
+                        if widgets::tool(ui, &t, icon, name, Some(key), false).clicked() {
+                            prefs.step_zoom(larger);
                         }
                     });
                 }

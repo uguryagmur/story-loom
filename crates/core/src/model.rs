@@ -210,6 +210,28 @@ pub struct StoryMap {
     /// The drawings on it, from the lowest to the highest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pieces: Vec<Piece>,
+    #[serde(default, skip_serializing_if = "Water::is_none")]
+    pub water: Water,
+}
+impl StoryMap {
+    pub fn new(id: MapId, name: impl Into<String>, image: AssetId) -> Self {
+        Self { id, name: name.into(), image, pins: vec![], pieces: vec![], water: Water::None }
+    }
+}
+
+/// Where a map that is being drawn has water without a drawing of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Water {
+    #[default]
+    None,
+    /// Everywhere around the land, once there is a continent or an island.
+    AroundLand,
+    Everywhere,
+}
+impl Water {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 /// A drawing from the collection of the program, such as a mountain or an island.
@@ -227,6 +249,35 @@ pub struct Piece {
     pub turn: f32,
     #[serde(default)]
     pub flip: bool,
+    /// What the author calls it; written on the map.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The scene with which it appears on the map. `None`: it is there from the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<NodeId>,
+    /// The scene with which it is gone. `None`: it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<NodeId>,
+    /// The line of a road or border drawn by hand, around `pos`: 1 is the width of the drawing,
+    /// down as well as across.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub way: Vec<[f32; 2]>,
+}
+impl Piece {
+    pub fn new(id: PieceId, drawing: impl Into<String>, pos: [f32; 2], size: f32) -> Self {
+        Self {
+            id,
+            drawing: drawing.into(),
+            pos,
+            size,
+            turn: 0.0,
+            flip: false,
+            name: String::new(),
+            from: None,
+            until: None,
+            way: vec![],
+        }
+    }
 }
 
 /// One beat of a story structure. `at` is its place in the book, 0..1.

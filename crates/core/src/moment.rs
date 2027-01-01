@@ -68,6 +68,10 @@ impl Ends {
     pub fn position(&self, scene: NodeId) -> Option<usize> {
         self.at.get(&scene).filter(|at| at.1 == Is::Shown).map(|at| at.0)
     }
+    /// How many shown scenes come before this one, also if it is hidden or in the trash.
+    pub fn before(&self, scene: NodeId) -> Option<usize> {
+        self.at.get(&scene).map(|at| at.0)
+    }
     /// The scenes that a span covers, both ends included. For an end in the trash the nearest
     /// scene inside counts. `None` if none of the shown scenes is covered: they are all gone or
     /// hidden, or it ends before it starts in this order.
@@ -201,7 +205,14 @@ mod tests {
         let pin = |id, target, pos| Pin { id: PinId(id), target, pos };
         let pins =
             vec![pin(1, PinTarget::Place(harbour), [0.1, 0.1]), pin(2, PinTarget::Scene(s[2]), [0.9, 0.9])];
-        let map = StoryMap { id: MapId(1), name: String::new(), image: AssetId(1), pins, pieces: vec![] };
+        let map = StoryMap {
+            id: MapId(1),
+            name: String::new(),
+            image: AssetId(1),
+            pins,
+            pieces: vec![],
+            water: Default::default(),
+        };
         let (at_harbour, own) = ([0.1, 0.1], [0.9, 0.9]);
 
         let mut order = b.scenes();

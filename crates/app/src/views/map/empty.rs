@@ -16,6 +16,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::*;
+use loom_core::Water;
 
 /// Width of the example as it is painted once; it is shown smaller.
 const DETAIL: u32 = 1200;
@@ -51,7 +52,7 @@ impl MapView {
                 self.add_from_file(cx);
             }
             if widgets::quiet(ui, &t, icons::SCROLL, tr("Start with a blank parchment")).clicked() {
-                add_parchment(cx, false);
+                add_parchment(cx, Water::AroundLand);
             }
         });
         self.drop_hint(ui, cx, all);

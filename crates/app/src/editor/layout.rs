@@ -35,6 +35,8 @@ pub struct Look {
     strong: bool,
     serif: bool,
     size: f32,
+    /// How many times as large as usual the page is; `size` and `width` have it in them.
+    pub zoom: f32,
     line: f32,
     /// Width of the text column.
     pub width: f32,
@@ -53,10 +55,12 @@ impl Look {
     pub fn new(layout: Layout, p: &EditorPrefs, theme: Theme, lang: Language, width: f32, ppp: f32) -> Self {
         let notes = layout != Layout::Page;
         let inner = layout == Layout::Footnote;
+        let zoom = if layout == Layout::Notes { 1.0 } else { p.scale() };
+        let written = p.size.clamp(8.0, 60.0) * zoom;
         let (size, height) = match layout {
-            Layout::Page => (p.size.clamp(8.0, 60.0), p.line_height.clamp(1.0, 3.0)),
+            Layout::Page => (written, p.line_height.clamp(1.0, 3.0)),
             Layout::Notes => (14.0, 1.5),
-            Layout::Footnote => (p.size.clamp(8.0, 60.0) * 0.88, 1.5),
+            Layout::Footnote => (written * 0.88, 1.5),
         };
         let mut look = Self {
             theme,
@@ -65,6 +69,7 @@ impl Look {
             strong: false,
             serif: p.serif && (!notes || inner),
             size,
+            zoom,
             line: 0.0,
             width: 0.0,
             indent: p.indent && !notes,
@@ -74,7 +79,7 @@ impl Look {
             ppp,
         };
         look.line = look.px(size * height);
-        look.width = look.px(width.max(size * 4.0));
+        look.width = look.px(width.max(size / zoom * 4.0));
         look
     }
     /// A text field of the interface. Its colour is given when it is painted.
@@ -90,6 +95,7 @@ impl Look {
             strong,
             serif,
             size,
+            zoom: 1.0,
             line: 0.0,
             width: 0.0,
             indent,
@@ -107,6 +113,11 @@ impl Look {
         let line = self.px((size * 1.4).min(self.line));
         let (indent, justify) = (false, false);
         Self { notes: true, inner: true, strong, size, line, width: self.px(width), indent, justify, ..*self }
+    }
+    /// How many pixels a picture on the page needs at most. A small page uses the one of the usual
+    /// size, which also tells how large a small picture is.
+    pub fn picture_side(&self) -> u32 {
+        (self.width / self.zoom.min(1.0) * self.ppp) as u32
     }
     /// The size of the text on the page.
     pub fn text_size(&self) -> f32 {
@@ -138,9 +149,11 @@ impl Look {
     }
     /// Free space left and right of the lines.
     pub fn insets(&self, kind: ParaKind, rtl: bool) -> (f32, f32) {
+        // Large letters in a narrow window need the room themselves.
+        let ems = |ems: f32| self.px((self.size * ems).min(self.width * 0.25));
         let (start, end) = match kind {
-            ParaKind::Quote => (self.px(self.size * 1.9), self.px(self.size * 1.9)),
-            ParaKind::Bullet | ParaKind::Numbered => (self.px(self.size * 1.8), 0.0),
+            ParaKind::Quote => (ems(1.9), ems(1.9)),
+            ParaKind::Bullet | ParaKind::Numbered => (ems(1.8), 0.0),
             // The same parts of the page as in the PDF.
             ParaKind::Screen(Screen::Character) => (self.px(self.width * 0.37), 0.0),
             ParaKind::Screen(Screen::Parenthetical) => {

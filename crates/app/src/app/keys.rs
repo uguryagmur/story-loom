@@ -13,6 +13,7 @@ use eframe::egui::*;
 
 const CMD: Modifiers = Modifiers::COMMAND;
 const CMD_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+const CMD_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 const fn key(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
 }
@@ -33,6 +34,9 @@ pub const FOCUS: KeyboardShortcut = key(CMD_SHIFT, Key::F);
 pub const SETTINGS: KeyboardShortcut = key(CMD, Key::Comma);
 pub const UNDO: KeyboardShortcut = key(CMD, Key::Z);
 pub const REDO: KeyboardShortcut = key(CMD_SHIFT, Key::Z);
+/// The size of the page. Cmd + and Cmd - are for everything in the window.
+pub const ZOOM_IN: KeyboardShortcut = key(CMD_ALT, Key::Plus);
+pub const ZOOM_OUT: KeyboardShortcut = key(CMD_ALT, Key::Minus);
 const PALETTE: KeyboardShortcut = key(CMD, Key::K);
 const SAVE: KeyboardShortcut = key(CMD, Key::S);
 const OPEN: KeyboardShortcut = key(CMD, Key::O);
@@ -48,6 +52,22 @@ fn pressed(ctx: &Context, shortcut: KeyboardShortcut) -> bool {
         });
         at.map(|at| i.events.remove(at)).is_some()
     })
+}
+
+/// The steps by which the page is to become larger or smaller. On many keyboards the plus needs
+/// Shift, and without it the key is an equals sign. Takes every press, also when a held key gives
+/// several at once: egui would size the whole window with the others.
+fn zooms(ctx: &Context) -> Vec<bool> {
+    let shift = CMD_ALT.plus(Modifiers::SHIFT);
+    let larger = [ZOOM_IN, key(shift, Key::Plus), key(CMD_ALT, Key::Equals), key(shift, Key::Equals)];
+    let mut steps = vec![];
+    while larger.into_iter().any(|k| pressed(ctx, k)) {
+        steps.push(true);
+    }
+    while pressed(ctx, ZOOM_OUT) {
+        steps.push(false);
+    }
+    steps
 }
 
 impl App {
@@ -82,6 +102,9 @@ impl App {
             self.commands.push(Command::Palette);
         }
         let nav = &mut session.nav;
+        if nav.view == View::Write {
+            zooms(ctx).into_iter().for_each(|larger| self.prefs.editor.step_zoom(larger));
+        }
         if pressed(ctx, FOCUS) {
             nav.focus = !(nav.focus && nav.view == View::Write);
             nav.view = View::Write;
@@ -123,7 +146,6 @@ impl App {
 
 /// All shortcuts, in groups. Returns whether the sheet stays open.
 pub fn sheet(ctx: &Context, t: &Theme) -> bool {
-    const ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
     let mut stays = true;
     let groups: [(&str, &[(&str, KeyboardShortcut)]); 5] = [
         (
@@ -159,9 +181,11 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
             &[
                 (tr("New scene"), NEW),
                 (tr("New chapter"), key(CMD_SHIFT, Key::N)),
-                (tr("Next scene"), key(ALT, Key::ArrowDown)),
-                (tr("Previous scene"), key(ALT, Key::ArrowUp)),
+                (tr("Next scene"), key(CMD_ALT, Key::ArrowDown)),
+                (tr("Previous scene"), key(CMD_ALT, Key::ArrowUp)),
                 (tr("Focus mode"), FOCUS),
+                (tr("Larger text"), ZOOM_IN),
+                (tr("Smaller text"), ZOOM_OUT),
                 (tr("Chapters and scenes"), key(CMD, Key::Backslash)),
                 (tr("Details of the scene"), key(CMD_SHIFT, Key::I)),
             ],
@@ -180,8 +204,8 @@ pub fn sheet(ctx: &Context, t: &Theme) -> bool {
                 (tr("Bold"), key(CMD, Key::B)),
                 (tr("Italic"), key(CMD, Key::I)),
                 (tr("Underline"), key(CMD, Key::U)),
-                (tr("Heading##paragraph style"), key(ALT, Key::Num1)),
-                (tr("Body text"), key(ALT, Key::Num0)),
+                (tr("Heading##paragraph style"), key(CMD_ALT, Key::Num1)),
+                (tr("Body text"), key(CMD_ALT, Key::Num0)),
                 (tr("Footnote"), crate::editor::NOTE_KEY),
             ],
         ),

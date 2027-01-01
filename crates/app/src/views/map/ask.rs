@@ -5,9 +5,16 @@ use super::{
     camera::{Share, on_screen},
     change, sheet_name,
 };
-use crate::{cx::Cx, i18n::tr, icons, widgets};
+use crate::{
+    cx::Cx,
+    i18n::{msg, tr},
+    icons,
+    scene_list::SceneList,
+    theme::Theme,
+    widgets,
+};
 use eframe::egui::*;
-use loom_core::{PinTarget, SheetId, SheetKind, StoryMap, find::Words, lang};
+use loom_core::{Piece, PieceId, PinTarget, SheetId, SheetKind, StoryMap, find::Words, lang};
 
 /// Places offered while a name is typed.
 const OFFERED: usize = 6;
@@ -15,8 +22,32 @@ const OFFERED: usize = 6;
 pub enum Asking {
     MapName(String),
     DeleteMap,
-    NewPlace { at: Share, name: String },
-    PlaceName { id: SheetId, at: Share, name: String },
+    NewPlace {
+        at: Share,
+        name: String,
+    },
+    PlaceName {
+        id: SheetId,
+        at: Share,
+        name: String,
+    },
+    /// The name of a drawing. With `place` it becomes a place of the story there.
+    PieceName {
+        id: PieceId,
+        name: String,
+        place: Option<Share>,
+    },
+    /// A name written straight on the map, for a sea or a region.
+    Writing {
+        at: Share,
+        name: String,
+    },
+    /// The scene with which a drawing appears, or `until` which it is there.
+    PieceScene {
+        id: PieceId,
+        until: bool,
+        list: SceneList,
+    },
 }
 
 /// A field that is ready to type in, with everything selected, when it appears.
@@ -31,6 +62,29 @@ fn input(ui: &mut Ui, name: &str, value: &mut String, started: &mut bool) {
     }
 }
 
+/// Asks for a name: what it is for, the field and the button. `None` if she closed it, otherwise the
+/// answer once there is one.
+fn name_dialog(
+    ui: &Ui,
+    t: &Theme,
+    [head, field, action]: [&str; 3],
+    name: &mut String,
+    started: &mut bool,
+) -> Option<Option<bool>> {
+    widgets::dialog(ui.ctx(), "map-name", 380.0, |ui| {
+        ui.label(widgets::title(head, 20.0, t.text));
+        input(ui, field, name, started);
+        ui.add_space(8.0);
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let yes = widgets::primary(ui, t, "", action).clicked() || enter;
+            let no = widgets::secondary(ui, t, "", tr("Cancel")).clicked();
+            (yes || no).then_some(yes)
+        })
+        .inner
+    })
+}
+
 impl MapView {
     /// Questions in the middle of the window.
     pub(super) fn ask(&mut self, ui: &Ui, cx: &mut Cx, map: &StoryMap) {
@@ -41,22 +95,77 @@ impl MapView {
         let started = &mut self.started;
         match self.asking.take() {
             Some(Asking::MapName(mut name)) => {
-                let done = widgets::dialog(ui.ctx(), "map-name", 380.0, |ui| {
-                    ui.label(widgets::title(tr("Rename map"), 20.0, t.text));
-                    input(ui, tr("Name of the map"), &mut name, started);
-                    ui.add_space(8.0);
-                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let yes = widgets::primary(ui, &t, "", tr("Rename")).clicked() || enter;
-                        let no = widgets::secondary(ui, &t, "", tr("Cancel")).clicked();
-                        (yes || no).then_some(yes)
-                    })
-                    .inner
-                });
-                match done {
+                let words = [tr("Rename map"), tr("Name of the map"), tr("Rename")];
+                match name_dialog(ui, &t, words, &mut name, started) {
                     Some(None) => self.asking = Some(Asking::MapName(name)),
                     Some(Some(true)) if name.trim() != map.name => {
                         change::rename_map(cx, map.id, name.trim());
+                    }
+                    _ => {}
+                }
+            }
+            Some(Asking::PieceName { id, mut name, place }) => {
+                let head = if place.is_some() {
+                    tr("Make it a place of the story")
+                } else {
+                    tr("Name of the drawing")
+                };
+                let words = [head, tr("Name##of a drawing on a map, field"), tr("Done")];
+                let done = name_dialog(ui, &t, words, &mut name, started);
+                // It may have been put down in this frame.
+                let now = cx.book.maps.iter().find(|m| m.id == map.id);
+                let piece = now.and_then(|m| m.pieces.iter().find(|p| p.id == id)).cloned();
+                let new = name.trim();
+                match (done, place, piece) {
+                    (_, _, None) | (Some(Some(false)) | None, ..) => {}
+                    // A place cannot be without a name.
+                    (Some(Some(true)), Some(at), _) if !new.is_empty() => {
+                        change::place_of_piece(cx, map.id, id, new, at);
+                    }
+                    (Some(Some(true)), None, Some(piece)) => {
+                        if new != piece.name {
+                            let piece = Piece { name: new.into(), ..piece };
+                            change::change_piece(cx, map.id, msg!("name drawing"), piece);
+                        }
+                    }
+                    _ => self.asking = Some(Asking::PieceName { id, name, place }),
+                }
+            }
+            Some(Asking::Writing { at, mut name }) => {
+                let words = [tr("Write a name on the map"), tr("Name of a sea or a region"), tr("Done")];
+                match name_dialog(ui, &t, words, &mut name, started) {
+                    Some(Some(true)) if !name.trim().is_empty() => {
+                        self.write_on_the_map(cx, map, at, name.trim());
+                    }
+                    Some(Some(false)) | None => {}
+                    _ => self.asking = Some(Asking::Writing { at, name }),
+                }
+            }
+            Some(Asking::PieceScene { id, until, mut list }) => {
+                let Some(piece) = map.pieces.iter().find(|p| p.id == id) else { return };
+                let now = if until { piece.until } else { piece.from };
+                let done = widgets::dialog(ui.ctx(), "piece-scene", 420.0, |ui| {
+                    let (head, open) = if until {
+                        (
+                            tr("With which scene does it vanish?##a drawing on a map"),
+                            tr("It stays##a drawing on a map"),
+                        )
+                    } else {
+                        (
+                            tr("With which scene does it appear?##a drawing on a map"),
+                            tr("It is there from the start##a drawing on a map"),
+                        )
+                    };
+                    ui.label(widgets::title(head, 20.0, t.text));
+                    ui.add_space(4.0);
+                    list.ui(ui, cx, open, now)
+                });
+                match done {
+                    Some(None) => self.asking = Some(Asking::PieceScene { id, until, list }),
+                    Some(Some(scene)) if scene != now => {
+                        let mut piece = piece.clone();
+                        *(if until { &mut piece.until } else { &mut piece.from }) = scene;
+                        change::change_piece(cx, map.id, change::TIME, piece);
                     }
                     _ => {}
                 }

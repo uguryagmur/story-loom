@@ -93,6 +93,10 @@ impl Line {
         let last = self.places.len().checked_sub(1)?;
         Some(self.places.partition_point(|p| *p < at).min(last))
     }
+    /// Where the scene of this step is in `order`.
+    pub fn place(&self, step: usize) -> Option<usize> {
+        self.places.get(step).copied()
+    }
     /// The places in `order` that a span covers.
     pub fn reach(&self, span: &Span) -> Range<usize> {
         self.ends.covered(span).unwrap_or_default()

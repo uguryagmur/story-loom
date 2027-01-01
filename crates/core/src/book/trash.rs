@@ -128,6 +128,17 @@ impl Book {
         chart.nodes.iter_mut().for_each(|n| fix(&mut n.span));
         chart.relations.iter_mut().for_each(|r| fix(&mut r.span));
 
+        // What appeared or vanished on a map with such a scene does so with the next one.
+        let next = |id: NodeId| orders.iter().find_map(|(s, ends)| Some((s, ends.before(id)?)));
+        for p in self.maps.iter_mut().flat_map(|m| &mut m.pieces) {
+            if let Some(id) = p.from.filter(|id| gone.contains(id)) {
+                p.from = next(id).and_then(|(s, at)| s.get(at).or(s.last()).copied());
+            }
+            if let Some(id) = p.until.filter(|id| gone.contains(id)) {
+                p.until = next(id).and_then(|(s, at)| s.get(at).copied());
+            }
+        }
+
         self.homes = self.homes_without(&gone);
         self.trash.clear();
         self.origins.clear();

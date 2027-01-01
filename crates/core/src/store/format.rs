@@ -269,7 +269,7 @@ fn mend_numbers(book: &mut Book) {
     }
     book.maps.iter_mut().flat_map(|m| &mut m.pins).flat_map(|p| &mut p.pos).for_each(mend);
     for p in book.maps.iter_mut().flat_map(|m| &mut m.pieces) {
-        p.pos.iter_mut().chain([&mut p.size, &mut p.turn]).for_each(mend);
+        p.pos.iter_mut().chain([&mut p.size, &mut p.turn]).chain(p.way.iter_mut().flatten()).for_each(mend);
     }
     book.structure.iter_mut().flat_map(|s| &mut s.beats).for_each(|b| mend(&mut b.at));
 }

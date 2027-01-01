@@ -163,6 +163,7 @@ mod tests {
             image: map,
             pins: vec![],
             pieces: vec![],
+            water: Default::default(),
         });
         let scenes = vec![(NodeId(999), String::new(), shown(old))];
         let kept = Snapshot { id: SnapshotId(901), name: String::new(), created: String::new(), scenes };

@@ -1,8 +1,10 @@
 //! What a map shows, worked out from the book once after every change.
 
-use super::camera::Share;
+use super::{camera::Share, desk::Span};
 use crate::playback::Line;
-use loom_core::{Book, NodeId, PinTarget, SheetId, SheetKind, StoryMap, moment::journey};
+use loom_core::{
+    Book, NodeId, Piece, PieceId, PinTarget, SheetId, SheetKind, StoryMap, lang, moment::journey,
+};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -36,6 +38,10 @@ pub struct Stage {
     /// What is not on this map.
     pub loose_places: Vec<SheetId>,
     pub loose_scenes: Vec<usize>,
+    /// The drawings that are not there in every scene.
+    pub spans: HashMap<PieceId, Span>,
+    /// The pinned places, as in `places`, that have the same name as a drawing.
+    pub twins: HashMap<PieceId, Vec<usize>>,
 }
 
 impl Stage {
@@ -89,7 +95,35 @@ impl Stage {
         let name = |id: &SheetId| &book.sheets[id].name;
         loose_places.sort_by(|a, b| loom_core::lang::compare(book.language, name(a), name(b)));
         let loose_scenes = (0..order.len()).filter(|i| at[*i].is_none()).collect();
-        Self { line: line.clone(), order, at, host, guests, places, journeys, loose_places, loose_scenes }
+        // One in the trash counts as the next that is left, as it will when the trash is emptied.
+        let count = line.order.len();
+        let place = |scene: Option<NodeId>| line.ends.before(scene?);
+        let span = |p: &Piece| {
+            let from = place(p.from).map(|at| at.min(count.saturating_sub(1)));
+            [from, place(p.until).filter(|at| *at < count)]
+        };
+        let spans = map.pieces.iter().map(|p| (p.id, span(p))).filter(|(_, s)| *s != [None; 2]).collect();
+        let plain = |name: &str| lang::lower(book.language, name.trim());
+        let named: Vec<String> = places.iter().map(|(id, _)| plain(&book.sheets[id].name)).collect();
+        let twins = map.pieces.iter().filter(|p| !p.name.is_empty()).filter_map(|p| {
+            let name = plain(&p.name);
+            let same: Vec<usize> = (0..named.len()).filter(|i| named[*i] == name).collect();
+            (!same.is_empty()).then_some((p.id, same))
+        });
+        let twins = twins.collect();
+        Self {
+            spans,
+            twins,
+            line: line.clone(),
+            order,
+            at,
+            host,
+            guests,
+            places,
+            journeys,
+            loose_places,
+            loose_scenes,
+        }
     }
 
     /// Shows a pin somewhere else while it is dragged.
@@ -151,6 +185,7 @@ mod tests {
             image: AssetId(1),
             pins: pins.collect(),
             pieces: vec![],
+            water: Default::default(),
         }
     }
 
@@ -227,5 +262,20 @@ mod tests {
         let s = Stage::new(&b, &map, &Arc::new(Line::new(&b, Order::Reading, Some(two))));
         assert_eq!((&s.order, &s.journeys[0].stops[..]), (&second, &[1][..]));
         assert_eq!(s.loose_scenes.len(), second.len() - 1);
+    }
+
+    #[test]
+    fn drawings_know_the_whole_story_when_one_book_is_shown() {
+        let b = crate::sample::series();
+        let [one, two, _] = b.volumes()[..] else { panic!("three books") };
+        let (first, second) = (b.scenes_in(one), b.scenes_in(two));
+        let mut map = StoryMap::new(MapId(1), "", AssetId(1));
+        let piece = Piece::new(loom_core::PieceId(1), "island-1", [0.5; 2], 0.2);
+        map.pieces.push(Piece { from: Some(second[1]), ..piece });
+        for only in [one, two] {
+            let s = Stage::new(&b, &map, &Arc::new(Line::new(&b, Order::Reading, Some(only))));
+            assert_eq!(s.spans[&loom_core::PieceId(1)], [Some(first.len() + 1), None]);
+            assert_eq!(s.line.place(0), Some(if only == one { 0 } else { first.len() }));
+        }
     }
 }

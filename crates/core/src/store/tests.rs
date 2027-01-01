@@ -63,7 +63,14 @@ fn sample() -> Book {
         span: Span::default(),
     });
     let pins = vec![Pin { id: p, target: PinTarget::Place(ev), pos: [0.25, 0.75] }];
-    b.maps.push(StoryMap { id: m, name: "Köy".into(), image, pins, pieces: vec![] });
+    b.maps.push(StoryMap {
+        id: m,
+        name: "Köy".into(),
+        image,
+        pins,
+        pieces: vec![],
+        water: Default::default(),
+    });
     let beats = vec![Beat { name: "Midpoint".into(), hint: String::new(), at: 0.5 }];
     b.structure = Some(Structure { name: "Three acts".into(), beats });
     b.filters.push(SavedFilter { id: f, name: "Ada".into(), filter: Filter::default() });
@@ -322,14 +329,31 @@ fn a_book_that_uses_the_later_fields_opens_without_them() {
     let scene = book.scenes()[0];
     book.node_mut(scene).filled.insert(ada);
     let id = book.new_id();
-    let piece = Piece { id, drawing: "island-1".into(), pos: [0.5, 0.5], size: 0.1, turn: 0.0, flip: false };
-    book.maps[0].pieces.push(piece);
+    book.maps[0].pieces.push(Piece::new(id, "island-1", [0.5, 0.5], 0.1));
     let mut json = json!({ "format": 1, "book": book });
     assert_eq!(format::decode(&archive(&[("book.json", json.to_string().as_bytes())])).unwrap(), book);
     assert_eq!(without_later(&mut json), 3);
     let back = format::decode(&archive(&[("book.json", json.to_string().as_bytes())])).unwrap();
     assert!(back.sheets[&ada].aliases.is_empty() && back.node(scene).filled.is_empty());
     assert!(back.maps[0].pieces.is_empty());
+}
+
+#[test]
+fn a_drawing_without_name_scenes_and_way_opens_and_does_not_grow_by_them() {
+    let old = json!({
+        "id": 7, "drawing": "island-1", "pos": [0.5, 0.25], "size": 0.5, "turn": 0.0, "flip": false
+    });
+    let piece: Piece = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(piece, Piece::new(crate::PieceId(7), "island-1", [0.5, 0.25], 0.5));
+    assert_eq!(json!(piece), old);
+    let all = Piece {
+        name: "Kızılada".into(),
+        from: Some(NodeId(1)),
+        until: Some(NodeId(2)),
+        way: vec![[-0.5, 0.0], [0.5, 0.25]],
+        ..piece
+    };
+    assert_eq!(serde_json::from_value::<Piece>(json!(all)).unwrap(), all);
 }
 
 fn sample_without_pictures() -> Book {

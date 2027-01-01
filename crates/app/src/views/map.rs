@@ -14,6 +14,7 @@ mod overlay;
 mod parchment;
 mod path;
 mod pins;
+mod sea;
 mod side;
 mod spots;
 mod stage;
@@ -28,7 +29,7 @@ use ask::Asking;
 use camera::Camera;
 use eframe::egui::*;
 use layout::Drawn;
-use loom_core::{Book, MapId, NodeId, PinTarget, SheetId, lang};
+use loom_core::{Book, MapId, NodeId, PinTarget, SheetId, Water, lang};
 use stage::Stage;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -141,6 +142,7 @@ impl MapView {
             *self = Self { choose: self.choose, side: self.side, book, kept, ..Self::default() };
         }
         self.dropped(ui, cx);
+        self.desk_keys(ui, cx);
         let maps = &cx.book.maps;
         let Some(map) = maps.iter().find(|m| Some(m.id) == cx.nav.map).or(maps.first()).cloned() else {
             cx.nav.map = None;
@@ -203,7 +205,7 @@ impl MapView {
 
     /// An empty sheet, ready to draw on.
     fn draw_new(&mut self, cx: &mut Cx, sea: bool) {
-        add_parchment(cx, sea);
+        add_parchment(cx, if sea { Water::Everywhere } else { Water::AroundLand });
         (self.desk.on, self.side) = (true, Some(true));
     }
 
@@ -215,14 +217,14 @@ impl MapView {
     }
     fn add_from_file(&self, cx: &mut Cx) {
         if let Some((name, bytes)) = self.pick(cx) {
-            change::add_map(cx, &name, bytes);
+            change::add_map(cx, &name, bytes, Water::None);
         }
     }
     /// Pictures dropped on the window become maps.
     fn dropped(&self, ui: &Ui, cx: &mut Cx) {
         for file in ui.input(|i| i.raw.dropped_files.clone()) {
             if let Some((name, bytes)) = read(cx, lang::stem(file.path()), file.bytes()) {
-                change::add_map(cx, &name, bytes);
+                change::add_map(cx, &name, bytes, Water::None);
             }
         }
     }
@@ -259,6 +261,10 @@ impl MapView {
                     && let Some((name, bytes)) = self.pick(cx)
                 {
                     change::replace_picture(cx, map.id, &name, bytes);
+                }
+                let wet = sea::is_wet(map);
+                if widgets::menu_choice(ui, &t, icons::WAVES, tr("Water around the land"), wet).clicked() {
+                    change::set_water(cx, map.id, if wet { Water::None } else { Water::Everywhere });
                 }
                 widgets::menu_line(ui, &t);
                 if widgets::menu_danger(ui, &t, icons::TRASH_2, tr("Delete map…")).clicked() {
@@ -299,7 +305,7 @@ impl MapView {
             self.add_from_file(cx);
         }
         if widgets::menu_item(ui, &t, icons::SCROLL, tr("Start with a blank parchment"), None).clicked() {
-            add_parchment(cx, false);
+            add_parchment(cx, Water::AroundLand);
         }
     }
 }
@@ -314,7 +320,7 @@ fn read(cx: &mut Cx, name: String, bytes: Result<Vec<u8>, String>) -> Option<(St
     }
 }
 
-fn add_parchment(cx: &mut Cx, sea: bool) {
+fn add_parchment(cx: &mut Cx, water: Water) {
     // It is written into the book.
     let language = cx.book.language;
     let mut name = tr_in(language, "My map").to_owned();
@@ -323,5 +329,5 @@ fn add_parchment(cx: &mut Cx, sea: bool) {
         n += 1;
         name = within(language, || tr!("My map {n}", n = n));
     }
-    change::add_map(cx, &name, parchment::png(sea));
+    change::add_map(cx, &name, parchment::png(), water);
 }

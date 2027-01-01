@@ -176,8 +176,7 @@ impl Editor {
                 &t,
                 &if is_copy(cx.book) { String::new() } else { name(cx.book, text) },
                 at,
-                look.width,
-                look.line(ParaKind::Body),
+                &look,
                 s.at.text > 0,
             );
         }
@@ -191,7 +190,7 @@ impl Editor {
         let set = Set { text, para: s.at.para, laid: &s.laid, look, number, misspelled, here };
         let whole = self.behind(ui, cx, &set, at, selected);
         if let Some(rect) = s.laid.image {
-            picture(ui, cx, kind, rect.translate(at.to_vec2()), look.width, whole);
+            picture(ui, cx, kind, rect.translate(at.to_vec2()), &look, whole);
         }
         self.table(ui, cx, id, s, at, whole);
         self.signs(ui, cx, id, s, at);
@@ -399,14 +398,19 @@ fn write(p: &Painter, text: &str, format: TextFormat, at: Pos2, align: f32) -> f
 }
 
 /// The quiet title above each of several scenes. `at` is the top left of its first paragraph.
-fn scene_title(p: &Painter, t: &Theme, title: &str, at: Pos2, width: f32, line: f32, rule: bool) {
-    let middle = at.x + width * 0.5;
+fn scene_title(p: &Painter, t: &Theme, title: &str, at: Pos2, look: &Look, rule: bool) {
+    let (line, zoom) = (look.line(ParaKind::Body), look.zoom);
+    let middle = at.x + look.width * 0.5;
     if rule {
         let y = at.y - line * 2.7;
-        p.hline(middle - 20.0..=middle + 20.0, y, Stroke::new(1.0, mix(t.page, t.accent, 0.55)));
+        p.hline(
+            middle - 20.0 * zoom..=middle + 20.0 * zoom,
+            y,
+            Stroke::new(1.0, mix(t.page, t.accent, 0.55)),
+        );
     }
     let format = TextFormat {
-        font_id: FontId::proportional(12.0),
+        font_id: FontId::proportional(12.0 * zoom),
         color: t.muted,
         extra_letter_spacing: 0.5,
         coords: VariationCoords::new([(b"wght", 550.0)]),
@@ -430,19 +434,21 @@ fn wedge(p: &Painter, foot: Pos2, size: f32, color: Color32) {
     p.add(Shape::convex_polygon(vec![foot, foot + vec2(w, h), foot + vec2(-w, h)], color, Stroke::NONE));
 }
 
-fn picture(ui: &Ui, cx: &mut Cx, kind: ParaKind, rect: Rect, width: f32, selected: bool) {
+fn picture(ui: &Ui, cx: &mut Cx, kind: ParaKind, rect: Rect, look: &Look, selected: bool) {
     let ParaKind::Image(id) = kind else { return };
     let (p, t) = (ui.painter(), cx.theme);
-    let side = width * ui.pixels_per_point();
-    match cx.images.get(ui.ctx(), cx.book, id, side as u32) {
+    match cx.images.get(ui.ctx(), cx.book, id, look.picture_side()) {
         Some(texture) => {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(texture.id(), rect, uv, Color32::WHITE);
         }
         None => {
             p.rect_filled(rect, 6.0, t.hover);
-            let format =
-                TextFormat { font_id: FontId::proportional(13.0), color: t.muted, ..TextFormat::default() };
+            let format = TextFormat {
+                font_id: FontId::proportional(13.0 * look.zoom),
+                color: t.muted,
+                ..TextFormat::default()
+            };
             write(p, tr("This image cannot be shown"), format, rect.center() + vec2(0.0, 4.0), 0.5);
         }
     }

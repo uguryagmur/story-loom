@@ -1,11 +1,12 @@
 //! The small window at a note: everything about it can be changed here.
 
-use super::{Notes, Part, scene_list::SceneList};
+use super::{Notes, Part};
 use crate::{
     cx::Cx,
     i18n::{msg, tr},
     icons,
     playback::cut,
+    scene_list::SceneList,
     views::loom::{
         card,
         layer::{Layer, Stage, Target},

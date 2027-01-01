@@ -281,6 +281,11 @@ pub enum Tone {
     Wood,
     Roof,
     Wall,
+    Iron,
+    Coal,
+    Blue,
+    Purple,
+    Skin,
 }
 
 pub const fn tone(tone: Tone) -> Color32 {
@@ -312,6 +317,11 @@ pub const fn tone(tone: Tone) -> Color32 {
         Tone::Wood => 0x8A6239,
         Tone::Roof => 0xB5573F,
         Tone::Wall => 0xF0E4C8,
+        Tone::Iron => 0x7F8A90,
+        Tone::Coal => 0x5F564E,
+        Tone::Blue => 0x55789F,
+        Tone::Purple => 0x866394,
+        Tone::Skin => 0xE2BB94,
     })
 }
 

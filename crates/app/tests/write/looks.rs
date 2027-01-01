@@ -159,8 +159,15 @@ const SMALL: Vec2 = vec2(820.0, 560.0);
 /// For a language: what is open, in which window, and how one gets there.
 type Shot = (&'static str, Vec2, fn(Language) -> Book, fn(&mut Ui));
 
-const SHOTS: [Shot; 30] = [
+const SHOTS: [Shot; 34] = [
     ("scene", WIDE, novel, |_| {}),
+    ("zoom-70", WIDE, novel, |h| zoom::set(h, 0.7)),
+    ("zoom-180", WIDE, novel, |h| zoom::set(h, 1.8)),
+    ("zoom-small", SMALL, novel, |h| zoom::set(h, 1.8)),
+    ("zoom-focus", SMALL, novel, |h| {
+        tap(h, tr("Focus mode"));
+        zoom::wheel(h, pos2(400.0, 300.0), 60.0);
+    }),
     ("scene-small", SMALL, novel, |_| {}),
     ("all-groups", vec2(1280.0, 1240.0), novel, |h| {
         tap(h, tr("What changes"));

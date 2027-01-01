@@ -50,7 +50,8 @@ impl Grid {
         let all: f32 = wide.iter().sum();
         wide.iter_mut().for_each(|w| *w *= look.width / all);
         let narrowest = wide.iter().copied().fold(f32::INFINITY, f32::min);
-        let pad = vec2(look.px((narrowest * 0.08).clamp(3.0, 10.0)), look.px(size * 0.36));
+        let pad =
+            vec2(look.px((narrowest * 0.08).clamp(3.0 * look.zoom, 10.0 * look.zoom)), look.px(size * 0.36));
         let factor = ((narrowest - 2.0 * pad.x) / (size * NARROW)).clamp(SMALLEST, SMALLER);
 
         let mut xs = vec![0.0];

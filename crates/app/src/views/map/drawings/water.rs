@@ -1,9 +1,16 @@
 //! Seas, and water on the land.
 
+pub(super) mod coast;
+pub(super) mod lake;
+pub(super) mod ocean;
+mod ocean_props;
+pub(super) mod river;
+pub(super) mod waterfall;
+
 use super::{
-    edge::{closed, within},
+    edge::{self, closed, within},
     land::isle,
-    pen::{Art, Pen},
+    pen::{self, Art, Pen},
 };
 use crate::theme::Tone;
 use eframe::egui::{Pos2, pos2, vec2};
@@ -30,6 +37,20 @@ pub fn ocean(n: usize) -> Art {
     }
     let light = if color == Tone::Deep { Tone::Shallow } else { Tone::Foam };
     p.waves(O, r * 0.74, [22, 30, 14, 20, 20, 12][n], 0.05, light);
+    p.done()
+}
+
+/// Small waves all over the sea around the land.
+pub fn open() -> Art {
+    let mut p = Pen::new(9, 0);
+    for row in 0..9 {
+        for column in 0..9 {
+            let shift = if row % 2 == 0 { 0.0 } else { 0.5 };
+            let off = vec2(p.between(-0.2, 0.2), p.between(-0.15, 0.15));
+            let at = pos2((column as f32 + shift + off.x) / 9.5, (row as f32 + off.y) / 14.0);
+            p.waves(at, vec2(0.0, 0.0), 1, 0.014, Tone::Foam);
+        }
+    }
     p.done()
 }
 

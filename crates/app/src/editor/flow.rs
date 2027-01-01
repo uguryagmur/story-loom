@@ -326,11 +326,11 @@ impl Flow {
         }
         let image = match slot.para.kind {
             ParaKind::Image(id) => {
-                let side = look.width * ctx.pixels_per_point();
-                let size = cx.images.get(ctx, cx.book, id, side as u32).map(|t| t.resolution_vec2());
+                let texture = cx.images.get(ctx, cx.book, id, look.picture_side());
+                let size = texture.map(|t| t.resolution_vec2());
                 // Small pictures keep their size, tall ones still fit on the screen.
-                Some(size.map_or(vec2(look.width.min(280.0), 90.0), |s| {
-                    s * (look.width / s.x).min(look.width * 1.1 / s.y).min(1.0)
+                Some(size.map_or(vec2(look.width.min(280.0 * look.zoom), 90.0 * look.zoom), |s| {
+                    s * (look.width / s.x).min(look.width * 1.1 / s.y).min(look.zoom)
                 }))
             }
             _ => None,

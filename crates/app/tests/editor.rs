@@ -23,6 +23,8 @@ mod kept;
 mod random;
 #[path = "editor/scripts.rs"]
 mod scripts;
+#[path = "editor/zoom.rs"]
+mod zoom;
 
 struct Desk {
     session: Session,
@@ -74,7 +76,10 @@ impl Desk {
         }
         ui.painter().rect_filled(ui.max_rect(), 0.0, Theme::of(self.prefs.theme).bg);
         let start = std::time::Instant::now();
-        self.with(|e, cx, texts, layout| e.show(ui, cx, texts, layout));
+        self.with(|e, cx, texts, layout| {
+            e.zoom_by_hand(ui, cx);
+            e.show(ui, cx, texts, layout);
+        });
         self.times.push(start.elapsed().as_secs_f32() * 1000.0);
         // What the app does with these commands.
         for c in std::mem::take(&mut self.commands) {

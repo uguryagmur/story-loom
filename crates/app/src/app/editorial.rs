@@ -58,6 +58,8 @@ fn may_press(key: Key, m: Modifiers) -> bool {
     match key {
         ArrowLeft | ArrowRight | ArrowUp | ArrowDown | Home | End | PageUp | PageDown => true,
         Enter | Tab | Backspace | Delete | Escape | Space => true,
+        // The size of the page.
+        Plus | Minus | Equals if m.command && m.alt => true,
         // All, undo, redo, save, and the size of everything.
         A | Z | Y | S | Plus | Minus | Equals | Num0 if m.command => !m.alt,
         // Every text field of a Mac has these for moving and deleting.

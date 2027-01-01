@@ -26,6 +26,8 @@ pub struct Look {
     /// Colours for drawing on the picture, which looks the same in every theme.
     pub ink: Theme,
     pub now: Option<usize>,
+    /// What was shown until now, while the screen moves away from it.
+    pub before: Option<usize>,
     pub follow: Option<SheetId>,
     /// How much of the way to the current scene is done, 1 when they are there.
     pub part: f32,
@@ -57,11 +59,13 @@ impl MapView {
             picture: self.camera.picture(view, image),
             ink: Theme::of(ThemeKind::Parchment),
             now: moment.now,
+            before: moment.before,
             follow: cx.nav.playhead.follow.filter(|id| cx.book.sheets.contains_key(id)),
             // Back to an earlier scene there is no way to go.
             part: if moment.before < moment.now { moment.part } else { 1.0 },
         };
         self.paint_picture(ui, &t, &look, picture.as_ref());
+        self.sea(ui, cx, map, &look);
         self.drawings(ui, cx, map, &look);
         let carried = self.carry(ui, cx, map, &look, &r);
         ui.scope(|ui| {

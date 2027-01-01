@@ -19,6 +19,8 @@ use storyloom::{
 
 #[path = "write/looks.rs"]
 mod looks;
+#[path = "write/zoom.rs"]
+mod zoom;
 
 type Ui = Harness<'static, Option<App>>;
 
@@ -667,7 +669,7 @@ fn the_inspector_knows_what_belongs_to_a_book() {
 fn the_line_below_the_text_counts_scene_book_and_series() {
     let (mut b, [one, _]) = two_books();
     b.node_mut(one).word_goal = Some(1000);
-    let mut h = open(b);
+    let mut h = open_at(b, vec2(1440.0, 800.0));
     for text in ["Scene 3", "Book 3 of 1,000 words", "All books 5"] {
         assert!(h.query_by_label(text).is_some(), "{text}");
     }

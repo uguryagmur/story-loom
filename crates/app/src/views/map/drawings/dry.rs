@@ -1,8 +1,16 @@
 //! Sand, ice and stone: where little lives.
 
+pub(super) mod canyon;
+mod canyon_props;
+pub(super) mod cave;
+mod cave_dwellers;
+pub(super) mod desert;
+pub(super) mod ice;
+
 use super::{
-    edge::closed,
-    pen::{Art, Pen},
+    edge::{self, closed},
+    pen::{self, Art, Pen},
+    signs,
 };
 use crate::theme::Tone;
 use eframe::egui::{Pos2, pos2, vec2};

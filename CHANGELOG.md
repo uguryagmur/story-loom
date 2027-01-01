@@ -8,7 +8,15 @@ Each release takes its notes from its section here. A paragraph is one line, bec
 
 **Scenes fill themselves in while you write.** When the text makes it certain who is in a scene and where it is, StoryLoom notes it. You can switch this off in the settings, and give a character other names by which the text calls them.
 
-**Draw your own map.** Choose **Draw** above the map and drag islands, mountains, rivers, forests, towns and much more onto it: 148 drawings of 20 kinds. Move, resize, turn and mirror them, and put one above another.
+**Draw your own map.** Choose **Draw** above the map and drag land, mountains, forests, towns and much more onto it: 876 drawings of 54 kinds, from continents and castles to armies and their camps, pirates and treasure, temples, mines, wells, oil fields, dragons and trains. A row of small pictures leads to each section, and the search finds "sword" as well as "battle". Move, resize, turn and mirror the drawings, and put one above another.
+
+**The sea comes by itself.** Put a continent or an island on the sheet, and the rest becomes water. Double-click the water to write the name of a sea. You can switch the water on and off in the menu with the three dots, also on maps you drew before.
+
+**Roads, borders and marches.** Draw them onto the map with the mouse: roads, paths, railways, rivers, borders, walls, sea routes, the march of an army and the front between two.
+
+**Maps that tell the story.** Give every drawing a name, or make it a place of your story with one click. Let it appear with one scene and vanish with another: play the story, and the army arrives, the castle falls and a ruin takes its place.
+
+**Zoom for the text.** A slider below the page, with − and +, makes the text larger or smaller without changing the book. Cmd or Ctrl with the mouse wheel does the same, and so do two fingers.
 
 **Copies for an editor.** Under **Publish**, make an encrypted copy that opens only with a password and contains only the story. Your editor corrects it in StoryLoom, where every change is marked and the text cannot be copied or exported. Bring the copy back into your book, and accept or reject each change. macOS and Windows are asked to keep the text out of pictures of the screen; no program can prevent a photo taken with a camera.
 

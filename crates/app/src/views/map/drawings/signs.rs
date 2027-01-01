@@ -143,7 +143,7 @@ pub fn town(n: usize) -> Art {
 }
 
 /// The hull of a ship, its deck from `-1` to `1`.
-fn hull(p: &mut Pen, deep: f32) {
+pub fn hull(p: &mut Pen, deep: f32) {
     let low: Vec<_> = (0..=10)
         .map(|i| i as f32 / 10.0 * PI)
         .map(|a| pos2(a.cos() * 0.8, a.sin().max(0.0).powf(0.6) * deep))
@@ -154,7 +154,7 @@ fn hull(p: &mut Pen, deep: f32) {
     p.line(&[pos2(-0.95, deep * 0.35), pos2(0.95, deep * 0.3)], 0.025, Tone::Ink);
 }
 /// A full sail between two heights at a mast.
-fn sail(p: &mut Pen, x: f32, top: f32, low: f32, w: f32, color: Tone) {
+pub fn sail(p: &mut Pen, x: f32, top: f32, low: f32, w: f32, color: Tone) {
     let belly = (low - top) * 0.16;
     let side = |s: f32| {
         Pen::smooth(&[
@@ -168,7 +168,7 @@ fn sail(p: &mut Pen, x: f32, top: f32, low: f32, w: f32, color: Tone) {
     p.area(&edge, color);
     p.ring(&edge, 0.025, Tone::Ink);
 }
-fn water(p: &mut Pen, y: f32) {
+pub fn water(p: &mut Pen, y: f32) {
     for (k, x) in [(0.0, 1.3), (0.13, 1.0)] {
         let way: Vec<_> = (0..=40)
             .map(|i| i as f32 / 40.0 * 2.0 - 1.0)

@@ -1,6 +1,9 @@
-//! The line below the text: how long everything is, and today's writing.
+//! The line below the text: how long everything is, today's writing, and how large the text is.
 
-use super::volume::{self, Length};
+use super::{
+    volume::{self, Length},
+    zoom,
+};
 use crate::tree::{self, Row};
 use crate::{clock, cx::Cx, i18n::tr, widgets};
 use eframe::egui::*;
@@ -22,8 +25,9 @@ enum Shown {
     Part(f32),
 }
 
-/// `all` are the words of all books.
-pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) {
+/// `all` are the words of all books. Returns whether the zoom was changed with the mouse: then the
+/// text wants the keyboard back.
+pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) -> bool {
     let (left, right) = (lengths(cx, rows, all), today(cx));
     let t = cx.theme;
     let line = |i: &Item| match &i.shown {
@@ -34,10 +38,13 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) {
     let (left, right) = (measure(left), measure(right));
     let width = |g: &Option<std::sync::Arc<Galley>>| g.as_ref().map_or(64.0, |g| g.size().x) + GAP;
 
-    // Everything up to the last rank for which there is room.
-    let room = ui.available_width() - MIDDLE + 2.0 * GAP;
     let mut wanted: Vec<_> = left.iter().chain(&right).map(|(g, i)| (i.rank, width(g))).collect();
     wanted.sort_by_key(|w| w.0);
+    // The zoom stays. Only its slider gives way to the words of the scene and of today.
+    let free = ui.available_width() - MIDDLE + GAP;
+    let zoom = zoom::width(free - wanted.iter().filter(|w| w.0 < 2).map(|w| w.1).sum::<f32>());
+    // Everything up to the last rank for which there is room.
+    let room = free - zoom;
     let mut used = 0.0;
     let fits = |(_, width): &&(u8, f32)| {
         used += width;
@@ -45,7 +52,9 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) {
     };
     let last = wanted.iter().take_while(fits).last().map_or(0, |w| w.0);
 
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+    let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+    let changed = zoom::ui(ui, cx, whole.with_min_x(whole.right() - zoom));
+    let rect = whole.with_max_x(whole.right() - zoom - GAP);
     let mut place = |x: f32, (g, i): (Option<std::sync::Arc<Galley>>, Item)| {
         let width = width(&g) - GAP;
         let at = Rect::from_min_size(pos2(x, rect.top()), vec2(width, HEIGHT));
@@ -77,6 +86,7 @@ pub fn ui(ui: &mut Ui, cx: &mut Cx, rows: &[Row], all: usize) {
     for item in right {
         x += place(x, item) + GAP;
     }
+    changed
 }
 
 fn text(rank: u8, text: String, hint: String) -> Item {

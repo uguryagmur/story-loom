@@ -3,7 +3,7 @@
 //! `edit` changes texts, `selection` applies that to the book, `layout` sets one paragraph in
 //! lines with the letters from `shape`, `flow` puts the paragraphs of all shown texts below each
 //! other, `input`, `mouse`, `compose`, `carry`, `format` and `menu` react to the author, `paint` draws,
-//! `place` remembers for undo.
+//! `place` remembers for undo, `zoom` makes the page larger and smaller.
 
 mod breaks;
 mod carry;
@@ -32,6 +32,7 @@ mod shape;
 mod smart;
 mod table;
 mod tracked;
+mod zoom;
 
 use crate::{
     cx::Cx,
@@ -151,6 +152,9 @@ pub struct Editor {
     /// Scroll position of the last frame, and the one egui should use in the next.
     offset: Option<f32>,
     correct: Option<f32>,
+    /// Where the page was in the last frame, and what stays in its place while it is zoomed.
+    page: Option<zoom::Page>,
+    hold: Option<zoom::Hold>,
     /// Rest of a smooth movement.
     glide: f32,
     /// Start of the current blink of the cursor.
@@ -185,8 +189,9 @@ const GAP: f32 = 26.0;
 
 /// The width of the lines on the page and the margin of the paper beside them.
 pub fn page_width(prefs: &Prefs, room: f32) -> (f32, f32) {
-    let margin = (room * 0.09).clamp(16.0, 92.0);
-    (prefs.editor.width.clamp(200.0, 2000.0).min(room - 2.0 * (margin + GAP)), margin)
+    let zoom = prefs.editor.scale();
+    let margin = (room * 0.09).clamp(16.0, 92.0) * zoom.min(1.0);
+    ((prefs.editor.width.clamp(200.0, 2000.0) * zoom).min(room - 2.0 * (margin + GAP)), margin)
 }
 
 impl Editor {
@@ -204,6 +209,7 @@ impl Editor {
         self.answer(&ctx, cx, id);
         self.sweep(cx);
         if layout != Layout::Page {
+            self.page = None;
             let look = look(cx, ui.available_width());
             self.flow.pad = (0.0, 0.0);
             self.sync(&ctx, cx, texts, look);
@@ -232,7 +238,11 @@ impl Editor {
         } else {
             (GAP + margin * 0.85, (GAP + margin).max(room.y * 0.35))
         };
+        let zooms = self.keep_line(ui, look.zoom);
         self.sync(&ctx, cx, texts, look);
+        if zooms {
+            self.show_line(&ctx, cx, ui.available_rect_before_wrap().top());
+        }
         let mut area = ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
@@ -247,8 +257,13 @@ impl Editor {
             let screen = Rect::from_min_size(pos2(all.left(), all.top() + view.top()), view.size());
             // A trackpad can pull the page a little beyond its ends.
             let offset = view.top().clamp(0.0, (self.flow.total() - height).max(0.0));
-            let beyond = view.top() - offset;
-            let by = offset - self.offset.unwrap_or(offset);
+            let (beyond, by) = match zooms {
+                true => (0.0, 0.0),
+                false => (view.top() - offset, offset - self.offset.unwrap_or(offset)),
+            };
+            if by.abs() > 0.5 {
+                self.hold = None;
+            }
             if by.abs() > height * 3.0 {
                 self.flow.seek(offset);
             } else {
@@ -259,6 +274,7 @@ impl Editor {
             let r = ui.interact(screen, id, Sense::click_and_drag());
             let left = look.px(screen.center().x - look.width * 0.5);
             let origin = pos2(left, look.px(screen.top() - beyond));
+            self.page = Some(zoom::Page { window: screen, left });
             self.input(ui, cx, &r, origin, height);
             self.cell_input(ui, cx, id, origin, height);
             self.show_cursor(ui, cx, origin, height);
@@ -419,6 +435,7 @@ impl Editor {
         self.away = 0;
         self.typing = false;
         (self.goal, self.pending, self.blink) = (None, None, None);
+        self.hold = None;
     }
     /// The selected range in reading order; empty at a cursor and if it goes over several texts.
     pub fn selection(&self) -> Option<(TextRef, Range<Pos>)> {

@@ -1,5 +1,6 @@
 //! Go anywhere and do anything by typing a few letters.
 
+use crate::app::keys::{ZOOM_IN, ZOOM_OUT};
 use crate::tree::{self, Titled, titles};
 use crate::{
     cx::{Command, Cx, View},
@@ -36,6 +37,8 @@ enum Action {
     Password,
     Theme(ThemeKind),
     Focus,
+    /// The text larger or smaller, or as large as usual.
+    Zoom(Option<bool>),
     Footnote,
     Table,
     NextRemark,
@@ -344,6 +347,27 @@ fn actions(cx: &Cx) -> Vec<Entry> {
             tr("full screen##more words to find it by: Focus mode"),
         ),
         (
+            Zoom(Some(true)),
+            icons::ZOOM_IN,
+            tr("Larger text"),
+            Some(ZOOM_IN),
+            tr("zoom page size##more words to find it by: Larger text"),
+        ),
+        (
+            Zoom(Some(false)),
+            icons::ZOOM_OUT,
+            tr("Smaller text"),
+            Some(ZOOM_OUT),
+            tr("zoom page size##more words to find it by: Larger text"),
+        ),
+        (
+            Zoom(None),
+            icons::SEARCH,
+            tr("Text in its usual size"),
+            None,
+            tr("zoom page size##more words to find it by: Larger text"),
+        ),
+        (
             Footnote,
             SIGN,
             tr("Footnote##button that adds one"),
@@ -477,6 +501,8 @@ fn actions(cx: &Cx) -> Vec<Entry> {
         Theme(kind) => kind != cx.theme.kind,
         // Only a scene in front of her can get a footnote or a table.
         Footnote | Table => cx.nav.view == View::Write,
+        Zoom(Some(larger)) => cx.nav.view == View::Write && cx.prefs.editor.can_step(larger),
+        Zoom(None) => cx.nav.view == View::Write && cx.prefs.editor.percent() != 100,
         NextRemark | PreviousRemark => !remarks.is_empty(),
         KeepScene => cx.nav.node.is_some_and(|id| changed(Some(id))),
         KeepBook => changed(None),
@@ -586,6 +612,8 @@ fn run(ctx: &Context, cx: &mut Cx, target: Target) {
         Action::KeepScene => comments::keep_all(cx, cx.nav.node),
         Action::KeepBook => comments::keep_all(cx, None),
         Action::Focus => (cx.nav.focus, cx.nav.view) = (true, View::Write),
+        Action::Zoom(Some(larger)) => cx.prefs.editor.step_zoom(larger),
+        Action::Zoom(None) => cx.prefs.editor.set_zoom(1.0),
         Action::Undo => cx.commands.push(Command::Undo),
         Action::Redo => cx.commands.push(Command::Redo),
     }

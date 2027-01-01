@@ -91,3 +91,18 @@ fn an_arabic_name_is_written_in_an_english_window() {
     press(&mut h, Modifiers::NONE, Key::Home);
     assert!(cursor(&h).center().x > x);
 }
+
+/// In the window from right to left the smaller end of the slider is at the right.
+#[test]
+fn the_zoom_of_the_text_goes_to_the_left() {
+    let mut h = open(Language::Arabic, sample::book(), View::Write);
+    let zoom = |h: &Ui| h.state().as_ref().unwrap().prefs.editor.percent();
+    click(&mut h, Role::Button, tr("Zoom in"));
+    assert_eq!(zoom(&h), 110);
+    let line = h.get_by_role(Role::Slider).rect();
+    assert!(line.center().x < WIDTH / 2.0);
+    drag(&mut h, line.center(), line.left_center());
+    assert_eq!(zoom(&h), 300);
+    drag(&mut h, line.left_center() + vec2(7.0, 0.0), line.right_center());
+    assert_eq!(zoom(&h), 50);
+}

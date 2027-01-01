@@ -307,6 +307,9 @@
     "Also there##characters"
   ],
   [
+    "Always there##a drawing on a map, in every scene"
+  ],
+  [
     "An effect happens before its cause. Click to go there."
   ],
   [
@@ -317,6 +320,9 @@
   ],
   [
     "An example of a map"
+  ],
+  [
+    "Animals"
   ],
   [
     "Another StoryLoom window has it. Two windows would write over each other, so a book opens only once. Close it there, then try again."
@@ -340,6 +346,9 @@
     "Appearance##about a place"
   ],
   [
+    "Appears with a scene…##a drawing on a map"
+  ],
+  [
     "Approach##the hero comes closer to what is feared"
   ],
   [
@@ -352,6 +361,15 @@
     "April##month alone"
   ],
   [
+    "Armies"
+  ],
+  [
+    "Army camps"
+  ],
+  [
+    "Arrow keys move it, with Shift farther. Drag it with Alt held to copy it."
+  ],
+  [
     "As book {n}##of a series"
   ],
   [
@@ -362,6 +380,9 @@
   ],
   [
     "As read##order of the scenes"
+  ],
+  [
+    "At sea##drawings for a map: ships, harbours"
   ],
   [
     "At your pace of {n} character a day you reach the goal around {day}.",
@@ -394,13 +415,25 @@
     "Away for {n} scenes after “{scene}”"
   ],
   [
+    "Away from scene {until} to scene {from}##a drawing on a map; the scenes are numbers with names"
+  ],
+  [
     "Back"
+  ],
+  [
+    "Back to 100 %"
   ],
   [
     "Back to the book"
   ],
   [
     "Backups"
+  ],
+  [
+    "Banners and scrolls"
+  ],
+  [
+    "Battles and sieges"
   ],
   [
     "Before restoring “{name}”"
@@ -469,6 +502,12 @@
     "Books to show"
   ],
   [
+    "Border##a line on a map, between countries"
+  ],
+  [
+    "Bridges and crossings"
+  ],
+  [
     "Bring in the changes"
   ],
   [
@@ -503,6 +542,9 @@
   ],
   [
     "Cards##view of the board"
+  ],
+  [
+    "Castles and palaces"
   ],
   [
     "Cause and effect"
@@ -724,6 +766,9 @@
     "Circumstances give them no choice but to spend time together."
   ],
   [
+    "Cities"
+  ],
+  [
     "Classic##design of a printed book"
   ],
   [
@@ -887,6 +932,9 @@
     "Comments##on words of the text"
   ],
   [
+    "Compasses and ornaments"
+  ],
+  [
     "Connected##some relation"
   ],
   [
@@ -954,6 +1002,9 @@
   ],
   [
     "Create “{name}”"
+  ],
+  [
+    "Creatures##drawings for a map: animals, monsters"
   ],
   [
     "Crossing the threshold"
@@ -1082,6 +1133,9 @@
     "Delete…##verb"
   ],
   [
+    "Desert and ice##drawings for a map"
+  ],
+  [
     "Deserts"
   ],
   [
@@ -1103,6 +1157,9 @@
     "Divider##between two texts side by side"
   ],
   [
+    "Done"
+  ],
+  [
     "Done##button"
   ],
   [
@@ -1119,6 +1176,9 @@
   ],
   [
     "Draft##status of a scene"
+  ],
+  [
+    "Drag a continent or an island from the left onto the map. The sea around it comes by itself."
   ],
   [
     "Drag a drawing from the left onto the map."
@@ -1143,6 +1203,9 @@
   ],
   [
     "Drag to the scene that this one leads to"
+  ],
+  [
+    "Dragons and legends"
   ],
   [
     "Draw a map"
@@ -1330,6 +1393,9 @@
     "Facing the truth"
   ],
   [
+    "Factories and power"
+  ],
+  [
     "Facts at a glance:"
   ],
   [
@@ -1339,6 +1405,9 @@
     "Fade##verb"
   ],
   [
+    "Faith and ruins##drawings for a map: temples, graves"
+  ],
+  [
     "False trail"
   ],
   [
@@ -1346,6 +1415,9 @@
   ],
   [
     "Family, friends and rivals you draw on the relations chart are listed here."
+  ],
+  [
+    "Farms and mills"
   ],
   [
     "Fear or duty holds the hero back for a while."
@@ -1522,6 +1594,9 @@
     "Forests"
   ],
   [
+    "Forts and walls"
+  ],
+  [
     "Found by fixed rules. Each comes with the sentence that shows it. Take out what is wrong."
   ],
   [
@@ -1543,10 +1618,19 @@
     "From scene"
   ],
   [
+    "From scene {from} on##a drawing on a map; the scene is a number with a name"
+  ],
+  [
+    "From scene {from} to scene {until}##a drawing on a map; the scenes are numbers with names"
+  ],
+  [
     "From the start"
   ],
   [
     "From##first scene of a note"
+  ],
+  [
+    "Front line##a line on a map: where two armies face each other"
   ],
   [
     "Fully encrypted"
@@ -1659,6 +1743,9 @@
     "Grassland and fields"
   ],
   [
+    "Graves and tombs"
+  ],
+  [
     "Green"
   ],
   [
@@ -1666,6 +1753,9 @@
   ],
   [
     "Growing closer"
+  ],
+  [
+    "Harbours and lighthouses"
   ],
   [
     "Headers and footers were left out, because the printed book gets its own: {words}"
@@ -1681,6 +1771,9 @@
   ],
   [
     "Heading##paragraph style"
+  ],
+  [
+    "Heights##drawings for a map: mountains, hills, rocks"
   ],
   [
     "Here in “{scene}”"
@@ -1836,6 +1929,9 @@
     "Include in export"
   ],
   [
+    "Inns and markets"
+  ],
+  [
     "Insert column to the left"
   ],
   [
@@ -1913,6 +2009,9 @@
     "It is not an Excel (.xlsx) file."
   ],
   [
+    "It is there from the start##a drawing on a map"
+  ],
+  [
     "It is used {places}.##such as: It is used in 5 scenes and on 1 map."
   ],
   [
@@ -1926,6 +2025,9 @@
   ],
   [
     "It stands on every page of the copy"
+  ],
+  [
+    "It stays##a drawing on a map"
   ],
   [
     "It was moved, renamed or deleted, or its disk is not connected."
@@ -2053,6 +2155,9 @@
   ],
   [
     "Lakes"
+  ],
+  [
+    "Land##drawings for a map: continents, islands"
   ],
   [
     "Language"
@@ -2211,7 +2316,13 @@
     "Love##kind of relation"
   ],
   [
+    "Magic and wonders"
+  ],
+  [
     "Make a strong password"
+  ],
+  [
+    "Make it a place of the story"
   ],
   [
     "Making the book…"
@@ -2239,6 +2350,9 @@
   ],
   [
     "March {year}"
+  ],
+  [
+    "March##an arrow on a map: the way of an army"
   ],
   [
     "March##month alone"
@@ -2283,6 +2397,9 @@
     "Mine becomes a copy next to it."
   ],
   [
+    "Mines and quarries"
+  ],
+  [
     "Mirror##turn left and right round"
   ],
   [
@@ -2290,6 +2407,12 @@
   ],
   [
     "Mo##Monday"
+  ],
+  [
+    "Modern buildings"
+  ],
+  [
+    "Modern warfare"
   ],
   [
     "Modern##design of a printed book"
@@ -2382,10 +2505,16 @@
     "Name"
   ],
   [
+    "Name of a sea or a region"
+  ],
+  [
     "Name of the author##in the copyright of a book"
   ],
   [
     "Name of the beat##turning point of a plot"
+  ],
+  [
+    "Name of the drawing"
   ],
   [
     "Name of the filter"
@@ -2415,6 +2544,9 @@
     "Name##column of a table"
   ],
   [
+    "Name##of a drawing on a map, field"
+  ],
+  [
     "Name##of a plotline"
   ],
   [
@@ -2422,6 +2554,12 @@
   ],
   [
     "Name, if you like"
+  ],
+  [
+    "Names for seas and lands"
+  ],
+  [
+    "Name…##give a drawing on a map a name"
   ],
   [
     "Never connects to the internet"
@@ -2772,6 +2910,9 @@
     "October##month alone"
   ],
   [
+    "Oil and gas"
+  ],
+  [
     "Old fears"
   ],
   [
@@ -2779,6 +2920,9 @@
   ],
   [
     "On average {n}##words per chapter"
+  ],
+  [
+    "On the way##drawings for a map: roads, borders, camps"
   ],
   [
     "One book"
@@ -3018,6 +3162,9 @@
     "Paste"
   ],
   [
+    "Path##a line on a map, for walking"
+  ],
+  [
     "Pause##button"
   ],
   [
@@ -3043,6 +3190,9 @@
   ],
   [
     "Pins##on a map"
+  ],
+  [
+    "Pirates"
   ],
   [
     "Place##in the story"
@@ -3091,6 +3241,9 @@
   ],
   [
     "Point of view"
+  ],
+  [
+    "Press and pull to draw a line, or click point after point and double-click at the end. Escape cancels."
   ],
   [
     "Pressure from outside grows while doubts and quarrels grow within."
@@ -3162,6 +3315,9 @@
     "Quote##paragraph style"
   ],
   [
+    "Railway##a line on a map"
+  ],
+  [
     "Reading order"
   ],
   [
@@ -3172,6 +3328,9 @@
   ],
   [
     "Reasons against it"
+  ],
+  [
+    "Recently used##drawings"
   ],
   [
     "Redo"
@@ -3349,7 +3508,16 @@
     "Rival##kind of relation"
   ],
   [
+    "River##a line on a map"
+  ],
+  [
     "Rivers"
+  ],
+  [
+    "Road##a line on a map"
+  ],
+  [
+    "Roads and borders"
   ],
   [
     "Rock bottom"
@@ -3368,6 +3536,9 @@
   ],
   [
     "Rows##one for each character"
+  ],
+  [
+    "Ruins and monuments"
   ],
   [
     "Sa##Saturday"
@@ -3482,6 +3653,12 @@
   ],
   [
     "Screens##heading above the shortcuts of the screens"
+  ],
+  [
+    "Sea creatures"
+  ],
+  [
+    "Sea route##a line on a map"
   ],
   [
     "Search all books"
@@ -3677,6 +3854,9 @@
     "Show: {name}, {n}##how many scenes"
   ],
   [
+    "Signs of the story##a kind of drawings for a map: key, crown, heart"
+  ],
+  [
     "Simple text with # for headings and * for italics. Comments and highlights stay here."
   ],
   [
@@ -3770,6 +3950,9 @@
     "Status##of a scene"
   ],
   [
+    "Stone road##a line on a map"
+  ],
+  [
     "Stop following##a character"
   ],
   [
@@ -3777,6 +3960,9 @@
   ],
   [
     "Story structure"
+  ],
+  [
+    "Story##drawings for a map: a heart, a key, magic, weather"
   ],
   [
     "StoryLoom asks macOS and Windows to leave the text out of pictures of the screen. Linux cannot do that."
@@ -3908,7 +4094,13 @@
     "Taking the risk"
   ],
   [
+    "Temples and holy places"
+  ],
+  [
     "Tests, allies and enemies"
+  ],
+  [
+    "Text in its usual size"
   ],
   [
     "Text of the note"
@@ -4596,13 +4788,25 @@
     "Towns and buildings"
   ],
   [
+    "Towns and houses##drawings for a map"
+  ],
+  [
     "Traces and statements do not quite fit together."
+  ],
+  [
+    "Trains, cars and planes"
   ],
   [
     "Transition##paragraph style of a screenplay"
   ],
   [
     "Trash##the place for deleted scenes"
+  ],
+  [
+    "Travellers and wagons"
+  ],
+  [
+    "Treasure"
   ],
   [
     "Trials show who can be trusted and what the hero still has to learn."
@@ -4686,6 +4890,9 @@
     "Until scene"
   ],
   [
+    "Until scene {until}##a drawing on a map; the scene is a number with a name"
+  ],
+  [
     "Until the end"
   ],
   [
@@ -4725,6 +4932,9 @@
     "Used recently"
   ],
   [
+    "Vanishes with a scene…##a drawing on a map"
+  ],
+  [
     "Version name"
   ],
   [
@@ -4741,6 +4951,21 @@
   ],
   [
     "Volcanoes"
+  ],
+  [
+    "Wall##a line on a map, such as the wall of a town"
+  ],
+  [
+    "War##drawings for a map: battles, armies"
+  ],
+  [
+    "Warships"
+  ],
+  [
+    "Water around the land"
+  ],
+  [
+    "Water##drawings for a map: lakes, rivers"
   ],
   [
     "Waterfalls"
@@ -4767,10 +4992,16 @@
     "We##Wednesday"
   ],
   [
+    "Weather and sky"
+  ],
+  [
     "Weave##threads of the characters"
   ],
   [
     "Wed##Wednesday"
+  ],
+  [
+    "Wells and springs"
   ],
   [
     "What changes"
@@ -4917,6 +5148,12 @@
     "With a password"
   ],
   [
+    "With which scene does it appear?##a drawing on a map"
+  ],
+  [
+    "With which scene does it vanish?##a drawing on a map"
+  ],
+  [
     "Without a chapter"
   ],
   [
@@ -4930,6 +5167,9 @@
   ],
   [
     "Without the password nobody can read anything in it. Nobody can recover a lost password: then make a new copy."
+  ],
+  [
+    "Woods and fields##drawings for a map"
   ],
   [
     "Word document for reading"
@@ -4971,6 +5211,9 @@
     "Words##number of words"
   ],
   [
+    "Work and trade##drawings for a map: mines, mills, markets"
+  ],
+  [
     "World##name of the screen with characters and places"
   ],
   [
@@ -4984,6 +5227,12 @@
   ],
   [
     "Write a comment"
+  ],
+  [
+    "Write a name here…##on a map: of a sea, a region"
+  ],
+  [
+    "Write a name on the map"
   ],
   [
     "Write the footnote…"
@@ -5002,6 +5251,9 @@
   ],
   [
     "Writing"
+  ],
+  [
+    "Writing and frames##drawings for a map: banners, compasses"
   ],
   [
     "Writing##heading above shortcuts"
@@ -5109,7 +5361,13 @@
     "Zoom in, then drag from the dot of a scene to another one to show what leads to what."
   ],
   [
+    "Zoom of the text"
+  ],
+  [
     "Zoom out"
+  ],
+  [
+    "Zoom {percent}, back to 100 %##a button; the zoom of the text"
   ],
   [
     "accept all changes"
@@ -5242,6 +5500,9 @@
     "average words"
   ],
   [
+    "barn, windmill, watermill, silo, bees, orchard, plough, harvest##more words to find drawings by: Farms and mills"
+  ],
+  [
     "beat##undo"
   ],
   [
@@ -5249,6 +5510,9 @@
   ],
   [
     "before the scene"
+  ],
+  [
+    "boat, sail, pirate, whale, monster, kraken, anchor##more words to find drawings by: Ships and sea creatures"
   ],
   [
     "body text"
@@ -5266,6 +5530,18 @@
     "cards outline##more words to find it by: Board"
   ],
   [
+    "cart, coach, caravan, rider, pilgrims, sledge, balloon, refugees, journey##more words to find drawings by: Travellers and wagons"
+  ],
+  [
+    "cemetery, death, burial, crypt, mausoleum, memorial, coffin##more words to find drawings by: Graves and tombs"
+  ],
+  [
+    "change the sea"
+  ],
+  [
+    "change when a drawing is there"
+  ],
+  [
     "character##below a large number: length of a text",
     "characters##below a large number: length of a text"
   ],
@@ -5277,6 +5553,12 @@
   ],
   [
     "chart family##more words to find it by: Relations"
+  ],
+  [
+    "church, cathedral, mosque, synagogue, pagoda, shrine, monastery, altar##more words to find drawings by: Temples and holy places"
+  ],
+  [
+    "city, village, house, castle, tower, harbour, ruin, capital##more words to find drawings by: Towns and buildings"
   ],
   [
     "clear formatting"
@@ -5369,6 +5651,9 @@
     "deleting"
   ],
   [
+    "down, slope, mound, meadow, barrow##more words to find drawings by: Hills"
+  ],
+  [
     "duplicate##undo, a chapter or scene"
   ],
   [
@@ -5399,7 +5684,13 @@
     "formatting"
   ],
   [
+    "fortress, tower, gate, bastion, citadel, watchtower, drawbridge, defence##more words to find drawings by: Forts and walls"
+  ],
+  [
     "full screen##more words to find it by: Focus mode"
+  ],
+  [
+    "glacier, iceberg, winter, frost, cold, snow##more words to find drawings by: Ice and snow"
   ],
   [
     "goal"
@@ -5408,13 +5699,28 @@
     "goals words statistics##more words to find it by: Progress"
   ],
   [
+    "gold, chest, coins, jewels, map, cross, crown, key##more words to find drawings by: Treasure"
+  ],
+  [
+    "gold, silver, coal, gems, salt, ore, shaft, pickaxe##more words to find drawings by: Mines and quarries"
+  ],
+  [
+    "gorge, ravine, valley, chasm, rock##more words to find drawings by: Cliffs and canyons"
+  ],
+  [
     "heading"
   ],
   [
     "heading row"
   ],
   [
+    "heart, love, danger, secret, clue, key, crown, mask, letter, footprints##more words to find drawings by: Signs of the story"
+  ],
+  [
     "highlight"
+  ],
+  [
+    "horse, wolf, bear, deer, eagle, lion, elephant, camel, cattle##more words to find drawings by: Animals"
   ],
   [
     "image"
@@ -5445,6 +5751,9 @@
     "include in export"
   ],
   [
+    "industry, power station, nuclear, dam, wind turbine, solar, steel, warehouse##more words to find drawings by: Factories and power"
+  ],
+  [
     "insert column"
   ],
   [
@@ -5466,13 +5775,25 @@
     "kind of relation"
   ],
   [
+    "king, queen, throne, tower, fortress, manor, villa##more words to find drawings by: Castles and palaces"
+  ],
+  [
     "label of relation"
   ],
   [
     "labels##undo"
   ],
   [
+    "land, country, mainland, world, realm##more words to find drawings by: Continents"
+  ],
+  [
+    "land, isle, atoll, archipelago, shore##more words to find drawings by: Islands"
+  ],
+  [
     "language"
+  ],
+  [
+    "lava, fire, crater, eruption, smoke, ash##more words to find drawings by: Volcanoes"
   ],
   [
     "leads to “{scene}”"
@@ -5493,7 +5814,19 @@
     "mark note"
   ],
   [
+    "marsh, bog, moor, reeds, mud##more words to find drawings by: Swamps"
+  ],
+  [
+    "meadow, steppe, farm, harvest, grass, wheat##more words to find drawings by: Grassland and fields"
+  ],
+  [
     "mirror drawing"
+  ],
+  [
+    "monster, kraken, mermaid, shark, dolphin, whale, octopus, fish##more words to find drawings by: Sea creatures"
+  ],
+  [
+    "monster, unicorn, griffin, phoenix, giant, troll, werewolf, ghost##more words to find drawings by: Dragons and legends"
   ],
   [
     "move beat"
@@ -5529,10 +5862,16 @@
     "move##undo, a book, chapter or scene"
   ],
   [
+    "name drawing"
+  ],
+  [
     "name##undo"
   ],
   [
     "names from the text"
+  ],
+  [
+    "navy, fleet, frigate, galley, submarine, aircraft carrier, naval battle##more words to find drawings by: Warships"
   ],
   [
     "new note"
@@ -5589,6 +5928,12 @@
     "paste"
   ],
   [
+    "path, trail, street, railway, train, river, wall, route, march, army, front, battle##more words to find drawings by: Roads and borders"
+  ],
+  [
+    "peak, summit, range, rock, snow, pass##more words to find drawings by: Mountains"
+  ],
+  [
     "picture##undo"
   ],
   [
@@ -5616,7 +5961,19 @@
     "point of view##undo"
   ],
   [
+    "port, jetty, quay, dock, crane, buoy, fishing village, ferry##more words to find drawings by: Harbours and lighthouses"
+  ],
+  [
+    "pyramid, sphinx, statue, standing stones, obelisk, aqueduct, excavation##more words to find drawings by: Ruins and monuments"
+  ],
+  [
     "quote"
+  ],
+  [
+    "railway, locomotive, station, bus, lorry, motorcycle, bicycle, airship, rocket##more words to find drawings by: Trains, cars and planes"
+  ],
+  [
+    "reef, beach, shore, cliff, lagoon, sand##more words to find drawings by: Coasts and reefs"
   ],
   [
     "reject all changes"
@@ -5692,6 +6049,12 @@
     "rests for {n}##so many scenes, in little room"
   ],
   [
+    "river, ford, viaduct, signpost, milestone, toll, tunnel, gate##more words to find drawings by: Bridges and crossings"
+  ],
+  [
+    "sand, dune, cactus, oasis, heat, dry##more words to find drawings by: Deserts"
+  ],
+  [
     "save filter"
   ],
   [
@@ -5729,6 +6092,12 @@
     "sister sisters brother brothers sibling siblings twin twins cousin cousins wife husband spouse spouses married couple##labels of relatives who stand side by side in a family tree, with spaces between them, all common forms"
   ],
   [
+    "skull, black flag, captain, parrot, hook, cannon, rum, robbers##more words to find drawings by: Pirates"
+  ],
+  [
+    "skyscraper, hospital, police, airport, hotel, prison, museum##more words to find drawings by: Modern buildings"
+  ],
+  [
     "small caps"
   ],
   [
@@ -5736,6 +6105,9 @@
   ],
   [
     "snapshots compare restore##more words to find it by: Kept versions"
+  ],
+  [
+    "soldiers, cavalry, infantry, archers, legion, knights, troops, general##more words to find drawings by: Armies"
   ],
   [
     "spelling"
@@ -5750,6 +6122,9 @@
     "status##undo"
   ],
   [
+    "stone, boulder, cavern, grotto, mine, crystal##more words to find drawings by: Caves and rocks"
+  ],
+  [
     "stretch note"
   ],
   [
@@ -5762,7 +6137,13 @@
     "structure##undo"
   ],
   [
+    "sun, moon, stars, rain, storm, lightning, snow, fog, wind, rainbow##more words to find drawings by: Weather and sky"
+  ],
+  [
     "swap direction"
+  ],
+  [
+    "swords, catapult, trebuchet, ram, siege tower, cannon, duel, surrender##more words to find drawings by: Battles and sieges"
   ],
   [
     "synopsis"
@@ -5787,6 +6168,21 @@
   ],
   [
     "take scene from place"
+  ],
+  [
+    "tank, trench, bunker, aircraft, helicopter, missile, radar, soldier##more words to find drawings by: Modern warfare"
+  ],
+  [
+    "tavern, shop, bazaar, smithy, theatre, library, school##more words to find drawings by: Inns and markets"
+  ],
+  [
+    "tent, bivouac, palisade, field hospital, depot, watch, headquarters, quarters##more words to find drawings by: Army camps"
+  ],
+  [
+    "text, writing, title, letters, region, country##more words to find drawings by: Names for seas and lands"
+  ],
+  [
+    "text, writing, title, ribbon, shield, sign, frame, flag##more words to find drawings by: Banners and scrolls"
   ],
   [
     "the disk does not answer"
@@ -5828,6 +6224,15 @@
     "title##undo"
   ],
   [
+    "town, capital, skyline, metropolis, walls, towers##more words to find drawings by: Cities"
+  ],
+  [
+    "tree, palm, rainforest, tropics, oasis##more words to find drawings by: Palms and jungle"
+  ],
+  [
+    "tree, wood, grove, pine, oak, leaves##more words to find drawings by: Forests"
+  ],
+  [
     "turn drawing"
   ],
   [
@@ -5846,10 +6251,34 @@
     "until {date}##the deadline"
   ],
   [
+    "water, cascade, river, spring##more words to find drawings by: Waterfalls"
+  ],
+  [
+    "water, fountain, pump, bucket, cistern, oasis, thirst##more words to find drawings by: Wells and springs"
+  ],
+  [
+    "water, pond, pool, oasis, lagoon##more words to find drawings by: Lakes"
+  ],
+  [
+    "water, stream, brook, delta, spring##more words to find drawings by: Rivers"
+  ],
+  [
+    "water, waves, deep, bay, gulf##more words to find drawings by: Seas and oceans"
+  ],
+  [
+    "well, derrick, pump, refinery, pipeline, tanker, platform, petrol##more words to find drawings by: Oil and gas"
+  ],
+  [
+    "wind rose, north, scale, sextant, globe, corner, frame##more words to find drawings by: Compasses and ornaments"
+  ],
+  [
     "with this book##above it stands how long"
   ],
   [
     "with this series##above it stands how long"
+  ],
+  [
+    "wizard, portal, spell, crystal, potion, rune, fairy, enchanted##more words to find drawings by: Magic and wonders"
   ],
   [
     "word excel open##more words to find it by: Import"
@@ -5866,6 +6295,9 @@
   ],
   [
     "your goal for the day is done"
+  ],
+  [
+    "zoom page size##more words to find it by: Larger text"
   ],
   [
     "{at} of {all}##matches"

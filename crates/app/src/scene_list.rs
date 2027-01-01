@@ -1,4 +1,4 @@
-//! The list to choose the first or last scene of a note from.
+//! The list to choose a scene from: where a note begins, when something appears on a map.
 
 use crate::{cx::Cx, i18n::tr, icons, tree, widgets};
 use eframe::egui::*;

@@ -118,7 +118,7 @@ impl Ink<'_> {
 }
 
 /// The same line without the points one would not miss.
-fn thinned(way: &[Pos2]) -> Vec<Pos2> {
+pub(super) fn thinned(way: &[Pos2]) -> Vec<Pos2> {
     let Some((first, last)) = way.first().zip(way.last()) else { return vec![] };
     let mut out = vec![*first];
     keep(way, &mut out);

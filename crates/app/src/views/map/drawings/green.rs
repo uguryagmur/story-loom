@@ -1,6 +1,16 @@
 //! Where something grows.
 
-use super::pen::{Art, Pen, Tree};
+pub(super) mod forest;
+mod forest_props;
+pub(super) mod grassland;
+pub(super) mod jungle;
+pub(super) mod swamp;
+mod swamp_animals;
+
+use super::{
+    edge,
+    pen::{self, Art, Pen, Tree},
+};
 use crate::theme::Tone;
 use eframe::egui::{Pos2, pos2, vec2};
 

@@ -2,11 +2,12 @@
 
 use crate::{cx::View, folder, theme::ThemeKind};
 use loom_core::{Language, NodeId, lang};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
     io::{self, Write},
+    ops::RangeInclusive,
     path::{Path, PathBuf},
 };
 
@@ -76,6 +77,10 @@ pub struct EditorPrefs {
     /// Serif or sans.
     pub serif: bool,
     pub size: f32,
+    /// How large the page is looked at; 1 is the size above. Only for the eye: books and exports do
+    /// not know it. See [`EditorPrefs::scale`].
+    #[serde(deserialize_with = "zoom")]
+    pub zoom: f32,
     pub line_height: f32,
     /// Width of the text column in points.
     pub width: f32,
@@ -87,6 +92,41 @@ pub struct EditorPrefs {
     pub spelling: bool,
     /// Puts characters and places into a scene while it is written.
     pub fill_in: bool,
+}
+/// The smallest and the largest page.
+pub const ZOOM: RangeInclusive<f32> = 0.5..=3.0;
+
+/// Whatever stands in the file, the page can be read, and the other settings are kept.
+fn zoom<'de, D: Deserializer<'de>>(file: D) -> Result<f32, D::Error> {
+    let zoom = serde_json::Value::deserialize(file)?.as_f64().unwrap_or(1.0);
+    Ok(possible(zoom as f32))
+}
+fn possible(zoom: f32) -> f32 {
+    if zoom.is_finite() { zoom.clamp(*ZOOM.start(), *ZOOM.end()) } else { 1.0 }
+}
+impl EditorPrefs {
+    /// The zoom in whole percents. The wheel goes in smaller steps, but letters of ever new sizes
+    /// would fill the memory of the graphics card.
+    pub fn percent(&self) -> usize {
+        (possible(self.zoom) * 100.0).round() as usize
+    }
+    /// How many times as large as usual the page is.
+    pub fn scale(&self) -> f32 {
+        self.percent() as f32 / 100.0
+    }
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = possible(zoom);
+    }
+    /// Whether the page can become larger or smaller still.
+    pub fn can_step(&self, larger: bool) -> bool {
+        self.scale() != if larger { *ZOOM.end() } else { *ZOOM.start() }
+    }
+    /// To the next ten percent.
+    pub fn step_zoom(&mut self, larger: bool) {
+        let now = self.percent();
+        let to = if larger { now / 10 + 1 } else { now.div_ceil(10) - 1 };
+        self.set_zoom(to as f32 / 10.0);
+    }
 }
 /// How the author likes the loom, for all projects.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -139,6 +179,7 @@ impl Default for EditorPrefs {
         Self {
             serif: true,
             size: 18.0,
+            zoom: 1.0,
             line_height: 1.65,
             width: 660.0,
             indent: true,
@@ -259,6 +300,41 @@ mod tests {
         fs::write(data.join(FILE), "{ \"author\": ").unwrap();
         assert_eq!(Prefs::load(&data), Prefs::default());
         assert!(data.join("settings damaged.json").exists());
+    }
+
+    #[test]
+    fn a_broken_zoom_is_corrected_and_nothing_else_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        for (written, read) in [
+            ("1.8", 1.8),
+            ("0", 0.5),
+            ("-4", 0.5),
+            ("1e300", 1.0),
+            ("99", 3.0),
+            ("null", 1.0),
+            ("\"big\"", 1.0),
+        ] {
+            let file = format!(r#"{{ "author": "Işıl", "editor": {{ "size": 20, "zoom": {written} }} }}"#);
+            fs::write(dir.path().join(FILE), file).unwrap();
+            let prefs = Prefs::load(dir.path());
+            assert_eq!((prefs.editor.zoom, prefs.editor.size), (read, 20.0), "{written}");
+            assert_eq!(prefs.author, "Işıl");
+        }
+        let old: EditorPrefs = serde_json::from_str(r#"{ "size": 20 }"#).unwrap();
+        assert_eq!(old.percent(), 100, "a file from before there was a zoom");
+    }
+
+    #[test]
+    fn steps_of_the_zoom_end_at_whole_tens() {
+        let mut p = EditorPrefs::default();
+        let mut step = |from: f32, larger| {
+            p.set_zoom(from);
+            p.step_zoom(larger);
+            p.percent()
+        };
+        assert_eq!([step(1.0, true), step(1.0, false)], [110, 90]);
+        assert_eq!([step(1.034, true), step(1.034, false)], [110, 100]);
+        assert_eq!([step(3.0, true), step(0.5, false)], [300, 50]);
     }
 
     #[test]

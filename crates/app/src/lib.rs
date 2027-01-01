@@ -17,6 +17,7 @@ pub mod mirror;
 pub mod playback;
 pub mod prefs;
 pub mod sample;
+pub mod scene_list;
 pub mod session;
 pub mod theme;
 pub mod tree;

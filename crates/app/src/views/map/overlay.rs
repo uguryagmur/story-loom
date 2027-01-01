@@ -70,8 +70,10 @@ impl MapView {
     /// What to do next, while there is something to say.
     fn banner(&self, ui: &Ui, cx: &Cx, look: &Look) {
         let t = cx.theme;
+        let sea =
+            cx.book.maps.iter().any(|m| Some(m.id) == self.shown && m.water == loom_core::Water::AroundLand);
         let text = match self.hand {
-            _ if self.desk.on => match self.desk.hint(!self.map_has_drawings(cx)) {
+            _ if self.desk.on => match self.desk.hint(!self.map_has_drawings(cx), sea) {
                 Some(hint) => hint.into(),
                 None => return,
             },

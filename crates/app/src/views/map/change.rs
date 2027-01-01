@@ -6,8 +6,10 @@ use crate::{
     i18n::{msg, tr},
     images,
 };
-use loom_core::{AssetId, Book, MapId, Pin, PinTarget, SheetId, SheetKind, StoryMap};
-use loom_core::{Piece, PieceId};
+use loom_core::{
+    AssetId, Book, MapId, Piece, PieceId, Pin, PinTarget, Sheet, SheetId, SheetKind, StoryMap, Water, lang,
+};
+use std::sync::Arc;
 
 fn map_mut(book: &mut Book, id: MapId) -> Option<&mut StoryMap> {
     book.maps.iter_mut().find(|m| m.id == id)
@@ -22,12 +24,12 @@ fn checked(cx: &mut Cx, bytes: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
     ok
 }
 /// Adds a map with this picture and shows it.
-pub fn add_map(cx: &mut Cx, name: &str, bytes: Vec<u8>) {
+pub fn add_map(cx: &mut Cx, name: &str, bytes: Vec<u8>, water: Water) {
     let Some((bytes, mime)) = checked(cx, bytes) else { return };
     cx.nav.map = Some(cx.edit("add map", |b| {
         let image = b.add_asset(name, mime, bytes.into());
         let id = b.new_id();
-        b.maps.push(StoryMap { id, name: name.into(), image, pins: vec![], pieces: vec![] });
+        b.maps.push(StoryMap { water, ..StoryMap::new(id, name, image) });
         id
     }));
 }
@@ -37,6 +39,7 @@ pub fn replace_picture(cx: &mut Cx, map: MapId, name: &str, bytes: Vec<u8>) {
     cx.edit("replace picture", |b| {
         let new = b.add_asset(name, mime, bytes.into());
         if let Some(m) = map_mut(b, map) {
+            m.water = Water::None;
             let old = std::mem::replace(&mut m.image, new);
             drop_picture(b, old);
         }
@@ -47,6 +50,13 @@ fn drop_picture(book: &mut Book, image: AssetId) {
     if book.maps.iter().all(|m| m.image != image) {
         book.assets.remove(&image);
     }
+}
+pub fn set_water(cx: &mut Cx, map: MapId, water: Water) {
+    cx.edit("change the sea", |b| {
+        if let Some(m) = map_mut(b, map) {
+            m.water = water;
+        }
+    });
 }
 pub fn rename_map(cx: &mut Cx, map: MapId, name: &str) {
     cx.edit("rename map", |b| {
@@ -114,11 +124,46 @@ pub fn add_piece(cx: &mut Cx, map: MapId, mut piece: Piece) -> PieceId {
         id
     })
 }
+/// Whether it is like this already: then there is nothing to undo.
+fn is_same(cx: &Cx, piece: &Piece) -> bool {
+    cx.book.maps.iter().flat_map(|m| &m.pieces).any(|p| p == piece)
+}
 pub fn change_piece(cx: &mut Cx, map: MapId, label: &'static str, piece: Piece) {
+    if is_same(cx, &piece) {
+        return;
+    }
     cx.edit(label, |b| {
         if let Some(p) = map_mut(b, map).and_then(|m| m.pieces.iter_mut().find(|p| p.id == piece.id)) {
             *p = piece;
         }
+    });
+}
+/// The name of the step of undo for a change of its scenes.
+pub const TIME: &str = msg!("change when a drawing is there");
+
+/// One of many small moves, which are undone together.
+pub fn nudge_piece(cx: &mut Cx, map: MapId, piece: Piece) {
+    if is_same(cx, &piece) {
+        return;
+    }
+    cx.edit_run(msg!("move drawing"), None, |b| {
+        if let Some(p) = map_mut(b, map).and_then(|m| m.pieces.iter_mut().find(|p| p.id == piece.id)) {
+            *p = piece;
+        }
+    });
+}
+/// Gives a drawing this name and pins the place that has it, which is made if there is none.
+pub fn place_of_piece(cx: &mut Cx, map: MapId, id: PieceId, name: &str, pos: Share) {
+    cx.edit("add place", |b| {
+        if let Some(p) = map_mut(b, map).and_then(|m| m.pieces.iter_mut().find(|p| p.id == id)) {
+            p.name = name.into();
+        }
+        let plain = |name: &str| lang::lower(b.language, name.trim());
+        let wanted = plain(name);
+        let same = |(_, s): &(&SheetId, &Arc<Sheet>)| s.kind == SheetKind::Place && plain(&s.name) == wanted;
+        let place = b.sheets.iter().find(same).map(|(id, _)| *id);
+        let place = place.unwrap_or_else(|| b.add_sheet(SheetKind::Place, name));
+        put(b, map, PinTarget::Place(place), pos);
     });
 }
 pub fn remove_piece(cx: &mut Cx, map: MapId, id: PieceId) {
@@ -130,6 +175,11 @@ pub fn remove_piece(cx: &mut Cx, map: MapId, id: PieceId) {
 }
 /// Above or below all others.
 pub fn restack(cx: &mut Cx, map: MapId, id: PieceId, front: bool) {
+    let pieces = cx.book.maps.iter().find(|m| m.id == map).map(|m| &m.pieces);
+    let end = pieces.and_then(|all| if front { all.last() } else { all.first() });
+    if end.is_some_and(|p| p.id == id) {
+        return;
+    }
     cx.edit("arrange drawings", |b| {
         let Some(m) = map_mut(b, map) else { return };
         let Some(i) = m.pieces.iter().position(|p| p.id == id) else { return };
