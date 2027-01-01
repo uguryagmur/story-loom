@@ -7,4 +7,10 @@
     <icon name="storyloom"/>
     <glob pattern="*.loom"/>
   </mime-type>
+  <mime-type type="application/x-storyloom-editing">
+    <comment>StoryLoom editing copy</comment>
+    <comment xml:lang="tr">StoryLoom düzenleme kopyası</comment>
+    <icon name="storyloom"/>
+    <glob pattern="*.loomedit"/>
+  </mime-type>
 </mime-info>

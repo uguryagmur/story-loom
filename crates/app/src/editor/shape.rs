@@ -91,7 +91,9 @@ fn endless() -> LayoutJob {
 
 fn plain(ctx: &Context, look: &Look, para: &Para) -> Shaped {
     let mut job = endless();
+    let changed = look.changed();
     for (range, format) in para.segments() {
+        let look = if format.change.is_some() { &changed } else { look };
         look.append(&mut job, para.kind, &para.text[range], format.style);
     }
     let galley = (!para.text.is_empty()).then(|| ctx.fonts_mut(|f| f.layout_job(job)));
@@ -216,12 +218,14 @@ fn jobs(
     apart: f32,
     note: usize,
 ) -> Vec<(LayoutJob, Vec<Section>)> {
-    let mut styles: Vec<(usize, Style)> = vec![];
+    let mut styles: Vec<(usize, Style, bool)> = vec![];
+    let red = look.changed();
     let mut count = 0;
     for (range, format) in para.segments() {
         // Joined letters are not torn apart where only a comment or highlight begins.
-        if styles.last().is_none_or(|s| s.1 != format.style) {
-            styles.push((count, format.style));
+        let changed = format.change.is_some();
+        if styles.last().is_none_or(|s| (s.1, s.2) != (format.style, changed)) {
+            styles.push((count, format.style, changed));
         }
         count += para.text[range].chars().count();
     }
@@ -243,7 +247,8 @@ fn jobs(
     let mut job = endless();
     let mut sections = vec![];
     let mut notes = note..;
-    for (n, (from, style)) in styles.iter().enumerate() {
+    for (n, (from, style, changed)) in styles.iter().enumerate() {
+        let look = if *changed { &red } else { look };
         let to = styles.get(n + 1).map_or(chars.len(), |s| s.0);
         let mut at = *from;
         while at < to {
@@ -271,7 +276,10 @@ fn jobs(
                     job.append(&text, apart, look.arabic(para.kind, *style));
                 }
                 Way::Note => {
-                    let number = notes.next().unwrap_or(note).to_string();
+                    let n = notes.next().unwrap_or(note);
+                    let inside = para.notes.get(n - note).is_some_and(|t| t.has_changes());
+                    let look = if inside { &red } else { look };
+                    let number = n.to_string();
                     let mut format = look.format(para.kind, Style::default());
                     format.font_id = FontId::new(format.font_id.size * 0.66, format.font_id.family);
                     format.color = look.theme.accent;

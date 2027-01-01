@@ -201,7 +201,7 @@ mod tests {
         let pin = |id, target, pos| Pin { id: PinId(id), target, pos };
         let pins =
             vec![pin(1, PinTarget::Place(harbour), [0.1, 0.1]), pin(2, PinTarget::Scene(s[2]), [0.9, 0.9])];
-        let map = StoryMap { id: MapId(1), name: String::new(), image: AssetId(1), pins };
+        let map = StoryMap { id: MapId(1), name: String::new(), image: AssetId(1), pins, pieces: vec![] };
         let (at_harbour, own) = ([0.1, 0.1], [0.9, 0.9]);
 
         let mut order = b.scenes();

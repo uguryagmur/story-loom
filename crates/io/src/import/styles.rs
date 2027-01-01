@@ -113,7 +113,7 @@ impl Props {
                 self.underline.or(character.underline).or(para.underline).unwrap_or(false),
             );
         let highlight = self.highlight.or(character.highlight).or(para.highlight).flatten();
-        Format { style, highlight, comment: None }
+        Format { style, highlight, comment: None, change: None }
     }
 }
 

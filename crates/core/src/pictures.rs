@@ -157,7 +157,13 @@ mod tests {
         b.volume_mut(second).info.cover = Some(cover);
         b.volume_mut(gone).info.cover = Some(trashed);
         b.sheet_mut(sheet).unwrap().image = Some(face);
-        b.maps.push(StoryMap { id: MapId(900), name: String::new(), image: map, pins: vec![] });
+        b.maps.push(StoryMap {
+            id: MapId(900),
+            name: String::new(),
+            image: map,
+            pins: vec![],
+            pieces: vec![],
+        });
         let scenes = vec![(NodeId(999), String::new(), shown(old))];
         let kept = Snapshot { id: SnapshotId(901), name: String::new(), created: String::new(), scenes };
         b.snapshots.push(Arc::new(kept));

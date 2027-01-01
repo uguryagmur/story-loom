@@ -1,10 +1,10 @@
 //! Input methods, with which Chinese, Japanese and Korean are written: what is composed is shown in
 //! its place in the text, but belongs to the book only when it is finished.
 
-use super::{Editor, Reveal, edit, flow::At};
+use super::{Editor, Reveal, edit, flow::At, is_copy};
 use crate::cx::Cx;
 use eframe::egui::ImeEvent;
-use loom_core::{Format, Pos, Style};
+use loom_core::{Format, Pos, Style, Tracked};
 use std::sync::Arc;
 
 impl Editor {
@@ -56,6 +56,7 @@ impl Editor {
             let mut para = old.like();
             let mut format: Format = old.typing_format(c.head.byte);
             format.style = format.style.with(Style::UNDERLINE, true);
+            format.change = is_copy(cx.book).then_some(Tracked::Added);
             para.push_from(old, 0..c.head.byte);
             para.push(s, format);
             para.push_from(old, c.head.byte..old.text.len());

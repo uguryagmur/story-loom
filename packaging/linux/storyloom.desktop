@@ -10,6 +10,6 @@ Icon=storyloom
 Terminal=false
 Categories=Office;WordProcessor;
 Keywords=novel;book;writing;author;roman;kitap;yazar;
-MimeType=application/x-storyloom;
+MimeType=application/x-storyloom;application/x-storyloom-editing;
 StartupNotify=true
 StartupWMClass=storyloom

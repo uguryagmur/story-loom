@@ -28,9 +28,12 @@ pub enum Format {
     Pdf,
     Markdown,
     Text,
+    /// An encrypted copy to work on, made by `for_editor`.
+    Editor,
 }
 
 impl Format {
+    /// What goes out as a finished file.
     pub const ALL: [Format; 6] =
         [Self::Manuscript, Self::Reading, Self::Epub, Self::Pdf, Self::Markdown, Self::Text];
 
@@ -42,6 +45,7 @@ impl Format {
             Self::Pdf => icons::PRINTER,
             Self::Markdown => icons::HEADING,
             Self::Text => icons::ALIGN_JUSTIFY,
+            Self::Editor => icons::LOCK,
         }
     }
     pub fn name(self) -> &'static str {
@@ -52,6 +56,7 @@ impl Format {
             Self::Pdf => tr("Print book (PDF)"),
             Self::Markdown => tr("Markdown"),
             Self::Text => tr("Plain text"),
+            Self::Editor => tr("For an editor"),
         }
     }
     pub fn purpose(self) -> &'static str {
@@ -62,6 +67,9 @@ impl Format {
             Self::Pdf => tr("Pages ready for the printer"),
             Self::Markdown => tr("For websites and other writing apps"),
             Self::Text => tr("Only the words, readable anywhere"),
+            Self::Editor => tr(
+                "An encrypted copy to correct in StoryLoom. The changes come back to you, to accept or reject.",
+            ),
         }
     }
     /// What the author gets, in a sentence or two.
@@ -83,6 +91,9 @@ impl Format {
                 tr("Simple text with # for headings and * for italics. Comments and highlights stay here.")
             }
             Self::Text => tr("No formatting at all, with an empty line between paragraphs."),
+            Self::Editor => tr(
+                "Your editor corrects the text in StoryLoom, and every change is marked. Back in your book, you accept or reject each one.",
+            ),
         }
     }
     pub fn action(self) -> &'static str {
@@ -92,6 +103,7 @@ impl Format {
             Self::Pdf => tr("Save PDF…"),
             Self::Markdown => tr("Save Markdown…"),
             Self::Text => tr("Save text…"),
+            Self::Editor => tr("Save the copy…"),
         }
     }
     pub fn extension(self) -> &'static str {
@@ -101,6 +113,7 @@ impl Format {
             Self::Pdf => "pdf",
             Self::Markdown => "md",
             Self::Text => "txt",
+            Self::Editor => "loomedit",
         }
     }
     /// Comments of the author go into the file.
@@ -119,6 +132,7 @@ impl Format {
             Self::Pdf => export::pdf(book, volume, pdf, &fonts::for_print()),
             Self::Markdown => Ok(export::markdown(book, volume).into_bytes()),
             Self::Text => Ok(export::text(book, volume).into_bytes()),
+            Self::Editor => Err(IoError::Failed("it is written by for_editor".into())),
         }
     }
 
@@ -343,7 +357,7 @@ impl Look {
                 }
             }
             Format::Pdf => Self::print(edition, pdf)?,
-            Format::Markdown | Format::Text => return None,
+            Format::Markdown | Format::Text | Format::Editor => return None,
         })
     }
 

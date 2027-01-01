@@ -71,7 +71,8 @@ pub fn diff(book: &Book, version: &Snapshot, id: NodeId, state: State) -> Diff {
     let Some((_, _, old)) = version.scenes.iter().find(|s| s.0 == id) else { return Diff::default() };
     // A scene that is gone is shown as it was, not crossed out.
     let now = if state == State::Gone { old } else { &book.node(id).text };
-    let lines = compare(old, now);
+    // What an editor has suggested is not in the text yet.
+    let lines = compare(&old.settled(false), &now.settled(false));
     let count = |change| {
         let words = lines.iter().flatten().filter(|s| s.0 == change);
         words.map(|s| Text::from(s.1.as_str()).word_count()).sum()

@@ -1,11 +1,13 @@
 //! The window: navigation rail, top bar and the current view. What happens to book files is in
 //! `files`, the questions about them are in `prompts`.
 
-mod bars;
+pub(crate) mod bars;
 mod closing;
+pub mod editorial;
 mod files;
+mod filling;
 mod jobs;
-mod keys;
+pub(crate) mod keys;
 mod locking;
 pub mod names;
 mod prompts;
@@ -77,6 +79,9 @@ pub struct App {
     /// The settings as they are on disk, and when they were first seen to differ.
     stored: Prefs,
     changed: Option<f64>,
+    filling: filling::Filling,
+    /// The system was asked to leave the window out of pictures of the screen.
+    hidden: bool,
 }
 
 impl App {
@@ -116,6 +121,8 @@ impl App {
             undecided: false,
             missing: BTreeSet::new(),
             changed: None,
+            filling: Default::default(),
+            hidden: false,
         }
     }
 
@@ -137,8 +144,11 @@ impl App {
         crate::fonts::install(&ctx, &book.into_iter().chain([crate::i18n::language()]).collect::<Vec<_>>());
         self.apply_look(&ctx, &t);
         self.watch_window(&ctx);
+        let copy = self.is_copy();
+        self.close_keys(&ctx);
         self.keys_before(&ctx);
         match self.session {
+            Some(_) if copy => self.editorial(ui, &t),
             Some(_) => self.book(ui, &t),
             None => self.home(ui, &t),
         }
@@ -146,6 +156,7 @@ impl App {
         if let Some(s) = &mut self.session {
             s.count(s.history.undo_label());
         }
+        self.fill_in(&ctx);
         self.run_commands(&ctx);
         self.look_after_files(&ctx);
         self.show_prompt(&ctx, &t);
@@ -153,6 +164,7 @@ impl App {
         self.show_toast(&ctx, &t);
         self.apply_language(&ctx);
         self.store_prefs(&ctx);
+        self.close_ways_out(&ctx, copy);
     }
 
     /// A new language of the menus takes effect in the next frame.
@@ -248,11 +260,23 @@ impl App {
     fn run_commands(&mut self, ctx: &Context) {
         for command in std::mem::take(&mut self.commands) {
             ctx.request_repaint();
+            if self.is_copy() && !editorial::may_run(&command) {
+                continue;
+            }
             if (self.session.is_some() || command == Command::Settings) && self.dialogs.run(&command) {
                 continue;
             }
             match (command, &mut self.session) {
                 (Command::Say(s), _) => self.say(ctx, s),
+                (Command::BringIn(_), Some(_)) => {
+                    if let Some(path) = (self.pick)(Pick::Edited) {
+                        self.commands.push(Command::BringIn(Some(path)));
+                    }
+                }
+                (Command::Changes, Some(s)) => {
+                    (s.nav.view, s.nav.focus) = (View::Write, false);
+                    self.views.write.show_changes();
+                }
                 (Command::NewBook, _) => self.act(ctx, Action::New { import: false }),
                 (Command::OpenBook, _) => self.act(ctx, Action::Pick),
                 (Command::Shortcuts, _) => self.prompt = Some(Prompt::Shortcuts),

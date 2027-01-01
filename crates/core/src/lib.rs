@@ -4,6 +4,7 @@
 //! map and chart are all views of the same scenes.
 
 mod book;
+pub mod cast;
 pub mod compare;
 mod counts;
 mod filter;
@@ -23,11 +24,14 @@ mod table;
 pub mod templates;
 mod text;
 
-pub use book::{Book, MoveError};
+pub use book::{Book, Brought, Editorial, MoveError, NotBrought};
 pub use counts::Counts;
 pub use history::{History, Place};
 pub use ids::*;
 pub use language::{Language, Quotes, Script};
 pub use model::*;
 pub use table::Table;
-pub use text::{Align, Format, Highlight, Inner, Mark, NOTE, Para, ParaKind, Part, Pos, Screen, Style, Text};
+pub use text::{
+    Align, Format, Highlight, Inner, Mark, NOTE, Para, ParaKind, Part, Pos, Screen, Style, Text, Tracked,
+    TrackedChange,
+};

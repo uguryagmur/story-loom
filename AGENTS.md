@@ -37,6 +37,10 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 | Arabic, and the window from right to left | draw from left to right as always: `mirror.rs` mirrors the picture, brings all texts into order and turns the pointer back. Text fields with `widgets::input` ✓, shortcuts with `widgets::keys` ✓. What must not be mirrored (a map, a printed page) asks `mirror::on`, `mirror::same`, `mirror::on_page` |
 | choosing scenes by text, label, person … | `filter_bar.rs` |
 | playing the story | `playback.rs` |
+| people, places and facts from the text | `core/src/cast.rs`: fixed rules, no guesses. Only what is certain is filled in by itself |
+| drawings on a map | `views/map/drawings.rs` (what there is), `views/map/desk.rs` (placing and changing them) |
+| changes of an editor inside a text | `core/src/text/tracked.rs`; counts and exports read the text without undecided changes |
+| what a copy for an editor may do | the lists in `app/editorial.rs`. They name what is allowed: a new `Command` or shortcut is forbidden there until somebody adds it |
 | dates | `clock.rs` (tests fix it with `clock::fix`) |
 | case, comparing, sorting of words, names of files as titles | `loom_core::lang` ✓, because İ/i and I/ı differ in Turkish, and macOS spells "ş" in file names as two characters |
 | settings of the app | `Prefs`; whatever is about a book is in the book |
@@ -59,6 +63,8 @@ app    window, screens, dialogs      knows all others, and is the only one with 
 **something new in the book**: a field with `#[serde(default)]` in `model.rs`, so that older files open; its rules and clean-up in `book.rs` (what happens when the thing it points to is deleted?); `Book::check`; a test that an old file still opens. Never rename or reuse a stored name.
 
 **an import or export format**: a module in `io/src/import` or `export` that works on bytes; for a manuscript it fills `Manuscript` or reads `Edition` and nothing else. Then the list in `dialogs/import.rs` or `views/publish/formats.rs`.
+
+**a drawing for the map**: a function in `views/map/drawings/<kind>.rs` and its line in the collection. Its stored name never changes, because books point to it. It takes its colours from `theme::tone`.
 
 **a text of the menus**: write it in English in `tr`, `tr!`, `count!` or, in a table, `msg!`; `##` after it explains it to translators. `UPDATE=1 cargo test -p storyloom --test languages` brings `crates/app/lang/messages.json` up to date, then the test names what is missing in `lang/<code>.json`. All 23 translations belong to the same commit.
 

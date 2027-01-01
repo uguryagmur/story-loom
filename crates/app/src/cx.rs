@@ -4,6 +4,7 @@ use crate::{images::Images, prefs::Prefs, theme::Theme, tree};
 use loom_core::{Book, Counts, History, MapId, NodeId, NodeKind, SheetId, TextRef, moment::Order};
 use loom_spell::Speller;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum View {
@@ -77,6 +78,12 @@ pub enum Command {
     Write(NodeId),
     OpenSheet(SheetId),
     Import,
+    /// Brings back what an editor has changed in the copy at this path, or asks for it first.
+    BringIn(Option<PathBuf>),
+    /// Shows the changes of an editor beside the text.
+    Changes,
+    /// Looks for characters and places in the text.
+    Names,
     /// The find panel, the command palette and the other dialogs of `dialogs`.
     Find,
     Palette,

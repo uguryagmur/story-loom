@@ -3,15 +3,17 @@
 //! A dialog's `ui` returns `false` when it wants to close. Escape closes every dialog; that is
 //! handled here and by `widgets::dialog`.
 
+pub mod bring_in;
 pub mod find;
 pub mod import;
+pub mod names;
 pub mod palette;
 pub mod password;
 pub mod settings;
 pub mod snapshots;
 
 use crate::{
-    app::names,
+    app::names::spoken,
     cx::{Command, Cx},
     editor::Editor,
     mirror, widgets,
@@ -28,6 +30,8 @@ pub enum Dialog {
     Palette(palette::Palette),
     Snapshots(snapshots::Snapshots),
     Import(import::Import),
+    BringIn(bring_in::BringIn),
+    Names(names::Names),
     Settings(settings::Settings),
     Password(password::Password),
 }
@@ -96,7 +100,7 @@ pub fn buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 /// too. Without room for the whole path the first folders become "…", because the name of the file
 /// at the end is what the author looks for.
 pub fn file_line(ui: &mut Ui, icon: &str, path: &Path, look: impl Fn(String) -> RichText) -> Response {
-    let words = names::spoken(path);
+    let words = spoken(path);
     let show = |words: &str| {
         let words = if mirror::on() { format!("\u{2066}{words}\u{2069}") } else { words.into() };
         look(if icon.is_empty() { words } else { format!("{icon}  {words}") })
@@ -125,6 +129,8 @@ impl Dialogs {
             Command::Palette => Dialog::Palette(Default::default()),
             Command::Snapshots(node) => Dialog::Snapshots(snapshots::Snapshots::new(*node)),
             Command::Import => Dialog::Import(Default::default()),
+            Command::BringIn(Some(path)) => Dialog::BringIn(bring_in::BringIn::new(path.clone())),
+            Command::Names => Dialog::Names(Default::default()),
             Command::Settings => Dialog::Settings(Default::default()),
             _ => return false,
         });
@@ -145,6 +151,8 @@ impl Dialogs {
             Some(Dialog::Palette(d)) => d.ui(ctx, cx),
             Some(Dialog::Snapshots(d)) => d.ui(ctx, cx),
             Some(Dialog::Import(d)) => d.ui(ctx, cx),
+            Some(Dialog::BringIn(d)) => d.ui(ctx, cx),
+            Some(Dialog::Names(d)) => d.ui(ctx, cx),
             Some(Dialog::Settings(d)) => d.ui(ctx, &mut On::Book(cx), shell),
             Some(Dialog::Password(d)) => {
                 let (stays, request) = d.ui(ctx, &cx.theme);

@@ -3,6 +3,7 @@
 use super::{
     Action, App,
     closing::Then,
+    editorial::ENDING,
     jobs::{self, Done, Fresh, Job, Ready, Source},
     names,
     prompts::{Answer, Prompt, explain, sentences},
@@ -51,6 +52,8 @@ impl Places {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Book,
+    /// The copy that an editor has sent back.
+    Edited,
     /// A folder for a book, starting from this one.
     Folder(PathBuf),
 }
@@ -59,7 +62,11 @@ pub fn ask_system(pick: Pick) -> Option<PathBuf> {
     match pick {
         Pick::Book => rfd::FileDialog::new()
             .set_title(tr("Open a book"))
-            .add_filter(tr("StoryLoom books"), &["loom"])
+            .add_filter(tr("StoryLoom books"), &["loom", ENDING])
+            .pick_file(),
+        Pick::Edited => rfd::FileDialog::new()
+            .set_title(tr("Choose the copy your editor has sent back"))
+            .add_filter(tr("Copies for an editor"), &[ENDING])
             .pick_file(),
         Pick::Folder(from) => {
             let start = from.ancestors().find(|p| p.is_dir()).unwrap_or(&from).to_owned();
@@ -247,7 +254,13 @@ impl App {
         let dropped =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect::<Vec<_>>());
         let has = |p: &Path, end: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(end));
-        if let Some(path) = dropped.iter().find(|p| has(p, "loom")) {
+        let edited = dropped.iter().find(|p| has(p, ENDING));
+        if let Some(path) = edited.filter(|_| {
+            self.prompt.is_none() && self.session.as_ref().is_some_and(|s| s.book.editorial.is_none())
+        }) {
+            self.commands.push(Command::BringIn(Some(path.clone())));
+            ctx.input_mut(|i| i.raw.dropped_files.clear());
+        } else if let Some(path) = dropped.iter().find(|p| has(p, "loom") || has(p, ENDING)) {
             self.open(ctx, path.clone());
         } else if let Some(first) = dropped.first() {
             let known = |p: &PathBuf| ENDINGS.iter().any(|end| has(p, end));
@@ -270,6 +283,9 @@ impl App {
     fn offer_import(&mut self, ctx: &Context, mut paths: Vec<PathBuf>) {
         // The screens take what is dropped for a picture.
         ctx.input_mut(|i| i.raw.dropped_files.clear());
+        if self.is_copy() {
+            return;
+        }
         match (&mut self.prompt, &mut self.dialogs.open) {
             (Some(Prompt::New(form)), _) => form.take_file(paths.swap_remove(0)),
             (Some(_), _) | (None, Some(Dialog::Password(_))) => {}
@@ -375,7 +391,10 @@ impl App {
 
     fn finished(&mut self, ctx: &Context, done: Done) {
         match done {
-            Done::Opened(_, Ok(ready)) => self.leave(ctx, Then::Show(ready, None)),
+            Done::Opened(_, Ok(ready)) => match Self::refusal(&ready.book) {
+                Some(why) => self.prompt = Some(why),
+                None => self.leave(ctx, Then::Show(ready, None)),
+            },
             Done::Created(Ok(ready)) => {
                 let form = if let Some(Prompt::New(form)) = &mut self.prompt { Some(form) } else { None };
                 let manuscript = form.and_then(|f| f.file.take());
@@ -463,12 +482,19 @@ impl App {
                 .map(|_| self.session.as_ref().is_some_and(|s| s.key.is_some())),
             path: self.session.as_ref().and_then(|s| s.path.as_deref()),
             waiting: self.waiting(),
+            copy: self.is_copy(),
         };
         let answer = prompt.ui(ctx, t, &facts);
         // "Keep mine" may have failed before she decided to decide later.
         let undecided = matches!(prompt, Prompt::Changed { .. });
         if !matches!(answer, Answer::Close) {
             self.prompt = Some(prompt);
+        } else if let Prompt::Kept { path, .. } = &prompt
+            && self.is_copy()
+            && let Some(recent) = self.prefs.recent_mut(path)
+        {
+            // An editor has no list of earlier versions, so she is asked again the next time.
+            recent.rescued = true;
         }
         match answer {
             Answer::Stay => {}
@@ -525,7 +551,7 @@ impl App {
     }
 
     fn save_as(&mut self, ctx: &Context) {
-        let Some(s) = &self.session else { return };
+        let Some(s) = self.session.as_ref().filter(|s| s.book.editorial.is_none()) else { return };
         let Some(folder) = (self.pick)(Pick::Folder(self.places.books.clone())) else { return };
         let (mut book, key, revision) = (s.book.clone(), s.key.clone(), s.revision);
         let name = s.path.as_deref().map_or_else(|| names::file_for(&book), file_name);

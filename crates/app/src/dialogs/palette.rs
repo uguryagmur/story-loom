@@ -9,7 +9,7 @@ use crate::{
     theme::ThemeKind,
     views::{
         publish::books::{Shelved, shelf, spine},
-        write::comments,
+        write::{changes, comments},
     },
     widgets::{self, line, paint_line, text},
 };
@@ -27,6 +27,10 @@ enum Action {
     AddCharacter,
     Find,
     Import,
+    BringIn,
+    Changes,
+    AcceptAll,
+    Names,
     Snapshots,
     Settings,
     Password,
@@ -355,7 +359,11 @@ fn actions(cx: &Cx) -> Vec<Entry> {
         ),
         (Undo, icons::UNDO_2, tr("Undo"), key(Key::Z), ""),
         (Redo, icons::REDO_2, tr("Redo"), shift(Key::Z), ""),
+        (Names, icons::WAND_SPARKLES, tr("Characters and places from the text…"), None, ""),
         (Import, icons::IMPORT, tr("Import…"), None, tr("word excel open##more words to find it by: Import")),
+        (BringIn, icons::FILE_DOWN, tr("Bring in the changes of an editor…"), None, tracked),
+        (Changes, icons::LIST, tr("Look at the changes of an editor"), None, tracked),
+        (AcceptAll, icons::CHECK, tr("Accept all changes of an editor"), None, tracked),
         (
             Go(View::Publish),
             icons::BOOK_UP,
@@ -459,7 +467,10 @@ fn actions(cx: &Cx) -> Vec<Entry> {
             remarks::is_change(cx.book, f.id) && scene.is_none_or(|s| remarks::scene_of(f.at) == Some(s))
         })
     };
+    let waiting = changes::wait(cx.book);
     all.retain(|a| match a.0 {
+        BringIn => cx.book.editorial.is_none(),
+        Changes | AcceptAll => waiting,
         Undo => undo.is_some(),
         Redo => redo.is_some(),
         Go(view) => view != cx.nav.view,
@@ -559,7 +570,11 @@ fn run(ctx: &Context, cx: &mut Cx, target: Target) {
             cx.commands.push(Command::OpenSheet(id));
         }
         Action::Find => cx.commands.push(Command::Find),
+        Action::Names => cx.commands.push(Command::Names),
         Action::Import => cx.commands.push(Command::Import),
+        Action::BringIn => cx.commands.push(Command::BringIn(None)),
+        Action::Changes => cx.commands.push(Command::Changes),
+        Action::AcceptAll => changes::settle_all(cx, true),
         Action::Snapshots => cx.commands.push(Command::Snapshots(None)),
         Action::Settings => cx.commands.push(Command::Settings),
         Action::Password => cx.commands.push(Command::Password),
@@ -593,45 +608,4 @@ fn add(cx: &mut Cx, kind: NodeKind) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn found(names: &[&str], query: &str) -> Vec<String> {
-        let entry = |(i, n): (usize, &&str)| Entry {
-            icon: "",
-            name: (*n).into(),
-            detail: String::new(),
-            shortcut: None,
-            target: Target::Sheet(SheetId(i as u64)),
-            book: None,
-            plain: plain(n),
-            also: String::new(),
-        };
-        let entries = names.iter().enumerate().map(entry).collect();
-        let mut p = Palette { query: query.into(), entries, ..Palette::default() };
-        p.search(Language::Turkish, &[]);
-        p.shown.iter().map(|i| p.entries[*i].name.clone()).collect()
-    }
-
-    #[test]
-    fn accents_do_not_matter_in_either_direction() {
-        let names = ["Çağla", "Cagla", "IŞIL", "Işıl", "İzmir", "Gül"];
-        for query in ["cagla", "ÇAĞLA", "çağla", "c\u{327}ag\u{306}la"] {
-            assert_eq!(found(&names, query), ["Cagla", "Çağla"], "{query}");
-        }
-        assert_eq!(found(&names, "isil").len(), 2);
-        assert_eq!(found(&names, "ışıl").len(), 2);
-        assert_eq!(found(&names, "izm"), ["İzmir"]);
-        assert_eq!(found(&names, "ızmır"), ["İzmir"]);
-    }
-
-    #[test]
-    fn the_best_match_comes_first() {
-        let names = ["Akşam denizi", "Denizaltı", "Deniz", "Gece, deniz", "Bodeniz", "Kum"];
-        let best = ["Deniz", "Denizaltı", "Akşam denizi", "Gece, deniz", "Bodeniz"];
-        assert_eq!(found(&names, "deniz"), best);
-        assert_eq!(found(&names, " gece  de "), ["Gece, deniz"]);
-        assert_eq!(found(&names, "ad"), ["Akşam denizi"], "first letters");
-        assert!(found(&names, "xyz").is_empty());
-    }
-}
+mod tests;

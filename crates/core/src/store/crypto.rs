@@ -16,6 +16,9 @@ use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
 pub const MAGIC: [u8; 8] = *b"LOOMLOCK";
+/// The copy for an editor. Versions of the program that do not know what an editor may do with it
+/// do not open it.
+pub const EDITORIAL: [u8; 8] = *b"LOOMEDIT";
 const VERSION: u16 = 1;
 const CHECKED: usize = 46;
 const NONCE: usize = CHECKED + 8;
@@ -30,6 +33,8 @@ struct Cost {
     lanes: u32,
 }
 const COST: Cost = Cost { memory_kib: 64 * 1024, passes: 3, lanes: 1 };
+/// A copy for an editor leaves the house, so a guess costs four times as much.
+const EDITORIAL_COST: Cost = Cost { memory_kib: 256 * 1024, passes: 3, lanes: 1 };
 /// More than this is a damaged or hostile file, not a careful author.
 const MAX_COST: Cost = Cost { memory_kib: 256 * 1024, passes: 10, lanes: 4 };
 
@@ -55,6 +60,11 @@ impl Key {
     /// Slow on purpose (about a quarter second), so that guessing passwords is expensive.
     pub fn new(password: &str) -> Self {
         Self::with_cost(password, COST)
+    }
+
+    /// The key for the copy of an editor.
+    pub fn for_editor(password: &str) -> Self {
+        Self::with_cost(password, EDITORIAL_COST)
     }
 
     fn with_cost(password: &str, cost: Cost) -> Self {
@@ -142,7 +152,7 @@ fn field<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
 }
 
 pub fn is_encrypted(bytes: &[u8]) -> bool {
-    bytes.starts_with(&MAGIC)
+    bytes.starts_with(&MAGIC) || bytes.starts_with(&EDITORIAL)
 }
 
 /// Whether a file is an encrypted book, from its first bytes.
@@ -153,9 +163,9 @@ pub fn has_password(path: &Path) -> io::Result<bool> {
 }
 
 /// Encrypts `body` in place and returns the header that belongs before it.
-pub fn seal(key: &Key, body: &mut Vec<u8>) -> io::Result<[u8; HEADER]> {
+pub fn seal(magic: [u8; 8], key: &Key, body: &mut Vec<u8>) -> io::Result<[u8; HEADER]> {
     let mut head = Vec::with_capacity(HEADER);
-    head.extend(MAGIC);
+    head.extend(magic);
     head.extend(VERSION.to_le_bytes());
     for n in [key.cost.memory_kib, key.cost.passes, key.cost.lanes] {
         head.extend(n.to_le_bytes());

@@ -51,6 +51,28 @@ pub fn new_uid() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A password that nobody can guess: 24 random letters, over 100 bits. Without vowels they never
+/// make a word, without "l" nothing looks like another sign, and groups of four are easy to read
+/// aloud.
+pub fn new_password() -> Zeroizing<String> {
+    const LETTERS: &[u8; 20] = b"bcdfghjkmnpqrstvwxyz";
+    const LENGTH: usize = 24;
+    let mut out = Zeroizing::new(String::with_capacity(LENGTH + LENGTH / 4));
+    let mut count = 0;
+    while count < LENGTH {
+        let bytes = Zeroizing::new(crypto::random::<32>().expect("the system gives random numbers"));
+        // The last few values would make some letters more likely than others.
+        for byte in bytes.iter().map(|b| usize::from(*b)).filter(|b| *b < 240).take(LENGTH - count) {
+            if count > 0 && count % 4 == 0 {
+                out.push('-');
+            }
+            out.push(char::from(LETTERS[byte % LETTERS.len()]));
+            count += 1;
+        }
+    }
+    out
+}
+
 /// The uid comes from a file and names a folder: it must not lead anywhere else.
 fn is_safe_uid(uid: &str) -> bool {
     (1..=64).contains(&uid.len()) && uid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -139,12 +161,14 @@ impl BookFile {
             modified: meta.modified().ok(),
             hash: disk::hash(&[bytes.as_slice()]),
         };
+        let kind = is_for_editor(&bytes);
         let (book, key) = if encrypted {
             let (archive, key) = crypto::open(&mut bytes, password)?;
             (format::decode(archive)?, Some(key))
         } else {
             (format::decode(&bytes)?, None)
         };
+        fits(kind, &book)?;
         // What a crash left behind. The book itself is complete, as was just seen.
         _ = fs::remove_file(disk::temp_path(&real));
         let uid = book.uid.clone();
@@ -176,9 +200,15 @@ impl BookFile {
     }
 
     fn write(&mut self, book: &Book, over: bool) -> Result<(), StoreError> {
+        if book.editorial.is_some() && self.key.is_none() {
+            return Err(io::Error::other("a copy for an editor has a password").into());
+        }
         let mut body = format::encode(book)?;
         let header = match &self.key {
-            Some(key) => crypto::seal(key, &mut body)?.to_vec(),
+            Some(key) if book.editorial.is_some() => {
+                crypto::seal(crypto::EDITORIAL, key, &mut body)?.to_vec()
+            }
+            Some(key) => crypto::seal(crypto::MAGIC, key, &mut body)?.to_vec(),
             None => vec![],
         };
         let parts = [header.as_slice(), body.as_slice()];
@@ -221,6 +251,36 @@ impl BookFile {
         let same_time = seen.modified.is_some() && meta.modified().ok() == seen.modified;
         let same = same_time || disk::hash(&[&fs::read(&self.real)?]) == seen.hash;
         Ok(if same { Found::Same } else { Found::Another })
+    }
+}
+
+/// Reads a book without opening it: nothing is locked or changed.
+pub fn read(path: &Path, password: Option<&str>) -> Result<Book, StoreError> {
+    if fs::metadata(path)?.len() > format::MAX_FILE {
+        return Err(StoreError::Damaged("it is too big".into()));
+    }
+    let mut bytes = Zeroizing::new(fs::read(path)?);
+    if crypto::is_encrypted(&bytes) {
+        let kind = is_for_editor(&bytes);
+        let (archive, _) = crypto::open(&mut bytes, password)?;
+        let book = format::decode(archive)?;
+        return fits(kind, &book).map(|()| book);
+    }
+    if !bytes.starts_with(b"PK") {
+        return Err(StoreError::NotABook);
+    }
+    let book = format::decode(&bytes)?;
+    fits(false, &book).map(|()| book)
+}
+
+fn is_for_editor(bytes: &[u8]) -> bool {
+    bytes.starts_with(&crypto::EDITORIAL)
+}
+/// Only a file that says so from outside is the copy for an editor, and it always is one.
+fn fits(for_editor: bool, book: &Book) -> Result<(), StoreError> {
+    match book.editorial.is_some() == for_editor {
+        true => Ok(()),
+        false => Err(StoreError::Damaged("it is not what it says it is".into())),
     }
 }
 

@@ -27,9 +27,11 @@ pub mod place;
 mod play;
 pub mod remarks;
 mod selection;
+pub mod settle;
 mod shape;
 mod smart;
 mod table;
+mod tracked;
 
 use crate::{
     cx::Cx,
@@ -54,6 +56,7 @@ use selection::Cursor;
 use std::cell::Cell;
 use std::{collections::HashSet, ops::Range};
 pub use table::{Change, menu as table_menu};
+pub use tracked::is_copy;
 
 /// How the text is laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -128,6 +131,8 @@ pub struct Editor {
     /// Text of an input method that is not final yet, with the cursor in it.
     preedit: Option<(String, usize)>,
     interrupt_ime: bool,
+    /// Words are being deleted: whether those after the cursor.
+    deletes: Option<bool>,
     /// The last change was typing: the word at the cursor is not finished.
     typing: bool,
     presses: mouse::Presses,
@@ -449,6 +454,9 @@ impl Editor {
 
 /// What a text is called above it and for screen readers.
 fn name(book: &Book, at: TextRef) -> String {
+    if is_copy(book) && matches!(at, TextRef::Scene(_)) {
+        return tr("Scene").into();
+    }
     let or = |s: &str, empty| if s.trim().is_empty() { tr(empty).to_owned() } else { s.to_owned() };
     match at {
         TextRef::Scene(id) => or(book.get(id).map_or("", |n| &n.title), msg!("Untitled scene")),

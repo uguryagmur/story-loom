@@ -2,7 +2,7 @@
 
 use super::{Act, Item, NEW, Tab, picture::Pictures, scene_count, threads};
 use crate::{
-    cx::Cx,
+    cx::{Command, Cx},
     i18n::{count, tr},
     icons,
     theme::Theme,
@@ -234,13 +234,28 @@ impl List {
                     {
                         act = Some(Act::NewSheet(kind));
                     }
+                    let find = tr("Find characters and places in the text");
+                    if kind != SheetKind::Note
+                        && widgets::icon_button(ui, &t, icons::WAND_SPARKLES, find, false).clicked()
+                    {
+                        cx.commands.push(Command::Names);
+                    }
                 });
             });
         }
         if self.shown.is_empty() {
             let words = if self.all.is_empty() { tr("Nothing here yet.") } else { tr("Nothing matches.") };
             ui.add_space(12.0);
-            ui.vertical_centered(|ui| ui.label(widgets::text(words, 13.0, 400.0, t.muted)));
+            ui.vertical_centered(|ui| {
+                ui.label(widgets::text(words, 13.0, 400.0, t.muted));
+                let find = tr("Find them in the text");
+                if self.all.is_empty()
+                    && kind != SheetKind::Note
+                    && widgets::quiet(ui, &t, icons::WAND_SPARKLES, find).clicked()
+                {
+                    cx.commands.push(Command::Names);
+                }
+            });
             return act;
         }
 

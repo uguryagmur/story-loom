@@ -2,6 +2,16 @@
 
 Each release takes its notes from its section here. A paragraph is one line, because GitHub shows every line break in them.
 
+## Next
+
+**Characters and places from the text.** After importing a manuscript, or whenever you like from **World**, StoryLoom reads your text and shows the characters and places it finds, with facts such as age or family, each with the sentence that shows it. You take out what is wrong and add the rest in one step. New names are found in Turkish and English; names that already have a page are found in every language. It works by fixed rules on your computer, without artificial intelligence.
+
+**Scenes fill themselves in while you write.** When the text makes it certain who is in a scene and where it is, StoryLoom notes it. You can switch this off in the settings, and give a character other names by which the text calls them.
+
+**Draw your own map.** Choose **Draw** above the map and drag islands, mountains, rivers, forests, towns and much more onto it: 148 drawings of 20 kinds. Move, resize, turn and mirror them, and put one above another.
+
+**Copies for an editor.** Under **Publish**, make an encrypted copy that opens only with a password and contains only the story. Your editor corrects it in StoryLoom, where every change is marked and the text cannot be copied or exported. Bring the copy back into your book, and accept or reject each change. macOS and Windows are asked to keep the text out of pictures of the screen; no program can prevent a photo taken with a camera.
+
 ## 0.1.0
 
 The first release. StoryLoom is a quiet studio for novelists, on your own computer: for writing a book, planning it, and seeing a whole series at once. It is young. It saves by itself and keeps earlier versions, but copy your book to a second disk from time to time, as you should with any program.

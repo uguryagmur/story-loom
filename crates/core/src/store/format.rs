@@ -192,6 +192,7 @@ fn unpack(
 }
 
 fn highest_id(book: &Book, hidden: &HiddenBook) -> u64 {
+    let pieces = book.maps.iter().flat_map(|m| m.pieces.iter().map(|p| p.id.0));
     let maps = book.maps.iter().flat_map(|m| m.pins.iter().map(|p| p.id.0).chain([m.id.0]));
     (hidden.nodes.keys().map(|i| i.0))
         .chain(book.sheets.keys().map(|i| i.0))
@@ -201,6 +202,7 @@ fn highest_id(book: &Book, hidden: &HiddenBook) -> u64 {
         .chain(book.links.iter().map(|l| l.id.0))
         .chain(book.chart.relations.iter().map(|r| r.id.0))
         .chain(maps)
+        .chain(pieces)
         .chain(book.notes.keys().map(|i| i.0))
         .chain(book.comments.keys().map(|i| i.0))
         .chain(book.snapshots.iter().map(|s| s.id.0))
@@ -266,6 +268,9 @@ fn mend_numbers(book: &mut Book) {
         Arc::make_mut(&mut book.chart).nodes.iter_mut().flat_map(|n| &mut n.pos).for_each(mend);
     }
     book.maps.iter_mut().flat_map(|m| &mut m.pins).flat_map(|p| &mut p.pos).for_each(mend);
+    for p in book.maps.iter_mut().flat_map(|m| &mut m.pieces) {
+        p.pos.iter_mut().chain([&mut p.size, &mut p.turn]).for_each(mend);
+    }
     book.structure.iter_mut().flat_map(|s| &mut s.beats).for_each(|b| mend(&mut b.at));
 }
 
@@ -318,6 +323,7 @@ fn mend_text(text: &mut Text) {
             _ => {}
         }
     }
+    text.mend_changes();
 }
 
 /// Footnotes and their signs, a table and its cells. The marks are in order already.

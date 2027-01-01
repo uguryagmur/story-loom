@@ -143,7 +143,7 @@ fn add_map(b: &mut Book, name: &str, bytes: Vec<u8>, pins: &[(PinTarget, [f32; 2
     let image = b.add_asset(name, "image/png", bytes.into());
     let pins = pins.iter().map(|(target, pos)| Pin { id: b.new_id(), target: *target, pos: *pos }).collect();
     let id = b.new_id();
-    b.maps.push(StoryMap { id, name: name.into(), image, pins });
+    b.maps.push(StoryMap { id, name: name.into(), image, pins, pieces: vec![] });
 }
 const LIGHT: [f32; 2] = [0.3, 0.3];
 const HARBOUR: [f32; 2] = [0.7, 0.4];

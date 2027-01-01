@@ -10,6 +10,9 @@ use std::{ops::Range, sync::Arc};
 
 mod comments;
 mod cursor;
+pub(crate) mod tracked;
+
+pub use tracked::{Tracked, TrackedChange};
 
 /// Character styles, combined as bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -49,6 +52,9 @@ pub struct Format {
     pub highlight: Option<Highlight>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<CommentId>,
+    /// A change of an editor that the author has not decided on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Tracked>,
 }
 
 /// A stretch of text whose format is not the default one.
@@ -126,6 +132,9 @@ pub struct Para {
     /// There if, and only if, the kind is [`ParaKind::Table`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<Arc<Table>>,
+    /// The end of this paragraph, or the whole picture, table or break, as a change of an editor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Tracked>,
 }
 
 impl Para {
@@ -140,7 +149,8 @@ impl Para {
     }
     /// A paragraph of the same shape without its words. The start of every changed version.
     pub fn like(&self) -> Self {
-        Self { kind: self.kind, align: self.align, table: self.table.clone(), ..Self::default() }
+        let (table, change) = (self.table.clone(), self.change);
+        Self { kind: self.kind, align: self.align, table, change, ..Self::default() }
     }
 
     /// The whole paragraph as consecutive stretches of equal format.
@@ -232,14 +242,14 @@ impl Para {
     }
 
     /// Format of the character before `byte`, which newly typed text continues.
-    /// Comments are not continued.
+    /// Comments and marked changes are not continued.
     pub fn typing_format(&self, byte: usize) -> Format {
         let mut f = self
             .marks
             .iter()
             .find(|m| m.start < byte && byte <= m.end)
             .map_or(Format::default(), |m| m.format);
-        f.comment = None;
+        (f.comment, f.change) = (None, None);
         f
     }
 
@@ -471,6 +481,7 @@ impl Text {
 
         let mut out: Vec<Para> = vec![head];
         // An untouched empty paragraph takes the shape of what is put into it.
+        let mut first_end = None;
         let mut fresh = first.text.is_empty() && !first.is_block() && a == b;
         for (i, p) in with.paras.iter().enumerate() {
             let cur = out.last_mut().expect("out starts with the head");
@@ -480,8 +491,10 @@ impl Text {
                     (cur.kind, cur.align) = (p.kind, p.align);
                 }
                 cur.push_from(p, 0..p.text.len());
+                first_end = p.change;
             } else if fresh && i == 0 {
                 *cur = (**p).clone();
+                first_end = p.change;
             } else if i == 0 && p.text.is_empty() && !p.is_block() {
                 // Nothing to insert next to a block.
             } else {
@@ -508,6 +521,14 @@ impl Text {
                 (cur.kind, cur.align) = (last.kind, last.align);
             }
             cur.push_from(&last, tail);
+        }
+        // The end of the last paragraph is the one that was there; the others are new.
+        let only = out.len() == 1;
+        out[0].change = first_end;
+        let end_para = out.last_mut().expect("out starts with the head");
+        end_para.change = if end_para.is_block() { end_para.change.or(last.change) } else { last.change };
+        if only && first.is_block() && a.para == b.para {
+            end_para.change = first.change;
         }
         self.paras.splice(a.para..=b.para, out.into_iter().map(Arc::new));
         end

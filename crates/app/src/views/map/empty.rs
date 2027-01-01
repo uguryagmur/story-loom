@@ -24,9 +24,9 @@ impl MapView {
         let t = cx.theme;
         let all = ui.max_rect();
         // Below the picture there has to be room for the words and the buttons.
-        let high = (ui.available_height() - 250.0).clamp(0.0, 330.0);
+        let high = (ui.available_height() - 290.0).clamp(0.0, 330.0);
         let size = vec2(high * 1.5, high);
-        let top = ((ui.available_height() - 250.0 - high) * 0.4).max(16.0);
+        let top = ((ui.available_height() - 290.0 - high) * 0.4).max(16.0);
         ui.vertical_centered(|ui| {
             ui.add_space(top);
             if high > 110.0 {
@@ -44,11 +44,14 @@ impl MapView {
                 ui.label(widgets::text(body, 14.0, 400.0, t.muted));
             });
             ui.add_space(8.0);
-            if widgets::primary(ui, &t, icons::IMAGE_PLUS, tr("Add a picture…")).clicked() {
+            if widgets::primary(ui, &t, icons::PENCIL, tr("Draw a map")).clicked() {
+                self.draw_new(cx, false);
+            }
+            if widgets::secondary(ui, &t, icons::IMAGE_PLUS, tr("Add a picture…")).clicked() {
                 self.add_from_file(cx);
             }
             if widgets::quiet(ui, &t, icons::SCROLL, tr("Start with a blank parchment")).clicked() {
-                add_parchment(cx);
+                add_parchment(cx, false);
             }
         });
         self.drop_hint(ui, cx, all);

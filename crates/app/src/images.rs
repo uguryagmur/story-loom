@@ -67,6 +67,19 @@ fn upright(bytes: &[u8]) -> Option<(DynamicImage, bool)> {
     Some((img, orientation != Orientation::NoTransforms))
 }
 
+/// The picture alone, written anew: photos tell where and when they were taken, and with which
+/// camera. Nothing if it cannot be read.
+pub fn without_traces(bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+    let (img, _) = upright(bytes)?;
+    let mut out = Cursor::new(vec![]);
+    if image::guess_format(bytes).ok()? == ImageFormat::Jpeg {
+        img.write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)).ok()?;
+        return Some((out.into_inner(), "image/jpeg"));
+    }
+    img.write_to(&mut out, ImageFormat::Png).ok()?;
+    Some((out.into_inner(), "image/png"))
+}
+
 /// Checks a file chosen by the author and prepares it for the book: PNG or JPEG, upright, not
 /// larger than [`MAX_SIDE`]. Returns the bytes and their MIME type.
 pub fn prepare(bytes: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
@@ -141,6 +154,15 @@ mod tests {
         let (ctx, mut book) = (Context::default(), Book::new("", "", Language::Turkish));
         let id = book.add_asset("a", "image/jpeg", photo(40, 20).into());
         assert_eq!(Images::default().get(&ctx, &book, id, 512).unwrap().resolution(), [20, 40]);
+    }
+
+    #[test]
+    fn a_picture_for_others_tells_nothing_else() {
+        let (bytes, mime) = without_traces(&photo(40, 20)).unwrap();
+        assert_eq!((size(&bytes), mime), ((20, 40), "image/jpeg"));
+        assert!(!bytes.windows(4).any(|w| w == b"Exif"));
+        assert_eq!(without_traces(&picture(30, 20, ImageFormat::Png)).unwrap().1, "image/png");
+        assert!(without_traces(b"broken").is_none());
     }
 
     #[test]

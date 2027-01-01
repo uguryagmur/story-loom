@@ -312,6 +312,9 @@ impl Session {
             return;
         }
         self.counted = self.revision;
+        if self.book.editorial.is_some() {
+            return; // how long an editor worked is not the author's business
+        }
         let words = self.counts.total(&self.book);
         let before = std::mem::replace(&mut self.words, words);
         let now = clock::now();

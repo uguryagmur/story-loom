@@ -22,7 +22,7 @@ use std::sync::Arc;
 /// Space between the edge of the map and what floats above it.
 const GAP: f32 = 12.0;
 
-fn plate(ui: &Ui, t: &Theme, rect: Rect) {
+pub(super) fn plate(ui: &Ui, t: &Theme, rect: Rect) {
     ui.painter().add(t.shadow(16).as_shape(rect, 12));
     ui.painter().rect(rect, 12, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
@@ -32,7 +32,7 @@ pub fn zoom_plate(view: Rect) -> Rect {
     Rect::from_min_size(view.max - size - Vec2::splat(GAP), size)
 }
 /// Keeps clicks and drags from reaching the map below.
-fn shield(ui: &Ui, name: &str, rect: Rect) -> Response {
+pub(super) fn shield(ui: &Ui, name: &str, rect: Rect) -> Response {
     ui.interact(rect, ui.scope_id().with(name), Sense::CLICK | Sense::DRAG)
 }
 
@@ -71,6 +71,10 @@ impl MapView {
     fn banner(&self, ui: &Ui, cx: &Cx, look: &Look) {
         let t = cx.theme;
         let text = match self.hand {
+            _ if self.desk.on => match self.desk.hint(!self.map_has_drawings(cx)) {
+                Some(hint) => hint.into(),
+                None => return,
+            },
             Some(super::Hand::Click(target)) => {
                 tr!("Click the map to pin “{name}”. Escape cancels.", name = target_name(cx.book, target))
             }

@@ -4,10 +4,12 @@ use super::{
     Editor, GAP,
     flow::{At, Shown},
     inner::around,
+    is_copy,
     layout::Look,
     line::Laid,
     name,
     selection::{Cursor, Part},
+    tracked,
 };
 use crate::{
     cx::Cx,
@@ -21,7 +23,7 @@ use eframe::egui::{
     output::IMEOutput,
     pos2, vec2,
 };
-use loom_core::{Edit, Inner, ParaKind, Part as In, Pos, Style, TextRef};
+use loom_core::{Edit, Inner, ParaKind, Part as In, Pos, Style, TextRef, Tracked};
 use std::{ops::Range, sync::Arc, time::Duration};
 
 /// Seconds the cursor is shown and hidden, and after which it stops blinking.
@@ -115,7 +117,10 @@ impl Editor {
         r.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, &label));
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_label(label.clone());
-            node.set_value(cx.book.text(c.text).map(|t| t.plain()).unwrap_or_default());
+            // Any program may read what is said to screen readers.
+            if !is_copy(cx.book) {
+                node.set_value(cx.book.text(c.text).map(|t| t.plain()).unwrap_or_default());
+            }
         });
     }
 
@@ -169,7 +174,7 @@ impl Editor {
             scene_title(
                 ui.painter(),
                 &t,
-                &name(cx.book, text),
+                &if is_copy(cx.book) { String::new() } else { name(cx.book, text) },
                 at,
                 look.width,
                 look.line(ParaKind::Body),
@@ -217,6 +222,9 @@ impl Editor {
         };
         let marks = &laid.para.marks;
         for m in marks {
+            if let Some(change) = m.format.change {
+                words(m.start..m.end, tracked::ground(&t, paper, change));
+            }
             if let Some(h) = m.format.highlight {
                 words(m.start..m.end, t.highlight(h));
             }
@@ -342,7 +350,12 @@ impl Editor {
             if m.format.style.has(Style::STRIKE) {
                 rule(m.start..m.end, size * -0.27, Stroke::new((size / 16.0).max(1.0), ink));
             }
+            if let Some(change) = m.format.change {
+                let below = if change == Tracked::Added { 0.16 } else { -0.27 };
+                rule(m.start..m.end, size * below, Stroke::new((size / 16.0).max(1.0), t.danger));
+            }
         }
+        tracked::sign(p, &t, set, at);
 
         if laid.para.text.is_empty() {
             let empty = cx.book.text(text).is_some_and(|t| t.is_empty());

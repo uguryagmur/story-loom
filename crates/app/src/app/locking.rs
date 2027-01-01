@@ -22,7 +22,8 @@ pub struct NewKey {
 
 impl App {
     pub(super) fn change_password(&mut self, ctx: &Context, request: Request) {
-        let Some(s) = &self.session else { return };
+        // The password of a copy for an editor is the author's.
+        let Some(s) = self.session.as_ref().filter(|s| s.book.editorial.is_none()) else { return };
         let key = s.key.clone();
         let job = Job::start(ctx, None, move || Done::Key(request.key(key.as_ref())));
         self.jobs.push(job.for_key());

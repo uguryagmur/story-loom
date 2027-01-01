@@ -1,12 +1,15 @@
 //! Formats from the toolbar, the menu and the keyboard, and which ones the selection has.
 
-use super::{Action, Cursor, Editor, State, edit};
+use super::{Action, Cursor, Editor, State, edit, is_copy};
 use crate::cx::Cx;
 use crate::i18n::msg;
 use loom_core::{Book, Comment, CommentId, Format, ParaKind, Style};
 
 impl Editor {
     pub fn apply(&mut self, cx: &mut Cx, action: Action) {
+        if is_copy(cx.book) {
+            return;
+        }
         if let Action::InTable(change) = action {
             return self.change_here(cx, change);
         }

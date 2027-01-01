@@ -1,6 +1,6 @@
 ; The Windows installer, for Inno Setup 6.3 or later. package.ps1 calls it with the version,
 ; the folder with the finished files and the folder for the result.
-; It installs for one person without administrator rights and connects .loom files.
+; It installs for one person without administrator rights and connects .loom and .loomedit files.
 
 [Setup]
 AppId={{6E0B4D3C-6E0B-4C57-9A43-9B5B1B0E5D21}
@@ -45,6 +45,11 @@ Root: HKA; Subkey: "Software\Classes\.loom\OpenWithProgids"; ValueType: string; 
 Root: HKA; Subkey: "Software\Classes\StoryLoom.Book"; ValueType: string; ValueData: "StoryLoom book"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\StoryLoom.Book\DefaultIcon"; ValueType: string; ValueData: "{app}\StoryLoom.exe,0"
 Root: HKA; Subkey: "Software\Classes\StoryLoom.Book\shell\open\command"; ValueType: string; ValueData: """{app}\StoryLoom.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.loomedit"; ValueType: string; ValueData: "StoryLoom.EditingCopy"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.loomedit\OpenWithProgids"; ValueType: string; ValueName: "StoryLoom.EditingCopy"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\StoryLoom.EditingCopy"; ValueType: string; ValueData: "StoryLoom editing copy"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\StoryLoom.EditingCopy\DefaultIcon"; ValueType: string; ValueData: "{app}\StoryLoom.exe,0"
+Root: HKA; Subkey: "Software\Classes\StoryLoom.EditingCopy\shell\open\command"; ValueType: string; ValueData: """{app}\StoryLoom.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\StoryLoom.exe"; Description: "{cm:LaunchProgram,StoryLoom}"; Flags: nowait postinstall skipifsilent

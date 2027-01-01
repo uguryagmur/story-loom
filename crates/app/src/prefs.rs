@@ -85,6 +85,8 @@ pub struct EditorPrefs {
     /// Keeps the line being written in the middle of the window.
     pub typewriter: bool,
     pub spelling: bool,
+    /// Puts characters and places into a scene while it is written.
+    pub fill_in: bool,
 }
 /// How the author likes the loom, for all projects.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -143,6 +145,7 @@ impl Default for EditorPrefs {
             justify: false,
             typewriter: false,
             spelling: true,
+            fill_in: true,
         }
     }
 }

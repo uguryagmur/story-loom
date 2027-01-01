@@ -4,6 +4,7 @@ use super::{
     Cursor, Editor, Reveal,
     carry::{Carry, copies},
     flow::At,
+    is_copy,
 };
 use crate::cx::Cx;
 use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Response, Ui, Vec2};
@@ -169,7 +170,7 @@ impl Editor {
         let again = now - self.presses.time < delay && self.presses.pos.distance(pos) < 6.0;
         let count = if again { self.presses.count % 3 + 1 } else { 1 };
         self.presses = Presses { count, time: now, pos };
-        if count == 1 && !m.shift && self.is_selected(index, to) {
+        if count == 1 && !m.shift && self.is_selected(index, to) && !is_copy(cx.book) {
             self.carry = Some(Carry::new(pos));
             return;
         }

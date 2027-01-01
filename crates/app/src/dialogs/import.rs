@@ -9,6 +9,7 @@ mod read;
 mod several;
 mod table;
 
+use crate::app::editorial::ENDING;
 use crate::{
     cx::{Command, Cx, View},
     i18n::{count, tr},
@@ -18,7 +19,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::{Layout as Flow, *};
-use loom_core::{Language, NodeId, SheetId};
+use loom_core::{Language, NodeId, SheetId, cast};
 use manuscript::Plan;
 pub use read::ENDINGS;
 use read::Found;
@@ -35,6 +36,8 @@ pub struct Import {
     step: Step,
     /// Names of the chosen files.
     file: String,
+    /// The copy of an editor was chosen, which has a dialog of its own.
+    edited: Option<PathBuf>,
 }
 
 enum Step {
@@ -96,18 +99,23 @@ impl Added {
 
 impl Default for Import {
     fn default() -> Self {
-        Self { choose: Box::new(ask_files), step: Step::Choose(None), file: String::new() }
+        Self { choose: Box::new(ask_files), step: Step::Choose(None), file: String::new(), edited: None }
     }
 }
 
 fn ask_files() -> Vec<PathBuf> {
     let dialog = rfd::FileDialog::new().set_title(tr("Choose one or more files to import"));
-    dialog.add_filter(tr("Manuscripts and tables"), &ENDINGS).pick_files().unwrap_or_default()
+    let endings = [&ENDINGS[..], &[ENDING]].concat();
+    dialog.add_filter(tr("Manuscripts and tables"), &endings).pick_files().unwrap_or_default()
 }
 
 impl Import {
     pub fn ui(&mut self, ctx: &Context, cx: &mut Cx) -> bool {
         self.receive(ctx, cx);
+        if let Some(path) = self.edited.take() {
+            cx.commands.push(Command::BringIn(Some(path)));
+            return false;
+        }
         let width = match &self.step {
             Step::Manuscript(_) | Step::Several(_) => widgets::WIDE_DIALOG,
             Step::Tables(_) => 940.0,
@@ -128,6 +136,11 @@ impl Import {
     }
 
     pub fn read(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
+        let is_edited = |p: &&PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ENDING));
+        self.edited = paths.iter().find(is_edited).cloned();
+        if self.edited.is_some() {
+            return ctx.request_repaint();
+        }
         let names: Vec<String> = paths
             .iter()
             .map(|p| p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned())
@@ -305,6 +318,10 @@ fn choose(ui: &mut Ui, t: &Theme, file: &str, why: Option<&str>) -> (bool, bool)
         let body = tr("Excel. Tables become characters, places and scenes for the plot.");
         kind(&mut ui[1], t, icons::FILE_SPREADSHEET, tr("Notes and plot"), body);
     });
+    let body = tr(
+        "The copy you made for an editor (.loomedit). What was changed in it waits in your text until you accept or reject it.",
+    );
+    kind(ui, t, icons::LOCK, tr("The changes of your editor"), body);
     let mut stays = true;
     footer(ui, |ui| stays = !widgets::secondary(ui, t, "", tr("Cancel")).clicked());
     (chosen, stays)
@@ -345,6 +362,13 @@ fn done(ui: &mut Ui, cx: &mut Cx, added: &Added) -> bool {
     let hint = tr("If something is not right, one undo takes the whole import back.");
     ui.label(widgets::text(hint, 12.5, 400.0, t.muted));
     let mut stays = true;
+    if added.words > 0 && (cast::finds_new(cx.book.language) || !cx.book.sheets.is_empty()) {
+        let find = tr("Find characters and places in the text");
+        if widgets::quiet(ui, &t, icons::WAND_SPARKLES, find).clicked() {
+            cx.commands.push(Command::Names);
+            stays = false;
+        }
+    }
     footer(ui, |ui| {
         let manuscript = added.words > 0 || (added.scenes == 0 && added.chapters > 0);
         if let Some(id) = added.first_node.filter(|_| manuscript) {

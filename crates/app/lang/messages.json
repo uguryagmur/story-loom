@@ -125,7 +125,26 @@
     "About the author##page of a book"
   ],
   [
+    "Above all others"
+  ],
+  [
     "Above when you tidy up"
+  ],
+  [
+    "Accept all changes of an editor"
+  ],
+  [
+    "Accept all##changes"
+  ],
+  [
+    "Accept this change##of an editor"
+  ],
+  [
+    "Accept##a change"
+  ],
+  [
+    "Accepted {n} change.",
+    "Accepted {n} changes."
   ],
   [
     "Acknowledgements"
@@ -203,6 +222,9 @@
     "Add to dictionary"
   ],
   [
+    "Add to the book"
+  ],
+  [
     "Add to {name}##a scene, to a lane"
   ],
   [
@@ -251,6 +273,12 @@
     "All books {words}##how many words they have"
   ],
   [
+    "All changes are decided."
+  ],
+  [
+    "All changes at once"
+  ],
+  [
     "All of it is in {n} book.",
     "This is in {n} books of the series."
   ],
@@ -273,10 +301,16 @@
     "Alone, each of them understands what has to change."
   ],
   [
+    "Also add characters to scenes that only mention them"
+  ],
+  [
     "Also there##characters"
   ],
   [
     "An effect happens before its cause. Click to go there."
+  ],
+  [
+    "An encrypted copy to correct in StoryLoom. The changes come back to you, to accept or reject."
   ],
   [
     "An event brings in the conflict and sets the story moving."
@@ -381,6 +415,9 @@
     "Begin your book"
   ],
   [
+    "Below all others"
+  ],
+  [
     "Below##in a family tree"
   ],
   [
@@ -432,6 +469,15 @@
     "Books to show"
   ],
   [
+    "Bring in the changes"
+  ],
+  [
+    "Bring in the changes of an editor…"
+  ],
+  [
+    "Bring in the changes…"
+  ],
+  [
     "Bring in what you have already written. Your file stays as it is."
   ],
   [
@@ -474,10 +520,16 @@
     "Caused by##scenes"
   ],
   [
+    "Caves and rocks"
+  ],
+  [
     "Centred##alignment of a paragraph"
   ],
   [
     "Change cover…"
+  ],
+  [
+    "Change it to the other: a character or a place"
   ],
   [
     "Change or remove…"
@@ -507,6 +559,9 @@
     "Change this map"
   ],
   [
+    "Change {n} of {all}"
+  ],
+  [
     "Change##the picture"
   ],
   [
@@ -517,6 +572,9 @@
   ],
   [
     "Changes that could not be saved"
+  ],
+  [
+    "Changes##by an editor"
   ],
   [
     "Change…##the folder"
@@ -550,6 +608,12 @@
   ],
   [
     "Character##person in the story"
+  ],
+  [
+    "Characters and places from the text"
+  ],
+  [
+    "Characters and places from the text…"
   ],
   [
     "Characters and their relations stay in the book."
@@ -609,6 +673,9 @@
     "Choose a folder for the book"
   ],
   [
+    "Choose a password, or let StoryLoom make one."
+  ],
+  [
     "Choose a picture"
   ],
   [
@@ -624,6 +691,9 @@
     "Choose another file"
   ],
   [
+    "Choose another file…"
+  ],
+  [
     "Choose another…"
   ],
   [
@@ -631,6 +701,12 @@
   ],
   [
     "Choose other files"
+  ],
+  [
+    "Choose the copy your editor has sent back"
+  ],
+  [
+    "Choose the file that you have made for your editor and got back. Its name ends in “.loomedit”. A Word document with changes comes in with Import."
   ],
   [
     "Choose what to show with the search field and Filter, then save it here under a name."
@@ -678,6 +754,9 @@
     "Click the map to pin “{name}”. Escape cancels."
   ],
   [
+    "Click the map to put it there, with Shift several times. Escape cancels."
+  ],
+  [
     "Click the scene this one leads to. Escape cancels."
   ],
   [
@@ -720,6 +799,9 @@
     "Click to show these lines"
   ],
   [
+    "Cliffs and canyons"
+  ],
+  [
     "Climax##of a story"
   ],
   [
@@ -729,6 +811,9 @@
     "Close anyway"
   ],
   [
+    "Close the list"
+  ],
+  [
     "Close this side"
   ],
   [
@@ -736,6 +821,9 @@
   ],
   [
     "Close {name}##hide what is in this chapter"
+  ],
+  [
+    "Coasts and reefs"
   ],
   [
     "Colour"
@@ -808,16 +896,31 @@
     "Contents##table of contents"
   ],
   [
+    "Continents"
+  ],
+  [
     "Continue writing"
   ],
   [
     "Copies are kept from every ten minutes of the last day, every day of two weeks, every week of half a year and every month."
   ],
   [
+    "Copies for an editor"
+  ],
+  [
     "Copy"
   ],
   [
     "Copy fields from…"
+  ],
+  [
+    "Copy for {editor}"
+  ],
+  [
+    "Copy the password"
+  ],
+  [
+    "Copy these words"
   ],
   [
     "Copyright"
@@ -910,6 +1013,9 @@
     "Dedication##page of a book"
   ],
   [
+    "Delete"
+  ],
+  [
     "Delete column"
   ],
   [
@@ -976,6 +1082,9 @@
     "Delete…##verb"
   ],
   [
+    "Deserts"
+  ],
+  [
     "Detail “{name}”##field of a sheet"
   ],
   [
@@ -1012,10 +1121,16 @@
     "Draft##status of a scene"
   ],
   [
+    "Drag a drawing from the left onto the map."
+  ],
+  [
     "Drag from the dot of a scene to another one to show what leads to what."
   ],
   [
     "Drag one of them to move them all."
+  ],
+  [
+    "Drag one onto the map, or click it and then the map."
   ],
   [
     "Drag onto the map, or click one and then the map."
@@ -1030,10 +1145,25 @@
     "Drag to the scene that this one leads to"
   ],
   [
+    "Draw a map"
+  ],
+  [
+    "Draw on an open sea"
+  ],
+  [
+    "Draw##on a map"
+  ],
+  [
+    "Drawings"
+  ],
+  [
     "Drop a file here, or"
   ],
   [
     "Drop it here"
+  ],
+  [
+    "Duplicate"
   ],
   [
     "Duplicate##verb"
@@ -1064,6 +1194,12 @@
   ],
   [
     "Edit##verb"
+  ],
+  [
+    "Editing copy"
+  ],
+  [
+    "Editing copy for {editor}"
   ],
   [
     "Effect##of a cause"
@@ -1142,6 +1278,9 @@
   ],
   [
     "Every thread of your story"
+  ],
+  [
+    "Every word is as you gave it away. Perhaps your editor has sent the wrong file, or has not saved it."
   ],
   [
     "Everybody is on the chart"
@@ -1233,6 +1372,9 @@
     "Fifteen beats"
   ],
   [
+    "Fill in who is in a scene, and where it is, when the text makes it certain"
+  ],
+  [
     "Fill the window"
   ],
   [
@@ -1263,6 +1405,9 @@
     "Find and replace"
   ],
   [
+    "Find characters and places in the text"
+  ],
+  [
     "Find in all books"
   ],
   [
@@ -1275,6 +1420,9 @@
     "Find something to show"
   ],
   [
+    "Find them in the text"
+  ],
+  [
     "Find##opens the search"
   ],
   [
@@ -1285,6 +1433,9 @@
   ],
   [
     "Finds a good place for everybody: parents and leaders above"
+  ],
+  [
+    "Finish and send back"
   ],
   [
     "First clues"
@@ -1356,6 +1507,9 @@
     "For all books"
   ],
   [
+    "For an editor"
+  ],
+  [
     "For e-books and online shops. PNG or JPEG, best with {size} pixels."
   ],
   [
@@ -1363,6 +1517,12 @@
   ],
   [
     "For websites and other writing apps"
+  ],
+  [
+    "Forests"
+  ],
+  [
+    "Found by fixed rules. Each comes with the sentence that shows it. Take out what is wrong."
   ],
   [
     "Fr##Friday"
@@ -1377,6 +1537,9 @@
     "Friend##kind of relation"
   ],
   [
+    "From now on, scenes are completed while you write. One undo takes all of this back."
+  ],
+  [
     "From scene"
   ],
   [
@@ -1384,6 +1547,9 @@
   ],
   [
     "From##first scene of a note"
+  ],
+  [
+    "Fully encrypted"
   ],
   [
     "General and important notes on the stretch of the story they are about"
@@ -1408,6 +1574,9 @@
   ],
   [
     "Go anywhere, do anything"
+  ],
+  [
+    "Go to a change first, with the arrows or in the list"
   ],
   [
     "Go to a chapter"
@@ -1487,6 +1656,9 @@
     "Good##password"
   ],
   [
+    "Grassland and fields"
+  ],
+  [
     "Green"
   ],
   [
@@ -1538,6 +1710,9 @@
     "Highlight##mark words with a colour"
   ],
   [
+    "Hills"
+  ],
+  [
     "Hook##start that catches the reader"
   ],
   [
@@ -1554,6 +1729,9 @@
   ],
   [
     "ISBN"
+  ],
+  [
+    "Ice and snow"
   ],
   [
     "Idea##status of a scene"
@@ -1646,6 +1824,9 @@
     "In these books"
   ],
   [
+    "In this language only names that have a page are found. Add a character or a place, and their scenes are filled in."
+  ],
+  [
     "In this scene"
   ],
   [
@@ -1682,6 +1863,9 @@
     "Introduction (ki)"
   ],
   [
+    "Islands"
+  ],
+  [
     "It becomes book {n} of your series."
   ],
   [
@@ -1692,6 +1876,9 @@
   ],
   [
     "It cannot be saved like this. Take out some pictures or use smaller copies of them."
+  ],
+  [
+    "It did not arrive whole, or something has changed it. Ask your editor to send it again."
   ],
   [
     "It did not work this time either."
@@ -1735,7 +1922,16 @@
     "It may be in your notes and sheets."
   ],
   [
+    "It opens only with the password, so you can send it by e-mail. The author knows the password; do not write it into the same message."
+  ],
+  [
+    "It stands on every page of the copy"
+  ],
+  [
     "It was moved, renamed or deleted, or its disk is not connected."
+  ],
+  [
+    "It was not made from the book that is open now. Open the book it was made from, and bring the copy in there."
   ],
   [
     "It was renamed, moved or deleted while the book was open. The book is safe: it is saved here now, and StoryLoom goes on with this file. If you have renamed or moved the old one, it does not get what you write from now on."
@@ -1816,6 +2012,9 @@
     "Keep this version"
   ],
   [
+    "Keep working"
+  ],
+  [
     "Keep your text as it is now before you change a lot, and compare or go back later."
   ],
   [
@@ -1853,6 +2052,9 @@
     "Labels##coloured marks for scenes"
   ],
   [
+    "Lakes"
+  ],
+  [
     "Language"
   ],
   [
@@ -1869,6 +2071,12 @@
   ],
   [
     "Large##size of the cards"
+  ],
+  [
+    "Larger"
+  ],
+  [
+    "Larger text"
   ],
   [
     "Last picture"
@@ -1919,6 +2127,9 @@
     "Leave this chapter out"
   ],
   [
+    "Leave this out"
+  ],
+  [
     "Left out above the column names: {lines}"
   ],
   [
@@ -1961,7 +2172,16 @@
     "Links between scenes show what leads to what."
   ],
   [
+    "List of all changes"
+  ],
+  [
     "List##of characters, places or notes"
+  ],
+  [
+    "Look at the changes"
+  ],
+  [
+    "Look at the changes of an editor"
   ],
   [
     "Look at the characters"
@@ -1989,6 +2209,9 @@
   ],
   [
     "Love##kind of relation"
+  ],
+  [
+    "Make a strong password"
   ],
   [
     "Making the book…"
@@ -2030,6 +2253,9 @@
     "Match capital letters"
   ],
   [
+    "May also be opened on Linux"
+  ],
+  [
     "May {year}"
   ],
   [
@@ -2055,6 +2281,9 @@
   ],
   [
     "Mine becomes a copy next to it."
+  ],
+  [
+    "Mirror##turn left and right round"
   ],
   [
     "Mirrored margins, chapters on right-hand pages, page numbers and hyphenation. All fonts are inside the file."
@@ -2094,6 +2323,9 @@
   ],
   [
     "Motivation##about a character"
+  ],
+  [
+    "Mountains"
   ],
   [
     "Move down"
@@ -2174,6 +2406,9 @@
     "Name of the version"
   ],
   [
+    "Name of your editor"
+  ],
+  [
     "Name this version"
   ],
   [
@@ -2190,6 +2425,9 @@
   ],
   [
     "Never connects to the internet"
+  ],
+  [
+    "Never send the password together with the file. Tell it on the telephone, for example."
   ],
   [
     "New beat##turning point of a plot"
@@ -2285,6 +2523,9 @@
     "News, a stranger or a loss asks the hero to leave."
   ],
   [
+    "Next change"
+  ],
+  [
     "Next change or comment of an editor"
   ],
   [
@@ -2364,6 +2605,9 @@
   ],
   [
     "No version kept yet"
+  ],
+  [
+    "Nobody can prevent a photo of the screen taken with a camera. Give the copy only to somebody you trust."
   ],
   [
     "Nobody can recover a forgotten password."
@@ -2486,6 +2730,9 @@
     "Nothing to read yet"
   ],
   [
+    "Nothing was changed in this copy"
+  ],
+  [
     "Nothing will be added, or it is in your book already."
   ],
   [
@@ -2496,6 +2743,9 @@
   ],
   [
     "November##month alone"
+  ],
+  [
+    "Now in this scene: {names}"
   ],
   [
     "Now in {book}"
@@ -2568,6 +2818,9 @@
   ],
   [
     "Only important"
+  ],
+  [
+    "Only the story"
   ],
   [
     "Only the words, readable anywhere"
@@ -2663,6 +2916,15 @@
     "Ordinary world"
   ],
   [
+    "Other changes are still waiting"
+  ],
+  [
+    "Other names"
+  ],
+  [
+    "Other names in the text, with commas between them"
+  ],
+  [
     "Other##kind of relation"
   ],
   [
@@ -2700,6 +2962,9 @@
   ],
   [
     "Pages {from}–{to}"
+  ],
+  [
+    "Palms and jungle"
   ],
   [
     "Paragraph"
@@ -2777,6 +3042,9 @@
     "Pins and journeys"
   ],
   [
+    "Pins##on a map"
+  ],
+  [
     "Place##in the story"
   ],
   [
@@ -2826,6 +3094,9 @@
   ],
   [
     "Pressure from outside grows while doubts and quarrels grow within."
+  ],
+  [
+    "Previous change"
   ],
   [
     "Previous change or comment of an editor"
@@ -2894,6 +3165,12 @@
     "Reading order"
   ],
   [
+    "Reading the copy…"
+  ],
+  [
+    "Reading your text…"
+  ],
+  [
     "Reasons against it"
   ],
   [
@@ -2901,6 +3178,22 @@
   ],
   [
     "Refusal of the call##the hero says no"
+  ],
+  [
+    "Reject all changes?"
+  ],
+  [
+    "Reject all##changes"
+  ],
+  [
+    "Reject this change##of an editor"
+  ],
+  [
+    "Reject##a change"
+  ],
+  [
+    "Rejected {n} change.",
+    "Rejected {n} changes."
   ],
   [
     "Relation deleted. Undo brings it back."
@@ -3056,6 +3349,9 @@
     "Rival##kind of relation"
   ],
   [
+    "Rivers"
+  ],
+  [
     "Rock bottom"
   ],
   [
@@ -3107,6 +3403,9 @@
     "Save text…"
   ],
   [
+    "Save the copy…"
+  ],
+  [
     "Save this filter"
   ],
   [
@@ -3126,6 +3425,9 @@
   ],
   [
     "Saving…"
+  ],
+  [
+    "Scene"
   ],
   [
     "Scene break"
@@ -3185,6 +3487,9 @@
     "Search all books"
   ],
   [
+    "Search drawings"
+  ],
+  [
     "Search notes and sheets, too"
   ],
   [
@@ -3201,6 +3506,9 @@
   ],
   [
     "Search##verb"
+  ],
+  [
+    "Seas and oceans"
   ],
   [
     "Second pinch##pressure from the other side"
@@ -3228,6 +3536,12 @@
   ],
   [
     "Select {name}##a character"
+  ],
+  [
+    "Send this file to the author:"
+  ],
+  [
+    "Send this file to {author}:"
   ],
   [
     "Sep##September"
@@ -3261,6 +3575,9 @@
   ],
   [
     "Several people had a motive, and each of them hides something."
+  ],
+  [
+    "Ships and sea creatures"
   ],
   [
     "Shortcuts##keys"
@@ -3372,6 +3689,12 @@
     "Small##size of the cards"
   ],
   [
+    "Smaller"
+  ],
+  [
+    "Smaller text"
+  ],
+  [
     "Some changes could not be saved in this file"
   ],
   [
@@ -3456,10 +3779,16 @@
     "Story structure"
   ],
   [
+    "StoryLoom asks macOS and Windows to leave the text out of pictures of the screen. Linux cannot do that."
+  ],
+  [
     "StoryLoom books"
   ],
   [
     "StoryLoom could not open its window. Your books are not affected. Please pass this on to the person who gave you StoryLoom: {error}"
+  ],
+  [
+    "StoryLoom has kept them apart: {when}. They open as a copy next to the book, so that you can compare the two. If you do not open them now, StoryLoom asks again the next time."
   ],
   [
     "StoryLoom has kept them apart: {when}. They open as a copy next to the book, so that you can compare the two. If you do not open them now, you find them under Settings, Safety, Earlier versions."
@@ -3496,6 +3825,9 @@
   ],
   [
     "Subtitle"
+  ],
+  [
+    "Swamps"
   ],
   [
     "Swap direction"
@@ -3610,10 +3942,19 @@
     "That part of the book no longer exists."
   ],
   [
+    "That was not the right password. It is the one of this copy, not of your book. Look at capital letters and the keyboard language, then try again."
+  ],
+  [
     "That was not the right password. Look at capital letters and the keyboard language, then try again."
   ],
   [
     "The Salt Road, book 2##example of a series"
+  ],
+  [
+    "The author has protected it against pictures of the screen. Only macOS and Windows can do that. Open it there, or ask the author for a copy that is allowed on every system; she can choose that when she makes it."
+  ],
+  [
+    "The author has sent a copy without any text. Ask for another one."
   ],
   [
     "The author’s name is missing"
@@ -3649,6 +3990,12 @@
     "The case turns"
   ],
   [
+    "The changes are in your book"
+  ],
+  [
+    "The changes of your editor"
+  ],
+  [
     "The character acts on the lesson and settles the conflict."
   ],
   [
@@ -3677,6 +4024,9 @@
   ],
   [
     "The conflict ends, and the character has become someone else."
+  ],
+  [
+    "The copy you made for an editor (.loomedit). What was changed in it waits in your text until you accept or reject it."
   ],
   [
     "The crime"
@@ -3719,6 +4069,9 @@
   ],
   [
     "The file cannot be used"
+  ],
+  [
+    "The file could not be read"
   ],
   [
     "The file has a password or was saved by a very old version of Excel. Please save it again as an Excel workbook (.xlsx) without a password."
@@ -3943,7 +4296,13 @@
     "The text before the first chapter is its first scene now."
   ],
   [
+    "The text could not be searched. Nothing in your book has changed."
+  ],
+  [
     "The text is as if every tracked change was accepted. Each change is a comment in its place."
+  ],
+  [
+    "The text is covered while you work in another window"
   ],
   [
     "The text of the whole book"
@@ -3988,7 +4347,13 @@
     "The worst setback leaves only one hard way forward."
   ],
   [
+    "Their scene is gone or empty now, so they are not in your book. Copy what you want to keep."
+  ],
+  [
     "Theme"
+  ],
+  [
+    "There are no changes in it yet."
   ],
   [
     "There are no labels yet. Add them on a page, or under Threads."
@@ -4018,6 +4383,12 @@
     "There is nothing in the tables of this file."
   ],
   [
+    "There is nothing in the text that your book does not know yet."
+  ],
+  [
+    "There is nothing to read here"
+  ],
+  [
     "These lines at the top were left out: {lines}"
   ],
   [
@@ -4025,6 +4396,9 @@
   ],
   [
     "These tables cannot be added like this. Please leave one of them out."
+  ],
+  [
+    "These words found no place"
   ],
   [
     "They choose each other, and we get a glimpse of their life to come."
@@ -4069,10 +4443,19 @@
     "This computer enforces it: StoryLoom is not allowed to open a connection."
   ],
   [
+    "This copy belongs to another book"
+  ],
+  [
+    "This copy does not open on this system"
+  ],
+  [
     "This disk is read-only. Choose another folder."
   ],
   [
     "This file has something in it that nobody expected."
+  ],
+  [
+    "This file is damaged"
   ],
   [
     "This image cannot be shown"
@@ -4090,7 +4473,13 @@
     "This is not a StoryLoom book"
   ],
   [
+    "This is not a copy for an editor"
+  ],
+  [
     "This is what was found"
+  ],
+  [
+    "This password is too weak for a file that leaves your computer. Take four unusual words or more, or let StoryLoom make one."
   ],
   [
     "This picture is damaged."
@@ -4115,6 +4504,9 @@
   ],
   [
     "This system has no switch to enforce it. StoryLoom simply contains nothing that could connect."
+  ],
+  [
+    "This takes a moment."
   ],
   [
     "This version is kept."
@@ -4201,6 +4593,9 @@
     "Topic##about a note"
   ],
   [
+    "Towns and buildings"
+  ],
+  [
     "Traces and statements do not quite fit together."
   ],
   [
@@ -4237,7 +4632,13 @@
     "Turn around##the link"
   ],
   [
+    "Turn##a drawing on a map"
+  ],
+  [
     "Two lives"
+  ],
+  [
+    "Two separate ways"
   ],
   [
     "Type a name to create the first one."
@@ -4250,6 +4651,12 @@
   ],
   [
     "Type the password this version was saved with. It may be an older one."
+  ],
+  [
+    "Type the password you gave your editor for this copy."
+  ],
+  [
+    "Type the same password in both fields."
   ],
   [
     "Type to find"
@@ -4268,6 +4675,9 @@
   ],
   [
     "Undo my changes here"
+  ],
+  [
+    "Undo this change"
   ],
   [
     "Unfold this layer"
@@ -4328,6 +4738,12 @@
   ],
   [
     "Voice##about a character"
+  ],
+  [
+    "Volcanoes"
+  ],
+  [
+    "Waterfalls"
   ],
   [
     "We get to know the people, the place and the mood, without any conflict yet."
@@ -4396,6 +4812,9 @@
     "What makes this place feel real:"
   ],
   [
+    "What no program can do"
+  ],
+  [
     "What runs through the story?"
   ],
   [
@@ -4415,6 +4834,9 @@
   ],
   [
     "What was learned from the second thread shows another way."
+  ],
+  [
+    "When the copy comes back"
   ],
   [
     "Where does it happen?"
@@ -4507,6 +4929,9 @@
     "Without it the book stays closed for good: for you, for us, for everyone. Write it down and keep it in a safe place."
   ],
   [
+    "Without the password nobody can read anything in it. Nobody can recover a lost password: then make a new copy."
+  ],
+  [
     "Word document for reading"
   ],
   [
@@ -4564,6 +4989,9 @@
     "Write the footnote…"
   ],
   [
+    "Write the name of your editor first."
+  ],
+  [
     "Write the usual text"
   ],
   [
@@ -4594,6 +5022,9 @@
     "You can undo this in one step."
   ],
   [
+    "You have not decided all changes by {editor} from another copy. Accept or reject them first, then bring in this one."
+  ],
+  [
     "You have reached your goal. What a moment!"
   ],
   [
@@ -4607,6 +5038,18 @@
   ],
   [
     "Your books stay on this computer. There is no account, no cloud, no update check, and nobody reads along."
+  ],
+  [
+    "Your changes are not saved yet"
+  ],
+  [
+    "Your changes are saved"
+  ],
+  [
+    "Your editor corrects the text in StoryLoom, and every change is marked. Back in your book, you accept or reject each one."
+  ],
+  [
+    "Your editor gets the text with its chapters, the title and your name. Your notes, comments, characters and plans, and the other books of a series, are not in the file."
   ],
   [
     "Your goals"
@@ -4639,6 +5082,12 @@
     "Your story is waiting where you left it."
   ],
   [
+    "Your text stays as it is until you accept a change. One undo takes all of them out again."
+  ],
+  [
+    "Your text stays as it was before the editor worked on it. One undo brings the changes back."
+  ],
+  [
     "Your thoughts"
   ],
   [
@@ -4663,6 +5112,12 @@
     "Zoom out"
   ],
   [
+    "accept all changes"
+  ],
+  [
+    "accept change"
+  ],
+  [
     "accept word tracked##more words to find it by: changes and comments of an editor"
   ],
   [
@@ -4676,6 +5131,9 @@
   ],
   [
     "add character"
+  ],
+  [
+    "add drawing"
   ],
   [
     "add fields"
@@ -4764,6 +5222,9 @@
     "another title##changed since"
   ],
   [
+    "arrange drawings"
+  ],
+  [
     "as point of view##below a large number of scenes",
     "as point of view##below a large number of scenes"
   ],
@@ -4797,6 +5258,9 @@
   ],
   [
     "book title"
+  ],
+  [
+    "bring in changes"
   ],
   [
     "cards outline##more words to find it by: Board"
@@ -4861,6 +5325,9 @@
   ],
   [
     "delete comment"
+  ],
+  [
+    "delete drawing"
   ],
   [
     "delete filter"
@@ -4963,6 +5430,10 @@
     "in {n} chapters##in: It is used in 5 scenes and on 1 map"
   ],
   [
+    "in {n} scene",
+    "in {n} scenes"
+  ],
+  [
     "in {n} scene in the trash##in: It is used in 5 scenes and on 1 map",
     "in {n} scenes in the trash##in: It is used in 5 scenes and on 1 map"
   ],
@@ -5022,7 +5493,13 @@
     "mark note"
   ],
   [
+    "mirror drawing"
+  ],
+  [
     "move beat"
+  ],
+  [
+    "move drawing"
   ],
   [
     "move field"
@@ -5053,6 +5530,9 @@
   ],
   [
     "name##undo"
+  ],
+  [
+    "names from the text"
   ],
   [
     "new note"
@@ -5103,6 +5583,9 @@
     "on {n} pages##in: It is used in 5 scenes and on 1 map"
   ],
   [
+    "other names"
+  ],
+  [
     "paste"
   ],
   [
@@ -5134,6 +5617,12 @@
   ],
   [
     "quote"
+  ],
+  [
+    "reject all changes"
+  ],
+  [
+    "reject change"
   ],
   [
     "remove beat"
@@ -5182,6 +5671,9 @@
   ],
   [
     "replace picture"
+  ],
+  [
+    "resize drawing"
   ],
   [
     "resolve comment"
@@ -5336,6 +5828,9 @@
     "title##undo"
   ],
   [
+    "turn drawing"
+  ],
+  [
     "turn link"
   ],
   [
@@ -5343,6 +5838,9 @@
   ],
   [
     "underline"
+  ],
+  [
+    "undo this change"
   ],
   [
     "until {date}##the deadline"
@@ -5380,6 +5878,9 @@
   ],
   [
     "{book} (version {when})##name of a file, without / and :"
+  ],
+  [
+    "{changes} {places}##such as “12 changes” and “in 3 scenes”"
   ],
   [
     "{columns} × {rows}##size of a table, columns and rows"
@@ -5563,8 +6064,24 @@
     "{n} books hidden"
   ],
   [
+    "{n} change",
+    "{n} changes"
+  ],
+  [
+    "{n} change became a comment, because you have changed the same paragraph meanwhile",
+    "{n} changes became comments, because you have changed the same paragraphs meanwhile"
+  ],
+  [
     "{n} change by an editor",
     "{n} changes by an editor"
+  ],
+  [
+    "{n} change is marked in it.",
+    "{n} changes are marked in it."
+  ],
+  [
+    "{n} change of an editor waits for you. The file is made without it",
+    "{n} changes of an editor wait for you. The file is made without them"
   ],
   [
     "{n} chapter",
@@ -5637,6 +6154,10 @@
   [
     "{n} entry was completed",
     "{n} entries were completed"
+  ],
+  [
+    "{n} fact##about a character",
+    "{n} facts##about characters"
   ],
   [
     "{n} footnote",
@@ -5732,6 +6253,10 @@
     "{n} pictures were left out. Only PNG and JPEG pictures can be taken over."
   ],
   [
+    "{n} picture, table or break",
+    "{n} pictures, tables or breaks"
+  ],
+  [
     "{n} place",
     "{n} places"
   ],
@@ -5756,6 +6281,10 @@
     "{n} scenes belong to “{name}”. The scenes stay, only the plotline goes. You can undo this."
   ],
   [
+    "{n} scene completed",
+    "{n} scenes completed"
+  ],
+  [
     "{n} scene for the plot",
     "{n} scenes for the plot"
   ],
@@ -5774,6 +6303,10 @@
   [
     "{n} scene is the same",
     "{n} scenes are the same"
+  ],
+  [
+    "{n} scene will know who of them is in it, and where it is.##who is in a scene",
+    "{n} scenes will know who of them is in them, and where they are.##who is in a scene"
   ],
   [
     "{n} scene without##this narrator",
@@ -5806,6 +6339,10 @@
   [
     "{n} table only drew a frame around text, so its words are ordinary text now.",
     "{n} tables only drew a frame around text, so their words are ordinary text now."
+  ],
+  [
+    "{n} time##in the text",
+    "{n} times##in the text"
   ],
   [
     "{n} tracked change",
@@ -5887,6 +6424,9 @@
   ],
   [
     "{words} of {goal}##how many words are written, and the goal"
+  ],
+  [
+    "{word}: {name}##a relative and who it is"
   ],
   [
     "{written} of {n} character##length of a text",

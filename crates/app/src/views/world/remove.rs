@@ -153,7 +153,7 @@ mod tests {
         b.trash_node(gone);
         let pin = Pin { id: b.new_id(), target: PinTarget::Place(place), pos: [0.5, 0.5] };
         let (id, image) = (b.new_id(), b.new_id());
-        b.maps.push(StoryMap { id, name: String::new(), image, pins: vec![pin] });
+        b.maps.push(StoryMap { id, name: String::new(), image, pins: vec![pin], pieces: vec![] });
         let item = Item::Sheet(place);
         assert_eq!(uses(&b, item).places(), "in 1 scene, in 1 scene in the trash and on 1 map");
 

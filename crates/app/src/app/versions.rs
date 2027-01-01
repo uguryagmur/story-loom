@@ -33,12 +33,21 @@ fn open(book: &Path, version: &Backup) -> Answer {
     Answer::Open(Source { path: version.path.clone(), copy: Some((folder, name)) }, None)
 }
 
-pub fn offer(ui: &mut Ui, t: &Theme, book: &Path, version: &Backup) -> Answer {
+/// `copy`: it is that of an editor, who has no list of earlier versions to find them in.
+pub fn offer(ui: &mut Ui, t: &Theme, book: &Path, version: &Backup, copy: bool) -> Answer {
     let mut answer = Answer::Stay;
-    let body = tr!(
-        "StoryLoom has kept them apart: {when}. They open as a copy next to the book, so that you can compare the two. If you do not open them now, you find them under Settings, Safety, Earlier versions.",
-        when = date_and_time(&version.created)
-    );
+    let when = date_and_time(&version.created);
+    let body = if copy {
+        tr!(
+            "StoryLoom has kept them apart: {when}. They open as a copy next to the book, so that you can compare the two. If you do not open them now, StoryLoom asks again the next time.",
+            when = when
+        )
+    } else {
+        tr!(
+            "StoryLoom has kept them apart: {when}. They open as a copy next to the book, so that you can compare the two. If you do not open them now, you find them under Settings, Safety, Earlier versions.",
+            when = when
+        )
+    };
     words(ui, t, tr("Some changes could not be saved in this file"), &body);
     buttons(ui, |ui| {
         if widgets::primary(ui, t, icons::HISTORY, tr("Open the kept changes")).clicked() {

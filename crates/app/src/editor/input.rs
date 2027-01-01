@@ -6,8 +6,10 @@ use super::{
     edit,
     flow::At,
     inner::Leave,
+    is_copy,
     selection::join,
     smart::{is_trigger, smart},
+    tracked::Seen,
 };
 use crate::{
     bidi::has_rtl,
@@ -255,12 +257,14 @@ impl Editor {
                     self.edit(cx, "typing", true, |t, r| t.insert(r, "\n", Format::default()));
                     return true;
                 }
-                self.edit(
-                    cx,
-                    if breaks { msg!("scene break") } else { msg!("typing") },
-                    !breaks,
-                    edit::enter,
-                );
+                let plain = is_copy(cx.book);
+                self.edit(cx, if breaks { msg!("scene break") } else { msg!("typing") }, !breaks, |t, r| {
+                    if plain && edit::leaves_list(t, &r) {
+                        t.insert(r, "\n", Format::default())
+                    } else {
+                        edit::enter(t, r)
+                    }
+                });
                 return true;
             }
             Key::Tab => return true,
@@ -370,12 +374,15 @@ impl Editor {
     fn delete(&mut self, ui: &Ui, cx: &mut Cx, forward: bool, word: bool, line: bool) {
         let Some(c) = self.cursor else { return };
         let mac = ui.ctx().os().is_mac();
+        self.deletes = Some(forward);
         if !c.is_empty() {
             self.edit(cx, "deleting", true, edit::delete);
             self.typing = false;
             return;
         }
         let end = if line { self.line_end(ui, cx, forward).map(|e| e.0) } else { None };
+        // Only words are changed there, never what kind of paragraph they are in.
+        let plain = is_copy(cx.book);
         self.edit(cx, "deleting", true, |t, _| {
             let head = t.clamp(c.head);
             let to = match (end, word) {
@@ -387,6 +394,8 @@ impl Editor {
             // At the ends of a paragraph all of them join it with the next one.
             if to != head && to.para == head.para {
                 edit::delete(t, to.min(head)..to.max(head))
+            } else if plain && !forward && edit::joins(t, head) {
+                t.delete(t.prev(head)..head)
             } else if forward {
                 edit::delete_forward(t, head)
             } else {
@@ -432,7 +441,9 @@ impl Editor {
             let Some(c) = self.cursor else { return };
             let Some(text) = cx.book.text(c.text) else { return };
             // What was typed comes first, so that one undo brings it back.
-            if let Some((range, new)) = smart(&text.para(c.head.para).text, c.head.byte, language) {
+            let seen = Seen::of(text.para(c.head.para));
+            if let Some((range, new)) = smart(&seen.text, seen.place(c.head.byte), language) {
+                let range = seen.range(range);
                 let at = |byte| Pos::new(c.head.para, byte);
                 let label = msg!("smart punctuation");
                 self.edit(cx, label, false, |t, _| {
@@ -452,7 +463,7 @@ impl Editor {
     }
 
     pub(super) fn copy(&mut self, ui: &Ui, cx: &mut Cx, cut: bool) {
-        if self.cursor.is_none_or(|c| c.is_empty()) {
+        if is_copy(cx.book) || self.cursor.is_none_or(|c| c.is_empty()) {
             return;
         }
         let mut part = join(cx.book, &self.parts(cx.book));
@@ -495,7 +506,7 @@ impl Editor {
 
     pub(super) fn paste(&mut self, ui: &Ui, cx: &mut Cx, s: &str) {
         let s = edit::clean(s);
-        if let Some(copied) = Copied::find(ui.ctx(), &s) {
+        if let Some(copied) = Copied::find(ui.ctx(), &s).filter(|_| !is_copy(cx.book)) {
             let part = self.fitting(copied.part.clone());
             // Tried on a copy first: the book itself changes in one step.
             let rich = copied.bring(part.clone(), &mut cx.book.clone());

@@ -203,6 +203,9 @@ impl Page {
                 s.tagline = tagline;
             }
         });
+        if sheet.kind != SheetKind::Note {
+            other_names(ui, cx, id, &sheet.aliases);
+        }
     }
 
     /// The facts and the notes; on the page of a note its text comes first.
@@ -257,6 +260,32 @@ impl Page {
         }
         act
     }
+}
+
+/// The commas of Chinese, Japanese and Arabic keyboards, too.
+const COMMAS: [char; 4] = [',', '，', '、', '،'];
+
+/// What else the text calls them, so that scenes with these names are found, too.
+fn other_names(ui: &mut Ui, cx: &mut Cx, id: SheetId, aliases: &[String]) {
+    let t = cx.theme;
+    // Kept as she types them, with the spaces; whoever reads the names leaves those out.
+    let mut names = aliases.join(",");
+    let r = outdent(ui, 8.0, Layout::top_down(Align::Min), |ui| {
+        inline(ui, &t, tr("Other names"), &mut names, 12.5, |edit| {
+            let hint = tr("Other names in the text, with commas between them");
+            edit.hint_text(hint).text_color(t.muted).return_key(None).desired_rows(1)
+        })
+    });
+    one_line(&mut names);
+    typed(cx, &r, "other names", |b| {
+        if let Some(s) = b.sheet_mut(id) {
+            s.aliases = if names.trim().is_empty() {
+                vec![]
+            } else {
+                names.split(COMMAS).map(str::to_owned).collect()
+            };
+        }
+    });
 }
 
 /// Colour and labels.

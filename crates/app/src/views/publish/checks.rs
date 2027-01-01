@@ -18,6 +18,8 @@ pub enum Place {
     Cover,
     Page(TextRef),
     Node(NodeId),
+    /// The changes of an editor that wait for a decision.
+    Changes,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +51,8 @@ pub struct Survey {
     unfinished: Vec<(Place, String)>,
     comments: Vec<(Place, String)>,
     open_comments: usize,
+    /// Changes of an editor that are not decided.
+    waiting: usize,
     /// Signs no font of the book has, each once, the word before the first one, and where they
     /// are. The fonts of the screen may not have them either, so they are not shown.
     signs: BTreeSet<String>,
@@ -71,6 +75,7 @@ impl Survey {
                 s.scenes_left_out += book.scenes_in(id).len();
                 s.left_out.push(place());
             } else if n.kind == NodeKind::Scene {
+                s.waiting += crate::editor::settle::count(&n.text);
                 if is_blank(&n.text) {
                     s.empty.push(place());
                 }
@@ -138,6 +143,15 @@ impl Survey {
         if info.author.trim().is_empty() {
             add(true, tr("The author’s name is missing").into(), one(Place::Author));
         }
+        if self.waiting > 0 && book.editorial.is_none() {
+            let n = self.waiting;
+            let text = count!(
+                n,
+                "{n} change of an editor waits for you. The file is made without it",
+                "{n} changes of an editor wait for you. The file is made without them"
+            );
+            add(true, text, one(Place::Changes));
+        }
         if format == Format::Epub && info.cover.is_none_or(|id| !book.assets.contains_key(&id)) {
             add(true, tr("The e-book has no cover").into(), one(Place::Cover));
         }
@@ -145,7 +159,7 @@ impl Survey {
             let text = count!(self.empty.len(), "{n} scene is empty", "{n} scenes are empty");
             add(true, text, self.empty.clone());
         }
-        if self.open_comments > 0 {
+        if self.open_comments > 0 && format != Format::Editor {
             let n = self.open_comments;
             let text = if format.has_comments() {
                 count!(

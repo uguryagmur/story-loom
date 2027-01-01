@@ -1,7 +1,7 @@
 use super::*;
 use proptest::prelude::*;
 
-const BOLD: Format = Format { style: Style::BOLD, highlight: None, comment: None };
+const BOLD: Format = Format { style: Style::BOLD, highlight: None, comment: None, change: None };
 fn p(para: usize, byte: usize) -> Pos {
     Pos::new(para, byte)
 }

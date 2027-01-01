@@ -24,6 +24,7 @@ ids!(
     RelationId,
     MapId,
     PinId,
+    PieceId,
     LinkId,
     StoryNoteId,
     FilterId,

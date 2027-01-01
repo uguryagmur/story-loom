@@ -48,6 +48,8 @@ impl MapView {
         }
         let picture = cx.images.get(ui.ctx(), cx.book, map.image, self.detail);
         let image = picture.as_ref().map_or(vec2(3.0, 2.0), |p| p.resolution_vec2());
+        let before = self.camera.picture(view, image);
+        self.desk_press(ui, cx, map, before, &r);
         self.navigate(ui, &r, view, image);
 
         let look = Look {
@@ -60,19 +62,30 @@ impl MapView {
             part: if moment.before < moment.now { moment.part } else { 1.0 },
         };
         self.paint_picture(ui, &t, &look, picture.as_ref());
+        self.drawings(ui, cx, map, &look);
         let carried = self.carry(ui, cx, map, &look, &r);
-        self.on_the_map(ui, cx, map, &look, image);
+        ui.scope(|ui| {
+            // While she draws, the pins are only there to see.
+            if self.desk.on {
+                ui.disable();
+            }
+            self.on_the_map(ui, cx, map, &look, image);
+        });
         if let Some((target, at)) = carried {
             self.ghost(ui, cx, &look, target, at);
         }
         self.overlays(ui, cx, &look, image);
+        if self.desk.on {
+            return self.desk_tools(ui, cx, map, &look, &r);
+        }
         self.popover(ui, cx, map, look.picture);
         self.clicks(ui, cx, map, &look, &r);
     }
 
     fn navigate(&mut self, ui: &Ui, r: &Response, view: Rect, image: Vec2) {
         let before = self.camera;
-        if r.dragged_by(PointerButton::Primary) || r.dragged_by(PointerButton::Middle) {
+        if (r.dragged_by(PointerButton::Primary) && !self.desk.holds()) || r.dragged_by(PointerButton::Middle)
+        {
             self.camera.pan(view, image, r.drag_delta());
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }

@@ -145,6 +145,18 @@ pub fn paste(t: &mut Text, range: Range<Pos>, with: &Text) -> Pos {
     end
 }
 
+/// Whether Enter would end a list or quotation instead of beginning a new line.
+pub fn leaves_list(t: &Text, range: &Range<Pos>) -> bool {
+    let p = t.para(t.clamp(range.start).para);
+    range.is_empty()
+        && p.text.is_empty()
+        && matches!(p.kind, ParaKind::Quote | ParaKind::Bullet | ParaKind::Numbered)
+}
+/// Whether the place is the start of words that follow other words.
+pub fn joins(t: &Text, at: Pos) -> bool {
+    at.byte == 0 && at.para > 0 && !t.para(at.para).is_block() && !t.para(at.para - 1).is_block()
+}
+
 pub fn enter(t: &mut Text, range: Range<Pos>) -> Pos {
     let at = if range.is_empty() { t.clamp(range.start) } else { delete(t, range) };
     let p = t.para(at.para);

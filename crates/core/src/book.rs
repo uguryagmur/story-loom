@@ -1,6 +1,9 @@
 //! A whole project, one book or a series, and the rules that keep it consistent.
 
+mod editorial;
 mod trash;
+
+pub use editorial::{Brought, Editorial, NotBrought};
 
 use crate::*;
 use serde::{Deserialize, Serialize};
@@ -52,6 +55,12 @@ pub struct Book {
     pub dictionary: BTreeSet<String>,
     pub snapshots: Vec<Arc<Snapshot>>,
     pub assets: BTreeMap<AssetId, Asset>,
+    /// Set if this is the copy for an editor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editorial: Option<Editorial>,
+    /// The last editor's copy whose changes came into this book.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub received: Option<Editorial>,
 }
 
 impl Default for Book {
@@ -85,6 +94,8 @@ impl Default for Book {
             dictionary: BTreeSet::new(),
             snapshots: vec![],
             assets: BTreeMap::new(),
+            editorial: None,
+            received: None,
         }
     }
 }
@@ -416,11 +427,13 @@ impl Book {
     pub fn remove_sheet(&mut self, id: SheetId) {
         self.sheets.remove(&id);
         for n in self.nodes.values_mut() {
-            if n.pov == Some(id) || n.place == Some(id) || n.characters.contains(&id) {
+            let filled = n.filled.contains(&id);
+            if filled || n.pov == Some(id) || n.place == Some(id) || n.characters.contains(&id) {
                 let n = Arc::make_mut(n);
                 n.pov = n.pov.filter(|p| *p != id);
                 n.place = n.place.filter(|p| *p != id);
                 n.characters.remove(&id);
+                n.filled.remove(&id);
             }
         }
         let chart = Arc::make_mut(&mut self.chart);

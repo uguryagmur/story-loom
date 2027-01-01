@@ -5,6 +5,7 @@ use super::{
     flow::{At, Shown},
     grid::Grid,
     inner::{Leave, inside},
+    is_copy,
     paint::Set,
 };
 use crate::{
@@ -166,6 +167,9 @@ impl Editor {
             let end = cx.book.text(scene).map_or(0, |t| t.para(para).text.len());
             return self.stand(Cursor::at(scene, Pos::new(para, end)), Reveal::Near, true);
         }
+        if is_copy(cx.book) {
+            return;
+        }
         let Some(mut text) = cx.book.text(scene).cloned() else { return };
         if text.paras().get(para).is_none_or(|p| p.table.is_none()) {
             return;
@@ -252,6 +256,7 @@ impl Editor {
             Leave::Table(change) => self.change_table(cx, scene, at.para, (row, column), change),
             Leave::Out => self.change_table(cx, scene, at.para, (row, column), Change::Caption),
             Leave::Cell { next, adds } => {
+                let adds = adds && !is_copy(cx.book);
                 let n = row * columns + column;
                 let to = if next { n + 1 } else { n.wrapping_sub(1) };
                 if to < rows * columns {
@@ -355,7 +360,7 @@ impl Editor {
                     continue;
                 };
                 for (n, p) in cell.paras.iter().enumerate() {
-                    let misspelled = self.misspelled_in_cell(cx, s.at, (r, c, n), &p.laid.para.text);
+                    let misspelled = self.misspelled_in_cell(cx, s.at, (r, c, n), &p.laid.para);
                     let set = Set {
                         text,
                         para: n,
@@ -386,8 +391,10 @@ impl Editor {
             let rect = rect.translate(at.to_vec2());
             ui.painter().rect_stroke(rect, 1.0, Stroke::new(1.5, t.accent), StrokeKind::Middle);
         }
-        self.borders(ui, cx, id, s.at.para, scene, &grid, area);
-        self.table_button(ui, cx, id, s.at.para, scene, &grid, area);
+        if !is_copy(cx.book) {
+            self.borders(ui, cx, id, s.at.para, scene, &grid, area);
+            self.table_button(ui, cx, id, s.at.para, scene, &grid, area);
+        }
     }
 
     /// The lines between the columns can be dragged.

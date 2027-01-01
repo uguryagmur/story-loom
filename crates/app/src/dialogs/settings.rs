@@ -345,6 +345,8 @@ fn writing(ui: &mut Ui, t: &Theme, e: &mut EditorPrefs) {
     widgets::switch(ui, t, tr("Even right edge, like in a printed book"), &mut e.justify);
     widgets::switch(ui, t, tr("Typewriter mode: the line you write stays in the middle"), &mut e.typewriter);
     widgets::switch(ui, t, tr("Check spelling"), &mut e.spelling);
+    let fill = tr("Fill in who is in a scene, and where it is, when the text makes it certain");
+    widgets::switch(ui, t, fill, &mut e.fill_in);
 }
 
 fn whole(value: f32) -> String {

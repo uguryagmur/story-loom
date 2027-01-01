@@ -264,7 +264,7 @@ fn go_to(cx: &mut Cx, volume: NodeId) {
     }
 }
 
-fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
+pub fn save_state(ui: &mut Ui, cx: &mut Cx, state: &SaveState) -> bool {
     let t = cx.theme;
     let quiet = |icon: &str, s: &str| widgets::text(format!("{icon}  {s}"), 12.0, 500.0, t.muted);
     match state {

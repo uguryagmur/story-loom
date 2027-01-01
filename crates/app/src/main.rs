@@ -15,7 +15,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 use storyloom::{
-    app::{App, Places},
+    app::{App, Places, editorial},
     guard, i18n,
     prefs::{Prefs, data_dir},
 };
@@ -25,6 +25,7 @@ static INBOX: Inbox = Inbox::new();
 fn main() -> eframe::Result {
     // First of all, before any thread starts.
     let guard = guard::block_network();
+    editorial::keep_crashes_quiet();
     if let Some(book) = book_named(std::env::args_os()) {
         INBOX.deliver(book);
     }

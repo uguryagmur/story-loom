@@ -35,6 +35,8 @@ gtk-update-icon-cache -qtf "$data/icons/hicolor" 2>/dev/null || true
 if [ "${1:-}" = --remove ]; then
     echo "StoryLoom is removed. Your books are where they were."
 else
-    xdg-mime default storyloom.desktop application/x-storyloom 2>/dev/null || true
+    for type in application/x-storyloom application/x-storyloom-editing; do
+        xdg-mime default storyloom.desktop "$type" 2>/dev/null || true
+    done
     echo "StoryLoom is installed. You find it among your programs."
 fi

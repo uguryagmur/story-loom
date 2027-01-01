@@ -44,7 +44,7 @@ impl Counts {
         match self.scenes.get(&id) {
             Some((counted, words)) if Arc::ptr_eq(counted, node) => *words,
             _ => {
-                let words = node.text.word_count();
+                let words = node.text.settled(false).word_count();
                 self.scenes.insert(id, (node.clone(), words));
                 words
             }
@@ -67,6 +67,15 @@ mod tests {
         b.node_mut(second).text = "İstanbul'da üç gün".into();
         let mut c = Counts::default();
         assert_eq!((c.total(&b), c.words(&b, chapter), c.words(&b, second)), (5, 5, 3));
+
+        // What an editor suggests counts when the author has accepted it.
+        let old = b.node(first).text.clone();
+        let (suggested, _) = old.track(&"bir iki üç dört".into(), crate::Pos::new(0, 99), false);
+        b.node_mut(first).text = suggested;
+        assert_eq!(c.words(&b, first), 2);
+        b.settle_changes(true);
+        assert_eq!(c.words(&b, first), 4);
+        b.node_mut(first).text = old;
 
         assert_eq!(c.total(&b), 5);
 

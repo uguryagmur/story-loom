@@ -1,12 +1,13 @@
 //! Everything on this screen that changes the book.
 
-use super::camera::Share;
+use super::{camera::Share, drawings};
 use crate::{
     cx::Cx,
     i18n::{msg, tr},
     images,
 };
 use loom_core::{AssetId, Book, MapId, Pin, PinTarget, SheetId, SheetKind, StoryMap};
+use loom_core::{Piece, PieceId};
 
 fn map_mut(book: &mut Book, id: MapId) -> Option<&mut StoryMap> {
     book.maps.iter_mut().find(|m| m.id == id)
@@ -26,7 +27,7 @@ pub fn add_map(cx: &mut Cx, name: &str, bytes: Vec<u8>) {
     cx.nav.map = Some(cx.edit("add map", |b| {
         let image = b.add_asset(name, mime, bytes.into());
         let id = b.new_id();
-        b.maps.push(StoryMap { id, name: name.into(), image, pins: vec![] });
+        b.maps.push(StoryMap { id, name: name.into(), image, pins: vec![], pieces: vec![] });
         id
     }));
 }
@@ -94,5 +95,45 @@ pub fn rename_place(cx: &mut Cx, id: SheetId, name: &str) {
         if let Some(s) = b.sheet_mut(id) {
             s.name = name.into();
         }
+    });
+}
+
+// --- drawings ------------------------------------------------------------------------------
+
+/// Puts a drawing on the map, above everything that belongs below it: an island on the sea, a
+/// mountain on the island.
+pub fn add_piece(cx: &mut Cx, map: MapId, mut piece: Piece) -> PieceId {
+    cx.edit("add drawing", |b| {
+        let id = b.new_id();
+        piece.id = id;
+        let level = |p: &Piece| drawings::find(&p.drawing).map_or(0, |(kind, _)| kind.level);
+        if let Some(m) = map_mut(b, map) {
+            let at = m.pieces.iter().rposition(|p| level(p) <= level(&piece)).map_or(0, |i| i + 1);
+            m.pieces.insert(at, piece);
+        }
+        id
+    })
+}
+pub fn change_piece(cx: &mut Cx, map: MapId, label: &'static str, piece: Piece) {
+    cx.edit(label, |b| {
+        if let Some(p) = map_mut(b, map).and_then(|m| m.pieces.iter_mut().find(|p| p.id == piece.id)) {
+            *p = piece;
+        }
+    });
+}
+pub fn remove_piece(cx: &mut Cx, map: MapId, id: PieceId) {
+    cx.edit("delete drawing", |b| {
+        if let Some(m) = map_mut(b, map) {
+            m.pieces.retain(|p| p.id != id);
+        }
+    });
+}
+/// Above or below all others.
+pub fn restack(cx: &mut Cx, map: MapId, id: PieceId, front: bool) {
+    cx.edit("arrange drawings", |b| {
+        let Some(m) = map_mut(b, map) else { return };
+        let Some(i) = m.pieces.iter().position(|p| p.id == id) else { return };
+        let piece = m.pieces.remove(i);
+        m.pieces.insert(if front { m.pieces.len() } else { 0 }, piece);
     });
 }

@@ -1,6 +1,7 @@
 //! Binder, editor and inspector.
 
 mod binder;
+pub mod changes;
 pub mod comments;
 mod inspector;
 mod split;
@@ -14,15 +15,17 @@ use crate::{
     editor::{Editor, Layout, page_width, place, remarks},
     i18n::tr,
     icons, mirror,
+    theme::mix,
     tree::{self, Row},
     widgets,
 };
 use binder::Binder;
+use changes::Changes;
 use eframe::egui::*;
 use inspector::{Inspector, Tab};
 use loom_core::{Book, CommentId, NodeId, NodeKind, Pos, TextRef};
 use split::Split;
-use std::rc::Rc;
+use std::{ops::Range, rc::Rc};
 
 const NEW_SCENE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const NEW_CHAPTER: KeyboardShortcut =
@@ -52,6 +55,7 @@ pub struct WriteView {
     pub editor: Editor,
     binder: Binder,
     inspector: Inspector,
+    changes: Changes,
     split: Option<Split>,
     scope: Scope,
     show_binder: bool,
@@ -91,6 +95,7 @@ impl Default for WriteView {
             editor: Editor::default(),
             binder: Binder::default(),
             inspector: Inspector::default(),
+            changes: Changes::default(),
             split: None,
             scope: Scope::default(),
             show_binder: true,
@@ -130,6 +135,7 @@ impl WriteView {
         }
         self.keys(ui, cx);
         let List { rows, words, .. } = self.list(cx);
+        self.changes.update(cx);
         self.find_place(ui.ctx(), cx, &rows);
         self.follow(cx, &rows);
         let page = self.page(cx, &rows);
@@ -151,6 +157,7 @@ impl WriteView {
             scope: page.scope,
         };
         let before = (on.binder, on.inspector);
+        let listed = self.changes.listed && !self.changes.is_empty();
         widgets::side(&t, Panel::left("binder"), BINDER_WIDTH)
             .default_size(BINDER_WIDTH)
             .max_size(widest(shown.1, INSPECTOR_WIDTH).min(BINDER_WIDTH * 1.7))
@@ -159,6 +166,10 @@ impl WriteView {
             .default_size(INSPECTOR_WIDTH)
             .max_size(widest(shown.0, BINDER_WIDTH).min(INSPECTOR_WIDTH * 1.7))
             .show_collapsible(ui, &mut on.inspector, |ui| {
+                if listed {
+                    self.changes.listed = self.changes.list(ui, cx, self.editor.selection());
+                    return;
+                }
                 let second = self.split.as_mut().filter(|s| s.active);
                 match second.and_then(|s| Some((s.text()?, &mut s.editor))) {
                     Some((text, editor)) => self.inspector.ui(ui, cx, editor, &[text]),
@@ -172,6 +183,14 @@ impl WriteView {
             let editor = second.map_or(&mut self.editor, |s| &mut s.editor);
             toolbar::ui(ui, cx, editor, has_text, &mut on);
         });
+        let mut list = false;
+        if !self.changes.is_empty() {
+            let fill = mix(t.panel, t.accent, 0.1);
+            let bar = Frame::new().fill(fill).inner_margin(Margin { left: 16, right: 8, top: 4, bottom: 4 });
+            Panel::top("write-changes").resizable(false).frame(bar).show(ui, |ui| {
+                list = self.changes.bar(ui, cx, self.editor.selection(), listed && shown.1);
+            });
+        }
         let line = Frame::new().fill(t.panel).inner_margin(Margin::symmetric(14, 5));
         Panel::bottom("write-status")
             .resizable(false)
@@ -184,6 +203,12 @@ impl WriteView {
         if on.inspector != before.1 {
             self.toggle_inspector(on.inspector);
         }
+        if list {
+            self.changes.listed = !(listed && shown.1);
+            if self.changes.listed {
+                self.toggle_inspector(true);
+            }
+        }
         if on.split != self.split.is_some() {
             self.split = on.split.then(Split::default);
         }
@@ -194,7 +219,12 @@ impl WriteView {
             .frame(Frame::new().fill(t.bg))
             .show(ui, |ui| self.middle(ui, cx, &rows, &page));
         self.watch_comments(cx);
-        self.go_to_comment(cx);
+        if let Some(found) = self.inspector.comments.go.take() {
+            self.go_to(cx, found.at, found.range);
+        }
+        if let Some((at, range)) = self.changes.go.take() {
+            self.go_to(cx, at, range);
+        }
         if std::mem::take(&mut self.binder.added) {
             self.start_writing(cx);
         }
@@ -234,6 +264,13 @@ impl WriteView {
     pub fn show_notes(&mut self) {
         self.toggle_inspector(true);
         self.inspector.tab = Tab::Notes;
+        self.changes.listed = false;
+    }
+
+    /// The list of what an editor has changed, and the first change in the text.
+    pub fn show_changes(&mut self) {
+        self.toggle_inspector(true);
+        (self.changes.listed, self.changes.start) = (true, true);
     }
 
     fn list(&mut self, cx: &mut Cx) -> List {
@@ -299,17 +336,16 @@ impl WriteView {
             cx.nav.node = Some(id);
         }
     }
-    /// The next comment of an editor may be in another scene.
-    fn go_to_comment(&mut self, cx: &mut Cx) {
-        let Some(found) = self.inspector.comments.go.take() else { return };
+    /// The next comment or change of an editor may be in another scene.
+    fn go_to(&mut self, cx: &mut Cx, at: TextRef, range: Range<Pos>) {
         if let Some(split) = &mut self.split {
             split.active = false;
         }
         // Selected here, so that the cursor does not go to the start of the scene.
-        cx.nav.node = remarks::scene_of(found.at).or(cx.nav.node);
+        cx.nav.node = remarks::scene_of(at).or(cx.nav.node);
         self.selected = cx.nav.node;
         self.binder.reveal = true;
-        self.editor.select(found.at, found.range);
+        self.editor.select(at, range);
     }
 
     /// Keeps the selection valid and in step with the cursor.
@@ -394,9 +430,12 @@ impl WriteView {
         if std::mem::replace(&mut self.comment, open) == open {
             return;
         }
-        if let Some(id) = open.filter(|c| cx.book.comments.contains_key(c)) {
+        // On the way from change to change the list stays, whatever comment is on the words.
+        let stays = self.changes.listed && !self.changes.is_empty() && open <= newest;
+        if let Some(id) = open.filter(|c| cx.book.comments.contains_key(c) && !stays) {
             self.toggle_inspector(true);
             self.inspector.tab = Tab::Comments;
+            self.changes.listed = false;
             self.inspector.comments.show = Some((id, Some(id) > newest));
         }
     }

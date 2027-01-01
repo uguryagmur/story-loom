@@ -30,6 +30,8 @@ Choose **Import** when it looks right. Your Word file is only read, never change
 
 What comes differently is listed there before you choose **Import**. StoryLoom removes a chapter number only when the line is clearly a heading, such as “Chapter 3” or “3. Bölüm: Deniz”; any other line keeps all its words.
 
+**Who is in the story?** After the import, choose **Find characters and places in the text**. StoryLoom lists the people and places it finds, each with the sentence that shows it, and often an age, a title or a relative. Take out what is wrong, change a character to a place where needed, and choose **Add to the book**: their pages are made, and the scenes know who is in them. Later you find this in **World** and with Cmd+K. New names are found in Turkish and English; in other languages, StoryLoom finds the names that have a page already.
+
 ## 3. Bring your Excel sheet
 
 Open **Import…** again and drop the workbook (.xlsx) onto the window. StoryLoom understands two kinds of table:
@@ -50,7 +52,7 @@ You see what each table will become and can correct it first. A title above the 
 - **Footnote** (Cmd+Alt+F) sets a number, and you write the note in a small card beside it. **Table** asks for the size, then you type into its cells.
 - Writing for the screen? Under **Screenplay** in the list of styles are scene heading, action, name and dialogue, in the usual layout.
 - **Show something beside it** opens a character, a place, a note or another scene next to the page.
-- On the right you say who is in the scene, who tells it, where it happens and which plotlines it belongs to. Everything that follows lives from this.
+- On the right you say who is in the scene, who tells it, where it happens and which plotlines it belongs to. Everything that follows lives from this. When the text makes it certain, StoryLoom fills in the people and the place while you write; **Undo** takes it back, and a switch in the settings turns it off. If the text calls somebody by other names, write them under **Other names** on the page of the character.
 
 **Before a big change**, right-click the scene or chapter in the list on the left and choose **Take snapshot…**. Later you can compare it with the text of today and go back, for one scene or for everything. All of them are under **Kept versions** (press Cmd+K and type *versions*).
 
@@ -79,7 +81,7 @@ You see what each table will become and can correct it first. A title above the 
 - **Timeline** (Cmd+4): lanes for characters, plotlines or places. **Reading order** is how the reader meets the scenes, **Story order** is how they happened. Link a cause to its effect; if the effect happens first, StoryLoom tells you.
 - **World** (Cmd+5): a page for every character and place, your research notes and your plotlines.
 - **Relations** (Cmd+6): who loves, leads or betrays whom. Press play and watch it change from scene to scene.
-- **Map** (Cmd+7): add a picture of your map, or start with a blank parchment. Double-click to add a place, and follow a character across it. The sample book has a map to try this with.
+- **Map** (Cmd+7): add a picture of your map, start with a blank parchment, or draw one: choose **Draw** and drag islands, mountains, rivers, forests and towns from the left onto the map. Click a drawing to move, resize, turn or mirror it. **Pins** brings you back to the places of your story. Double-click to add a place, and follow a character across it. The sample book has a map to try this with.
 - On timeline, relations and map, the space bar plays the story and the arrow keys go from scene to scene.
 - **Progress** (Cmd+8): a goal for the day and a deadline, if you like them.
 
@@ -96,6 +98,16 @@ Cmd+K finds every scene, person, place and command by name.
 - **Markdown** or **plain text** for everything else.
 
 In a series, each book is published on its own.
+
+### A copy for your editor
+
+**For an editor** makes an encrypted copy of one book (.loomedit). It holds the text with its chapters, the title and your name, and nothing else: no notes, characters, plans or other books.
+
+1. Write the name of your editor and choose a password, or let StoryLoom make one. Send the file, and tell the password another way, for example on the telephone.
+2. Your editor opens the file in StoryLoom. Every change is marked: what is taken out is struck through, what is new is red. The text cannot be copied, cut or exported.
+3. When the file comes back, choose **Bring in the changes of an editor…** and accept or reject each change, or all at once. Your text stays as it is until you accept a change.
+
+StoryLoom asks macOS and Windows to leave the text out of pictures of the screen. Linux cannot do that, so the copy does not open there unless you allow it. Nobody can prevent a photo taken with a camera: give the copy only to somebody you trust.
 
 ## Keeping it safe
 

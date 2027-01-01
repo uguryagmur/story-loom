@@ -4,11 +4,12 @@ use super::{
     Action, Cursor, Editor, NOTE_KEY, SIGN, edit,
     flow::At,
     inner::{Leave, around},
-    table,
+    is_copy, table,
+    tracked::Seen,
 };
 use crate::{cx::Cx, filter_bar::submenu, i18n::tr, icons, theme::mix, widgets};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers, Response, Ui, ViewportCommand};
-use loom_core::{Book, Highlight, Inner, ParaKind, Part, Pos, Style, TextRef, lang};
+use loom_core::{Book, Highlight, Inner, Para, ParaKind, Part, Pos, Style, TextRef, lang};
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
 /// The misspelled word the menu was opened on.
@@ -34,13 +35,14 @@ fn item(ui: &mut Ui, cx: &Cx, icon: &str, label: &str, key: Option<KeyboardShort
     clicked
 }
 
-fn spell(cx: &Cx, known: &HashSet<String>, text: &str) -> Arc<[Range<usize>]> {
+fn spell(cx: &Cx, known: &HashSet<String>, para: &Para) -> Arc<[Range<usize>]> {
     let accept = |w: &str| {
         let w = lang::lower(cx.book.language, w);
         // Endings of names follow an apostrophe: “Ela’nın”, “Ela’s”.
         known.contains(&w) || w.split(['\'', '’']).next().is_some_and(|stem| known.contains(stem))
     };
-    cx.speller.misspelled(text, &accept).into()
+    let seen = Seen::of(para);
+    cx.speller.misspelled(&seen.text, &accept).into_iter().map(|r| seen.range(r)).collect()
 }
 
 impl Editor {
@@ -50,7 +52,9 @@ impl Editor {
             let words = self.misspelled(cx, At { text: i, para: pos.para });
             let r = words.iter().find(|r| r.start <= pos.byte && pos.byte <= r.end)?.clone();
             let word = cx.book.text(text)?.paras().get(pos.para)?.text.get(r.clone())?.to_owned();
-            let suggestions = cx.speller.suggest(&word, 5);
+            let para = cx.book.text(text)?.paras().get(pos.para)?;
+            let seen = Seen::of(para);
+            let suggestions = cx.speller.suggest(&seen.text[seen.place(r.start)..seen.place(r.end)], 5);
             let range = Pos::new(pos.para, r.start)..Pos::new(pos.para, r.end);
             Some(Word { text, range, word, suggestions })
         });
@@ -59,7 +63,7 @@ impl Editor {
     pub(super) fn misspelled(&mut self, cx: &Cx, at: At) -> Arc<[Range<usize>]> {
         let known = &self.known;
         let Some(slot) = self.flow.slot(at) else { return Arc::default() };
-        slot.misspelled.get_or_insert_with(|| spell(cx, known, &slot.para.text)).clone()
+        slot.misspelled.get_or_insert_with(|| spell(cx, known, &slot.para)).clone()
     }
 
     /// The misspelled words of a paragraph in a cell that is not being written.
@@ -68,14 +72,14 @@ impl Editor {
         cx: &Cx,
         at: At,
         cell: (usize, usize, usize),
-        text: &str,
+        para: &Para,
     ) -> Arc<[Range<usize>]> {
-        if text.is_empty() || !cx.prefs.editor.spelling {
+        if para.text.is_empty() || !cx.prefs.editor.spelling {
             return Arc::default();
         }
         let known = &self.known;
         let Some(slot) = self.flow.slot(at) else { return Arc::default() };
-        slot.in_cells.entry(cell).or_insert_with(|| spell(cx, known, text)).clone()
+        slot.in_cells.entry(cell).or_insert_with(|| spell(cx, known, para)).clone()
     }
 
     pub(super) fn context_menu(&mut self, cx: &mut Cx, r: &Response) {
@@ -99,7 +103,7 @@ impl Editor {
                         item(ui, cx, icons::SPELL_CHECK, tr("No suggestions"), None)
                     });
                 }
-                if item(ui, cx, icons::BOOK_OPEN, tr("Add to dictionary"), None) {
+                if !is_copy(cx.book) && item(ui, cx, icons::BOOK_OPEN, tr("Add to dictionary"), None) {
                     let word = m.word.clone();
                     cx.edit("add to dictionary", |b| b.dictionary.insert(word));
                     self.wants_focus = true;
@@ -107,6 +111,9 @@ impl Editor {
                 widgets::menu_line(ui, &cx.theme);
             }
             self.menu = menu;
+            if is_copy(cx.book) {
+                return self.copy_menu(ui, cx, r);
+            }
 
             if let Some(change) = self.change_at(cx) {
                 let keep = tr("Keep this change##of an editor");
@@ -116,6 +123,18 @@ impl Editor {
                 let back = tr("Take this change back##of an editor");
                 if item(ui, cx, icons::UNDO_2, back, None) {
                     self.settle_change(cx, &change, false);
+                }
+                widgets::menu_line(ui, &cx.theme);
+            }
+
+            if let Some(at) = self.tracked_at(cx) {
+                let accept = tr("Accept this change##of an editor");
+                if item(ui, cx, icons::CHECK, accept, None) {
+                    self.settle_tracked(cx, &at, true);
+                }
+                let reject = tr("Reject this change##of an editor");
+                if item(ui, cx, icons::X, reject, None) {
+                    self.settle_tracked(cx, &at, false);
                 }
                 widgets::menu_line(ui, &cx.theme);
             }

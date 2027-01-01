@@ -1,7 +1,7 @@
 //! The cursor, what is selected, and changing it. In a chapter or a whole book a selection may
 //! begin in one scene and end in another; every scene then keeps its own part of the change.
 
-use super::{Editor, Reveal, edit};
+use super::{Editor, Reveal, edit, is_copy};
 use crate::cx::Cx;
 use loom_core::{Book, Pos, Text, TextRef};
 use std::{ops::Range, sync::Arc};
@@ -99,9 +99,13 @@ impl Editor {
         label: &'static str,
         run: bool,
         mut texts: Vec<(TextRef, Text)>,
-        cursor: Cursor,
+        mut cursor: Cursor,
         also: impl FnOnce(&mut Book),
     ) {
+        let deletes = self.deletes.take();
+        if is_copy(cx.book) {
+            cursor = self.track(cx.book, &mut texts, cursor, deletes);
+        }
         texts.retain(|(at, text)| cx.book.text(*at).is_some_and(|old| old != text));
         let changed: Vec<_> = texts.iter().map(|t| t.0).collect();
         if !texts.is_empty() {

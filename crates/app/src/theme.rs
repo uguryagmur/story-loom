@@ -251,6 +251,70 @@ fn lighten(c: Color32, least: f32) -> Color32 {
     Rgba::from_rgb(up(light.r()), up(light.g()), up(light.b())).into()
 }
 
+/// The colours of the drawings for maps. Like the paper below them they are the same in every theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Ink,
+    Soft,
+    Deep,
+    Sea,
+    Shallow,
+    Foam,
+    Land,
+    Meadow,
+    Leaf,
+    DarkLeaf,
+    Pine,
+    Autumn,
+    Gold,
+    Sand,
+    Dune,
+    Rock,
+    DarkRock,
+    Earth,
+    DarkEarth,
+    Snow,
+    Ice,
+    Lava,
+    Smoke,
+    Marsh,
+    Wood,
+    Roof,
+    Wall,
+}
+
+pub const fn tone(tone: Tone) -> Color32 {
+    c(match tone {
+        Tone::Ink => 0x4A3622,
+        Tone::Soft => 0x8C7352,
+        Tone::Deep => 0x5E93A8,
+        Tone::Sea => 0x8DB9C4,
+        Tone::Shallow => 0xB9D6D4,
+        Tone::Foam => 0xEAF3EC,
+        Tone::Land => 0xDCD0A0,
+        Tone::Meadow => 0xB9C588,
+        Tone::Leaf => 0x86A662,
+        Tone::DarkLeaf => 0x58804F,
+        Tone::Pine => 0x42673F,
+        Tone::Autumn => 0xC98448,
+        Tone::Gold => 0xE0BC5E,
+        Tone::Sand => 0xEBD59E,
+        Tone::Dune => 0xD3B473,
+        Tone::Rock => 0xC6BBA6,
+        Tone::DarkRock => 0x95897A,
+        Tone::Earth => 0xB08F66,
+        Tone::DarkEarth => 0x856544,
+        Tone::Snow => 0xFBFAF4,
+        Tone::Ice => 0xC4DEE6,
+        Tone::Lava => 0xD9532F,
+        Tone::Smoke => 0xD6D0C4,
+        Tone::Marsh => 0x9CA678,
+        Tone::Wood => 0x8A6239,
+        Tone::Roof => 0xB5573F,
+        Tone::Wall => 0xF0E4C8,
+    })
+}
+
 /// Literata: titles and manuscript text.
 pub fn serif() -> FontFamily {
     FontFamily::Name("serif".into())

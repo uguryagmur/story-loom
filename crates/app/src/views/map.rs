@@ -5,6 +5,8 @@ mod camera;
 mod canvas;
 mod change;
 pub mod chart;
+mod desk;
+pub mod drawings;
 mod empty;
 mod layout;
 mod legend;
@@ -84,6 +86,8 @@ pub struct MapView {
     query: String,
     /// The stop the camera looked for last.
     looked: Option<camera::Share>,
+    /// Drawing on the map.
+    desk: desk::Desk,
     /// The open book, to start afresh with another one.
     book: String,
 }
@@ -108,6 +112,7 @@ impl Default for MapView {
             side: None,
             query: String::new(),
             looked: None,
+            desk: Default::default(),
             book: String::new(),
         }
     }
@@ -148,6 +153,7 @@ impl MapView {
             let camera = self.kept.get(&(self.book.clone(), map.id)).copied().unwrap_or_default();
             (self.camera, self.goal, self.detail) = (camera, None, 0);
             (self.hand, self.asking, self.looked) = (None, None, None);
+            self.desk.let_go();
         }
 
         let t = cx.theme;
@@ -176,6 +182,9 @@ impl MapView {
         }
         let width = legend::width(ui, &t).max(232.0);
         widgets::side(&t, Panel::left("map-side"), width).show_collapsible(ui, &mut side, |ui| {
+            if self.desk.on {
+                return self.collection(ui, cx);
+            }
             self.legend(ui, cx);
             self.side_list(ui, cx);
         });
@@ -190,6 +199,12 @@ impl MapView {
         if let Some(map) = self.shown.take() {
             self.kept.insert((self.book.clone(), map), self.goal.unwrap_or(self.camera));
         }
+    }
+
+    /// An empty sheet, ready to draw on.
+    fn draw_new(&mut self, cx: &mut Cx, sea: bool) {
+        add_parchment(cx, sea);
+        (self.desk.on, self.side) = (true, Some(true));
     }
 
     // --- pictures --------------------------------------------------------------------------
@@ -250,6 +265,15 @@ impl MapView {
                     self.asking = Some(Asking::DeleteMap);
                 }
             });
+            ui.add_space(6.0);
+            let ways =
+                [(false, icons::MAP_PIN, tr("Pins##on a map")), (true, icons::PENCIL, tr("Draw##on a map"))];
+            if widgets::segmented(ui, &t, &mut self.desk.on, &ways) {
+                self.hand = None;
+                self.desk.let_go();
+                // The drawings are in the panel.
+                self.side = if self.desk.on { Some(true) } else { self.side };
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let name = tr("Add a map");
                 let words = widgets::line(ui, widgets::text(name, 13.0, 600.0, t.text), f32::INFINITY);
@@ -263,13 +287,19 @@ impl MapView {
         });
         toggled
     }
-    fn add_items(&self, ui: &mut Ui, cx: &mut Cx) {
+    fn add_items(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let t = cx.theme;
+        if widgets::menu_item(ui, &t, icons::PENCIL, tr("Draw a map"), None).clicked() {
+            self.draw_new(cx, false);
+        }
+        if widgets::menu_item(ui, &t, icons::WAVES, tr("Draw on an open sea"), None).clicked() {
+            self.draw_new(cx, true);
+        }
         if widgets::menu_item(ui, &t, icons::IMAGE_PLUS, tr("Add a picture…"), None).clicked() {
             self.add_from_file(cx);
         }
         if widgets::menu_item(ui, &t, icons::SCROLL, tr("Start with a blank parchment"), None).clicked() {
-            add_parchment(cx);
+            add_parchment(cx, false);
         }
     }
 }
@@ -284,7 +314,7 @@ fn read(cx: &mut Cx, name: String, bytes: Result<Vec<u8>, String>) -> Option<(St
     }
 }
 
-fn add_parchment(cx: &mut Cx) {
+fn add_parchment(cx: &mut Cx, sea: bool) {
     // It is written into the book.
     let language = cx.book.language;
     let mut name = tr_in(language, "My map").to_owned();
@@ -293,5 +323,5 @@ fn add_parchment(cx: &mut Cx) {
         n += 1;
         name = within(language, || tr!("My map {n}", n = n));
     }
-    change::add_map(cx, &name, parchment::png());
+    change::add_map(cx, &name, parchment::png(sea));
 }

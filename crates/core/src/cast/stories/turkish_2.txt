@@ -1,0 +1,134 @@
+who Ayşe Yılmaz | Ayşe
+who Mehmet Yılmaz | Mehmet
+who Barış
+who Güneş
+who Halil | Halil Dayı | Halil Usta
+who Irmak
+who Suzan | Suzan Teyze
+place Karaköy
+place Erzurum
+place Emirgan Parkı | Emirgan
+fact Ayşe Yılmaz: age 45
+fact Barış: age 17
+fact Halil: occupation marangoz
+fact Irmak: occupation hemşire
+kin Ayşe Yılmaz: oğlu Barış
+kin Mehmet Yılmaz: kızı Güneş
+
+# Ayşe Yılmaz, Barış @ Karaköy
+Karaköy’de sabah vapur düdüğüyle başlardı. Ayşe Yılmaz pencereyi araladı, çaydanlığı ocağa koydu. Ayşe kırk beş yaşındaydı ve son on yıldır aynı saatte, aynı düdükle uyanıyordu.
+
+“Anne, gömleğim nerede?”
+
+“Sandalyenin üstünde,” dedi Ayşe.
+
+Barış mutfağa girdi. On yedi yaşındaki Barış boyca babasını geçmişti, ama hâlâ gömleğini bulamıyordu. Ayşe’nin oğlu Barış, kimseye söylemeden konservatuvar sınavına yazılmıştı. Ayşe bunu biliyordu. Söylemesini bekliyordu.
+
+“Dayın aradı,” dedi Ayşe. “Akşama geliyorlar. Güneş de gelecekmiş.”
+
+Barış ekmeği bıraktı. “Mehmet dayım mı? Erzurum’dan?”
+
+“Kaç tane dayın var?”
+
+Barış güldü. Güneş’i en son altı yaşındayken görmüştü; bahçedeki kuyuya taş atıyorlardı. Güneş bağırmıştı, Mehmet koşmuştu, sonra ikisi de dayak yemişti. Sokakta güneş yükseldi. Martılar simitçinin başına üşüştü.
+
+Ayşe çayı doldurdu. Evde bir barış vardı bu saatlerde, ince, kırılgan bir barış. Bozmak istemedi.
+
+# Mehmet Yılmaz, Güneş @ -
+Tren Erzurum’dan kalkalı on dokuz saat olmuştu. Mehmet ayakkabılarını çıkardı, sonra utanıp yeniden giydi. Karşısında Güneş kitap okuyordu, ya da okur gibi yapıyordu.
+
+“Halan seni görünce ağlayacak,” dedi Mehmet.
+
+“Herkes beni görünce ağlıyor baba.”
+
+Mehmet pencereye döndü. Kızı haklıydı. Annesine o kadar benziyordu ki Mehmet bile bazen gözünü kaçırıyordu. Erzurum’da evin her köşesinde Hatice’nin bir eşyası dururdu. Mehmet’in kızı Güneş o eşyaların arasında büyümüştü.
+
+Yıllar önce Ayşe de bu trendeydi. Ayşe ağladı, Mehmet sustu, anneleri perdeyi çekti. Ayşe bir daha Erzurum’a dönmedi.
+
+Güneş kitabı kapattı. “Barış hâlâ keman çalıyor mu?” diye sordu Güneş.
+
+“Çalıyormuş. Ama annesinden gizli.”
+
+Güneş gülümsedi. Dışarıda güneş batıyor, tarlalar kızarıyordu. Kondüktör geçti, biletlere bakmadı bile.
+
+# Barış, Halil, Suzan @ -
+– Yavaş, dedi Halil Usta. Ağacı kırma.
+
+Barış rendeyi geri çekti. Marangoz Halil kırk yıldır bu dükkândaydı ve hiç çırak dövmemişti; bununla övünürdü. Talaş kokusu Barış’ın saçına, gömleğine, kemanına sinmişti.
+
+– Annene söyledin mi?
+
+– Söyleyeceğim.
+
+Halil Usta başını salladı. Duvardan bir keman indirdi, tozunu koluna sildi.
+
+– Bunu Mehmet’e yapmıştım, dedi. Senin yaşındaydı. Sonra Erzurum’a tayin çıktı, bıraktı gitti.
+
+Barış kemanı aldı. Hafifti, sanki içinde hiçbir şey yokmuş gibi. Dayısını düşündü: Mehmet’in kocaman ellerini, tren kokan paltosunu. Mehmet keman mı çalardı? Bunu kimse anlatmamıştı.
+
+Halil Usta ışığı söndürdü. Suzan Teyze camı tıklattı, elinde bir tabak börek vardı. Halil tabağı aldı. Suzan Teyze durmadan konuşuyordu. “Ayşe’ye de götürdüm,” dedi Suzan Teyze. “Evde yoktu. Hastaneye gitmiş diyorlar.”
+
+Barış tabağa bakmadı bile. Koşmaya başladı.
+
+# Ayşe Yılmaz, Irmak, Barış @ -
+Hemşire Irmak serumu değiştirdi. Koridorda telefonlar çalıyordu. Irmak gece nöbetinden beri ayaktaydı ama gülümsemeyi unutmamıştı.
+
+“Tansiyon,” dedi Irmak. “Korkulacak bir şey yok Ayşe Hanım. Bu gece misafirimizsiniz.”
+
+“Olmaz. Kardeşim geliyor.”
+
+“Kardeşiniz de buraya gelir.”
+
+Ayşe gözlerini kapattı. Erzurum’daki evi gördü, kuyuyu, karı. Annesi kapıda duruyordu. Mehmet kardan adama şapka takıyordu.
+
+Telefon çaldı. Irmak ahizeyi uzattı.
+
+“Abla,” dedi Mehmet. “Tren rötar yaptı. İyi misin?”
+
+“İyiyim,” dedi Ayşe. “Siz doğru eve geçin.”
+
+“Güneş seninle konuşmak istiyor.”
+
+Kapı açıldı. Barış içeri daldı, soluk soluğaydı, elinde eski bir keman vardı. Ayşe kemana baktı. Ayşe ahizeyi yavaşça Irmak’a verdi.
+
+“Halil’in kemanı bu,” dedi Ayşe. “Mehmet’in kemanı.”
+
+Barış yatağın kenarına oturdu. “Anne,” dedi Barış, “sana bir şey söyleyeceğim.”
+
+# Ayşe Yılmaz, Mehmet Yılmaz, Güneş, Barış, Suzan @ Emirgan Parkı
+Pazar günü Emirgan Parkı’nda laleler açmıştı. Suzan Teyze örtüyü serdi, börekleri dizdi. Herkes bir ağızdan konuşuyordu.
+
+Mehmet ceketini Ayşe’nin omzuna koydu. “Üşürsün,” dedi.
+
+“Ben Karaköy’ün rüzgârını yedim on yıl,” dedi Ayşe. “Bu bana vız gelir.”
+
+Barış kemanı kutusundan çıkardı. Elleri titriyordu. Güneş yanına oturdu ve gözlerini kapattı, çalmasını bekledi.
+
+Irmak da gelecekti, nöbeti uzamıştı. Halil Usta ise kalabalığı sevmezdi; cevizli bir kutu göndermişti, içinde yeni bir yay.
+
+Barış çaldı. İlk nota çatladı, ikincisi tuttu. Mehmet başını öne eğdi. Emirgan’da bir an için kimse konuşmadı, çocuklar bile.
+
+“Bunu ben çalardım,” dedi Mehmet sonunda. Sesi kısıktı. “Aynı yerinde hata yapardım.”
+
+Güneş güldü. Ayşe Yılmaz kardeşinin elini tuttu ve bırakmadı.
+
+# Mehmet Yılmaz, Halil @ -
+Dükkânın ışığı hâlâ yanıyordu. Mehmet kapının önünde bir süre durdu, eli tokmakta. Otuz yıl olmuştu. Tabela bile aynıydı, yalnız harflerden ikisi düşmüştü.
+
+“Girsene oğlum, soğuk giriyor,” dedi Halil Usta içeriden.
+
+Mehmet içeri girdi. Talaş kokusu genzini yaktı. Halil Usta iki bardak çay doldurdu ve birini tezgâhın ucuna itti. Yaşlanmıştı, ama elleri aynı ellerdi.
+
+“Çocuk iyi çalıyor,” dedi Mehmet.
+
+“Senden iyi.”
+
+“Benden iyi.” Mehmet bardağı iki eliyle tuttu. “Keşke bıraktırmasaydın bana.”
+
+Halil sandalyeye oturdu. “Ben mi bıraktırdım? Baban geldi buraya, kemanı istedi. Vermedim. Kırar diye korktum. Sakladım otuz yıl.”
+
+Mehmet uzun süre konuşmadı. Raflarda yarım kalmış gövdeler sıralanmıştı, sapsız, telsiz, sabırla bekleyen şeyler. Ayşe bunu biliyor muydu? Barış biliyor muydu? Suzan Teyze bilirdi, o her şeyi bilirdi.
+
+“Pazartesi dönüyoruz,” dedi. “Güneş’in okulu var. Ama yazın gelirim. Bir ay kalırım.”
+
+“Gelirsen,” dedi Halil Usta, “sana da bir tane yaparız.”

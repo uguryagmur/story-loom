@@ -145,7 +145,13 @@ mod tests {
         let pins = targets.iter().enumerate();
         let pins = pins.map(|(i, (target, pos))| Pin { id: PinId(i as u64), target: *target, pos: *pos });
         assert!(b.maps.is_empty());
-        StoryMap { id: MapId(1), name: String::new(), image: AssetId(1), pins: pins.collect() }
+        StoryMap {
+            id: MapId(1),
+            name: String::new(),
+            image: AssetId(1),
+            pins: pins.collect(),
+            pieces: vec![],
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@
 pub(crate) mod books;
 mod checks;
 mod details;
+mod for_editor;
 mod formats;
 pub(crate) mod job;
 mod pages;
@@ -19,6 +20,7 @@ use crate::{
 use checks::{Check, Place, Survey};
 use details::Details;
 use eframe::egui::*;
+use for_editor::ForEditor;
 pub use formats::Format;
 use job::Job;
 use loom_core::{Book, NodeId};
@@ -96,6 +98,7 @@ pub struct PublishView {
     pub system: System,
     format: Format,
     pdf: PdfOptions,
+    pub for_editor: ForEditor,
     export: Option<Export>,
     /// The export has just ended: brings its result into view.
     ended: bool,
@@ -119,6 +122,7 @@ impl PublishView {
         if self.book != cx.book.uid {
             *self = Self {
                 system: std::mem::take(&mut self.system),
+                for_editor: self.for_editor.afresh(),
                 book: cx.book.uid.clone(),
                 ..Self::default()
             };
@@ -235,13 +239,21 @@ impl PublishView {
         let columns = if ui.available_width() > 600.0 { 3 } else { 2 };
         let width = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32;
         let height = Format::ALL.iter().map(|f| card_height(ui, t, *f, width)).fold(0.0, f32::max);
-        for row in Format::ALL.chunks(columns) {
+        // The one for an editor is not a finished book: it has a row of its own.
+        for row in Format::ALL.chunks(columns).chain([&[Format::Editor][..]]) {
             ui.horizontal(|ui| {
                 for format in row {
-                    let size = vec2(width, height);
+                    let size = match format {
+                        Format::Editor => {
+                            let all = ui.available_width();
+                            vec2(all, card_height(ui, t, *format, all))
+                        }
+                        _ => vec2(width, height),
+                    };
                     if card(ui, t, *format, self.format == *format, size).clicked() && self.format != *format
                     {
                         self.format = *format;
+                        self.for_editor.forget();
                         if !matches!(self.export, Some(Export::Working(_))) {
                             self.export = None;
                         }
@@ -259,7 +271,7 @@ impl PublishView {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
             let has_story = self.survey.as_ref().is_some_and(|s| !s.1.opening.text.is_empty());
-            let pages = has_story && Viewer::shows(self.format);
+            let pages = has_story && self.format != Format::Editor && Viewer::shows(self.format);
             if pages && ui.available_width() > 600.0 {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
@@ -288,10 +300,15 @@ impl PublishView {
             ui.add_space(4.0);
             self.pdf_options(ui, cx);
         }
+        let editor = self.format == Format::Editor;
+        if editor {
+            self.for_editor.ui(ui, &t);
+        }
         ui.add_space(6.0);
         let working = matches!(self.export, Some(Export::Working(_)));
         let has_story = self.survey.as_ref().is_some_and(|s| s.1.has_story);
-        let r = ui.add_enabled_ui(!working && has_story, |ui| {
+        let missing = self.for_editor.missing().filter(|_| editor);
+        let r = ui.add_enabled_ui(!working && has_story && missing.is_none(), |ui| {
             widgets::primary(ui, &t, icons::DOWNLOAD, self.format.action())
         });
         if r.inner.clicked() {
@@ -304,6 +321,15 @@ impl PublishView {
             });
         } else if !has_story {
             ui.label(widgets::text(tr("There is no text to export yet."), 13.0, 400.0, t.muted));
+        } else if let Some(missing) = missing {
+            ui.label(widgets::text(missing, 13.0, 400.0, t.muted));
+        }
+        if editor {
+            ui.add_space(4.0);
+            widgets::section(ui, &t, tr("When the copy comes back"));
+            if widgets::secondary(ui, &t, icons::FILE_DOWN, tr("Bring in the changes…")).clicked() {
+                cx.commands.push(Command::BringIn(None));
+            }
         }
     }
 
@@ -351,6 +377,10 @@ impl PublishView {
         };
         let path = format.path(path);
         self.folder = path.parent().map(Path::to_owned);
+        if format == Format::Editor {
+            self.export = Some(Export::Working(Job::start(ctx, self.for_editor.work(cx, volume, path))));
+            return;
+        }
         let (book, pdf): (Book, PdfOptions) = (cx.book.clone(), self.pdf);
         self.export = Some(Export::Working(Job::start(ctx, move || {
             let bytes = format.make(&book, volume, &pdf).map_err(|e| formats::problem(&e))?;
@@ -450,6 +480,7 @@ impl PublishView {
 
     fn go(&mut self, cx: &mut Cx, place: Place) {
         match place {
+            Place::Changes => return cx.commands.push(Command::Changes),
             Place::Node(id) => return cx.commands.push(Command::Write(id)),
             Place::Page(at) => (self.side, self.pages.show) = (Side::Pages, Some(at)),
             Place::Title | Place::Author | Place::Cover => {

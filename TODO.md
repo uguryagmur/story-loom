@@ -2,6 +2,14 @@
 
 Not promised and not in order. Each item says what is known already. How to add things is in [AGENTS.md](AGENTS.md).
 
+User requested features:
+
+1. Is it possible to understand which character is in which scenes and automatically fills the character features or missing features if the story is written somewhere and imported? My wife wrote the story in word, the first book is completed and now she needs to fill them manually. Even if that's the case, if somebody writes the story, while writing, we should automate to fill the missing information in the loom, characters, maps, etc. without AI usage as much as possible. What could be done? Maybe you can understand the place names in the scenes, and then character names and will the place names in character tab, etc. Think about what you can do, what could be implemented with high accuracy (we don't want to do something if we sure it's accurate).
+
+2. For the map, I want you to add pre-drawn vectorized visuals for different sized islands, filling some areas with sea, forests, rivers, lakes, oceans, continents, volcanos, mountains, deserts, etc. For all the different things you can see on earth as a geographical feature, we have different sized cartoon like examples and each one of them has different shapes. For each category you can add 5-10 vector images. I want our users to create maps similar to what you did in our web page by using internally shared visuals by drag and drop and placing them on the map. Improve the map feature.
+
+3. I want to add an editorial mode. An author can share her/his book with the editor but editor cannot run it without the given password. The book should be fully encrypted and no details other than the main story. This should be an export method, and editorial export should have an encryption. When it's opened, it should open that book with limited features. It should enable only the track changes mode (similar to Microsoft Word) to change modifications on the file, and those tracked changes should be saved (similar interface to Microsoft Word with outdated changes are crossed with a line and new ones are red etc.) and it should be able to send back to the user author with saved modifications. In this way, authors can share their book with editors safely. No screenshots, no export of the file, the author can add the tracking changes back to original book as editoral changes and accept / reject them, etc. But the editor should not be able to extract, copy, cut text or take a screenshot. We should prevent them all and save it and use a very safe, unbreakable encryption.
+
 ## Import of Scrivener projects
 
 A new module in `io/src/import` that fills `Manuscript`, like the one for Word. What we know about the format, to be checked against real projects before any code is written:

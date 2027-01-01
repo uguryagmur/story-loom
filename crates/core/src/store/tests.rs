@@ -11,6 +11,7 @@ use std::{
 use tempfile::TempDir;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+mod editorial;
 mod edits;
 mod rich;
 
@@ -34,7 +35,7 @@ fn sample() -> Book {
     let mut bold = Para::plain("Yağmur ");
     bold.push(
         "ığdır",
-        Format { style: Style::BOLD, highlight: Some(Highlight::Pink), comment: Some(comment) },
+        Format { style: Style::BOLD, highlight: Some(Highlight::Pink), comment: Some(comment), change: None },
     );
     b.node_mut(first).text = vec![
         Para::of(ParaKind::Heading(2), "Gece"),
@@ -62,7 +63,7 @@ fn sample() -> Book {
         span: Span::default(),
     });
     let pins = vec![Pin { id: p, target: PinTarget::Place(ev), pos: [0.25, 0.75] }];
-    b.maps.push(StoryMap { id: m, name: "Köy".into(), image, pins });
+    b.maps.push(StoryMap { id: m, name: "Köy".into(), image, pins, pieces: vec![] });
     let beats = vec![Beat { name: "Midpoint".into(), hint: String::new(), at: 0.5 }];
     b.structure = Some(Structure { name: "Three acts".into(), beats });
     b.filters.push(SavedFilter { id: f, name: "Ada".into(), filter: Filter::default() });
@@ -286,6 +287,57 @@ fn books_from_before_any_field_was_added_still_open() {
     assert_eq!(refused.into_iter().collect::<Vec<_>>(), needed);
 }
 
+/// Fields that came later. A book that does not use them does not have them in its file.
+const LATER: [&str; 6] = ["filled", "aliases", "pieces", "editorial", "received", "change"];
+
+/// Takes them out and counts them.
+fn without_later(value: &mut Value) -> usize {
+    match value {
+        Value::Object(map) => {
+            let before = map.len();
+            map.retain(|name, _| !LATER.contains(&name.as_str()));
+            before - map.len() + map.values_mut().map(without_later).sum::<usize>()
+        }
+        Value::Array(list) => list.iter_mut().map(without_later).sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn a_book_without_the_later_fields_opens_and_does_not_grow_by_them() {
+    let mut old = json!({ "format": 1, "book": sample_without_pictures() });
+    assert_eq!(without_later(&mut old), 0, "a book that does not use them has none of them");
+    let bytes = old.to_string();
+    let book = format::decode(&archive(&[("book.json", bytes.as_bytes())])).unwrap();
+    book.check();
+    assert_eq!(book, sample_without_pictures());
+    assert_eq!(json!({ "format": 1, "book": book }).to_string(), bytes, "it is saved as it was");
+}
+
+#[test]
+fn a_book_that_uses_the_later_fields_opens_without_them() {
+    let mut book = sample_without_pictures();
+    let ada = *book.sheets.keys().next().unwrap();
+    book.sheet_mut(ada).unwrap().aliases = vec!["Adacık".into()];
+    let scene = book.scenes()[0];
+    book.node_mut(scene).filled.insert(ada);
+    let id = book.new_id();
+    let piece = Piece { id, drawing: "island-1".into(), pos: [0.5, 0.5], size: 0.1, turn: 0.0, flip: false };
+    book.maps[0].pieces.push(piece);
+    let mut json = json!({ "format": 1, "book": book });
+    assert_eq!(format::decode(&archive(&[("book.json", json.to_string().as_bytes())])).unwrap(), book);
+    assert_eq!(without_later(&mut json), 3);
+    let back = format::decode(&archive(&[("book.json", json.to_string().as_bytes())])).unwrap();
+    assert!(back.sheets[&ada].aliases.is_empty() && back.node(scene).filled.is_empty());
+    assert!(back.maps[0].pieces.is_empty());
+}
+
+fn sample_without_pictures() -> Book {
+    let mut book = sample();
+    book.assets.clear();
+    book
+}
+
 #[test]
 fn positions_that_are_no_numbers_do_not_make_a_file_unreadable() {
     let mut book = sample();
@@ -332,7 +384,7 @@ fn read(bytes: &[u8]) -> Result<Book, StoreError> {
 fn plain_and_encrypted() -> [Vec<u8>; 2] {
     let plain = format::encode(&sample()).unwrap().to_vec();
     let mut body = plain.clone();
-    let header = crypto::seal(&Key::cheap("p"), &mut body).unwrap();
+    let header = crypto::seal(crypto::MAGIC, &Key::cheap("p"), &mut body).unwrap();
     [plain, [header.as_slice(), &body].concat()]
 }
 

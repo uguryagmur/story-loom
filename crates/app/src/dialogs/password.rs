@@ -85,6 +85,12 @@ pub struct NewPassword {
 
 impl NewPassword {
     pub fn ui(&mut self, ui: &mut Ui, t: &Theme) {
+        self.fields(ui, t);
+        ui.add_space(6.0);
+        warning(ui, t);
+    }
+    /// Without the warning about a forgotten password.
+    pub fn fields(&mut self, ui: &mut Ui, t: &Theme) {
         widgets::section(ui, t, tr("Password"));
         secret_field(ui, t, tr("New password"), "", &mut self.first, &mut self.show);
         if !self.first.is_empty() {
@@ -95,8 +101,20 @@ impl NewPassword {
         if !self.first.as_str().starts_with(self.second.as_str()) {
             ui.label(widgets::text(tr("The two passwords are different."), 12.0, 500.0, t.danger));
         }
-        ui.add_space(6.0);
-        warning(ui, t);
+    }
+    /// Fills in both fields with a password she has not typed, and shows it.
+    pub fn set(&mut self, password: &str) {
+        *self = Self { first: password.into(), second: password.into(), show: true };
+    }
+    pub fn is_empty(&self) -> bool {
+        self.first.is_empty() && self.second.is_empty()
+    }
+    pub fn first(&self) -> &Secret {
+        &self.first
+    }
+    /// Good enough for a file that others may get hold of and try for years.
+    pub fn is_very_strong(&self) -> bool {
+        strength(self.first.as_str()) == 3 && self.first.as_str().chars().count() >= LONG
     }
     pub fn ready(&self) -> bool {
         !self.first.is_empty() && self.first.as_str() == self.second.as_str()
@@ -119,6 +137,9 @@ fn warning(ui: &mut Ui, t: &Theme) {
         ui.label(widgets::text(body, 12.5, 400.0, t.text));
     });
 }
+
+/// Short ones are often a name and a year, which the guess below cannot know.
+const LONG: usize = 16;
 
 /// 0 is weak, 3 is strong. Only a rough guess from length and variety.
 fn strength(password: &str) -> usize {

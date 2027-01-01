@@ -4,6 +4,7 @@
 use super::{
     Cursor, Editor, Reveal,
     edit::{self, set_shape},
+    is_copy,
 };
 use crate::{cx::Cx, i18n::tr, widgets};
 use eframe::egui::{Area, Id, Key, Modifiers, Order, Pos2, Rect, Sense, Ui, WidgetInfo, pos2, vec2};
@@ -144,7 +145,7 @@ fn kind_before(book: &Book, at: TextRef, para: usize) -> Option<Screen> {
 impl Editor {
     /// Enter and Tab in a screenplay, and the keys for the names that are offered.
     pub(super) fn play_key(&mut self, cx: &mut Cx, key: Key, m: Modifiers) -> bool {
-        let Some(c) = self.cursor else { return false };
+        let Some(c) = self.cursor.filter(|_| !is_copy(cx.book)) else { return false };
         if m.command || m.alt || cx.book.text(c.text).and_then(|t| kind_at(t, c.head.para)).is_none() {
             return false;
         }
@@ -231,6 +232,9 @@ impl Editor {
 
     /// The names below the line.
     pub(super) fn offer_names(&mut self, ui: &mut Ui, cx: &mut Cx, id: Id, origin: Pos2, screen: Rect) {
+        if is_copy(cx.book) {
+            return;
+        }
         self.look_up(cx);
         if !self.is_offering() {
             return;

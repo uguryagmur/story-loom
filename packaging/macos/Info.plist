@@ -54,6 +54,20 @@
 				<string>io.github.uguryagmur.storyloom.book</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>StoryLoom editing copy</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>storyloom</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>io.github.uguryagmur.storyloom.editing-copy</string>
+			</array>
+		</dict>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
@@ -74,6 +88,26 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>loom</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.uguryagmur.storyloom.editing-copy</string>
+			<key>UTTypeDescription</key>
+			<string>StoryLoom editing copy</string>
+			<key>UTTypeIconFile</key>
+			<string>storyloom</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>loomedit</string>
 				</array>
 			</dict>
 		</dict>

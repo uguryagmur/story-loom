@@ -3,7 +3,7 @@
 use super::{
     Cursor, Editor,
     breaks::stands_alone,
-    edit,
+    edit, is_copy,
     selection::{Part, join},
 };
 use crate::cx::Cx;
@@ -48,6 +48,9 @@ impl Editor {
 
     /// Moves or copies the selection to `to` and selects it there.
     pub(super) fn drop_at(&mut self, cx: &mut Cx, to: Cursor, copy: bool) {
+        if is_copy(cx.book) {
+            return;
+        }
         let parts = self.parts(cx.book);
         let Some([start, end]) = self.edges() else { return };
         if !copy && (self.is_selected(to.text, to.head) || (to.text, to.head) == end || start == end) {

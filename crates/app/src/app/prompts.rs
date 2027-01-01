@@ -91,6 +91,8 @@ pub struct Facts<'a> {
     pub leaving: bool,
     pub path: Option<&'a Path>,
     pub waiting: bool,
+    /// The copy for an editor, which stays where it is.
+    pub copy: bool,
     /// The last save is under way.
     pub saving: bool,
     /// The password has changed, but not in the file: `true` for a new one, `false` for none.
@@ -220,7 +222,9 @@ impl Prompt {
                     Self::CannotOpen { source, error } => answer = cannot_open(ui, t, source, error),
                     Self::NotSaved { error } => answer = not_saved(ui, t, facts, error.as_ref()),
                     Self::Changed { error } => answer = changed(ui, t, facts, error.as_ref()),
-                    Self::Kept { path, version } => answer = versions::offer(ui, t, path, version),
+                    Self::Kept { path, version } => {
+                        answer = versions::offer(ui, t, path, version, facts.copy)
+                    }
                     Self::Files { head, body, paths } => answer = files(ui, t, head, body, paths),
                     Self::Message { head, body } => {
                         words(ui, t, head, body);
@@ -379,7 +383,7 @@ fn not_saved(ui: &mut Ui, t: &Theme, facts: &Facts, error: Option<&String>) -> A
         if widgets::primary(ui, t, "", tr("Try again")).clicked() {
             answer = Answer::TryAgain;
         }
-        if widgets::secondary(ui, t, "", tr("Save as…")).clicked() {
+        if !facts.copy && widgets::secondary(ui, t, "", tr("Save as…")).clicked() {
             answer = Answer::SaveAs;
         }
         if facts.leaving && widgets::secondary(ui, t, "", tr("Close anyway")).clicked() {

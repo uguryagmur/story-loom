@@ -1,7 +1,7 @@
 //! A footnote or the cell of a table while it is written: an editor inside the editor. It has its
 //! own cursor and keyboard; the text around it only knows where it is and what happens at its ends.
 
-use super::{Cursor, Editor, Layout, Reveal, edit, flow::At, table::Change};
+use super::{Cursor, Editor, Layout, Reveal, edit, flow::At, is_copy, table::Change};
 use crate::{cx::Cx, i18n::tr, icons, widgets};
 use eframe::egui::{Area, Id, Margin, Order, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use loom_core::{Book, Inner, NOTE, Part, Pos, Text, TextRef};
@@ -55,6 +55,7 @@ fn beside(text: &Text, inner: Inner) -> Pos {
 fn is_forsaken(cx: &Cx, scene: TextRef, note: Inner) -> bool {
     let words = cx.book.text(scene).and_then(|t| t.inner(note));
     matches!(note.part, Part::Note(_))
+        && !is_copy(cx.book)
         && words.is_some_and(Text::is_empty)
         && cx.history.redo_label().is_none()
 }
@@ -197,6 +198,9 @@ impl Editor {
         }
     }
     pub(super) fn delete_note(&mut self, cx: &mut Cx) {
+        if is_copy(cx.book) {
+            return;
+        }
         let Some(child) = self.inner.take() else { return };
         let Some(sign) = cx.book.text(child.scene).and_then(|t| t.sign_of(child.at)) else { return };
         self.put(Cursor::at(child.scene, sign), Reveal::Near);
@@ -343,7 +347,9 @@ impl Editor {
                 let title = widgets::line(ui, title, width - 70.0);
                 widgets::paint_line(ui, head.left(), head.center().y, title);
                 let corner = Rect::from_min_max(pos2(head.right() - 26.0, head.top()), head.max);
-                ui.scope_builder(UiBuilder::new().max_rect(corner), |ui| {
+                let corner = UiBuilder::new().max_rect(corner);
+                let corner = if is_copy(cx.book) { corner.invisible() } else { corner };
+                ui.scope_builder(corner, |ui| {
                     delete =
                         widgets::icon_button(ui, &t, icons::TRASH_2, tr("Delete footnote"), false).clicked();
                 });

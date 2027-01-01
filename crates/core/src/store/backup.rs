@@ -206,7 +206,7 @@ fn encrypt(path: &Path, key: &Key) -> Result<(), StoreError> {
     if crypto::is_encrypted(&bytes) {
         return Ok(());
     }
-    let header = crypto::seal(key, &mut bytes)?;
+    let header = crypto::seal(crypto::MAGIC, key, &mut bytes)?;
     Temp::write(path, Some(made.permissions()), &[&header, &bytes])?.replace(path)?;
     // Its time tells whether unsaved changes are newer than the book.
     if let Ok(time) = made.modified() {

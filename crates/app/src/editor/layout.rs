@@ -197,6 +197,13 @@ impl Look {
         }
     }
 
+    /// The same for words that an editor has changed.
+    pub fn changed(mut self) -> Self {
+        let red = self.theme.danger;
+        (self.theme.ink, self.theme.text, self.theme.muted, self.theme.accent) = (red, red, red, red);
+        self
+    }
+
     /// Adds text to what is to be shaped; every character stays one character.
     pub fn append(&self, job: &mut LayoutJob, kind: ParaKind, text: &str, style: Style) {
         let text = &*self.as_shown(kind, text);

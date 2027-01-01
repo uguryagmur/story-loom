@@ -14,9 +14,15 @@ pub const INK: Color = [92.0, 64.0, 36.0];
 pub type Point = [f32; 2];
 type Color = [f32; 3];
 
-/// The picture as PNG. It is the same every time.
-pub fn png() -> Vec<u8> {
+/// The picture as PNG, as land or as open water. It is the same every time.
+pub fn png(sea: bool) -> Vec<u8> {
     let mut img = sheet();
+    if sea {
+        const WATER: Color = [141.0, 185.0, 196.0];
+        for p in img.pixels_mut() {
+            *p = blend(p.0.map(f32::from), WATER, 0.62);
+        }
+    }
     frame(&mut img);
     let mut out = std::io::Cursor::new(vec![]);
     // Writing to memory cannot fail.
@@ -203,7 +209,7 @@ fn compass(img: &mut RgbImage, at: Point, size: f32) {
 mod tests {
     #[test]
     fn it_is_a_picture_a_book_can_hold() {
-        let (bytes, mime) = crate::images::prepare(super::png()).unwrap();
+        let (bytes, mime) = crate::images::prepare(super::png(false)).unwrap();
         assert_eq!(mime, "image/png");
         assert!(bytes.len() < 3_000_000, "{} bytes", bytes.len());
         let img = image::load_from_memory(&bytes).unwrap();

@@ -3,6 +3,7 @@
 use super::{
     Action, Editor, edit,
     flow::{At, Shown},
+    is_copy,
 };
 use crate::{
     cx::Cx,
@@ -129,7 +130,7 @@ impl Editor {
                 let part = Part::Note(n - usize::from(gone));
                 self.open_end(cx, scene, Inner { part, ..inner });
                 ui.ctx().request_repaint();
-            } else if !open {
+            } else if !open && !is_copy(cx.book) {
                 r.on_hover_ui(|ui| {
                     ui.set_max_width(360.0);
                     let words = s.laid.para.notes.get(n).map(|t| t.plain()).unwrap_or_default();

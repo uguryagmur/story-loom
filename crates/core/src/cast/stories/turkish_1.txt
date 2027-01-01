@@ -1,0 +1,138 @@
+who Deniz Aksoy | Deniz
+who Umut Aksoy | Umut
+who Yağmur
+who Nermin | Nermin Hanım
+who Kaya | Kaya Bey
+who Işıl
+who İlyas | İlyas Kaptan
+place İzmir
+place Ayvalık
+place Cunda Adası | Cunda
+fact Deniz Aksoy: age 32
+fact İlyas: occupation balıkçı
+fact Işıl: occupation öğretmen
+kin Deniz Aksoy: kardeşi Umut Aksoy
+
+# Deniz Aksoy, Nermin @ Ayvalık
+Otobüs Ayvalık’a sabaha karşı vardı. Deniz Aksoy çantasını omzuna aldı ve boş meydana baktı. Otuz iki yaşındaki Deniz, bu kasabadan on dört yıl önce bir bavulla ayrılmıştı. Şimdi bavulu bile yoktu.
+
+Ayvalık’ta hava serindi. Deniz durgundu, fırınlardan yeni çıkmış ekmek kokusu geliyordu. Kimse onu beklemiyordu. Umut’a haber vermemişti. Zaten Umut telefonlarına aylardır cevap vermiyordu.
+
+Pansiyonun kapısını Nermin Hanım açtı. Üzerinde eski bir hırka vardı.
+
+“Kızım, bu saatte?” dedi.
+
+“Otobüs erken geldi,” dedi Deniz. “Odam hazır değilse beklerim.”
+
+Nermin Hanım başını salladı. “Hazır, hazır. Annenin odasını verdim sana.” Sonra sustu, yanlış bir şey söylemiş gibi elini ağzına götürdü.
+
+Deniz merdivenleri çıktı. Oda küçüktü, pencereden deniz görünüyordu. Yatağın ucuna oturdu ve annesinin bu odada ne düşündüğünü merak etti. Güneş henüz doğmamıştı. Karşıda Cunda Adası’nın ışıkları birer birer sönüyordu.
+
+Aşağıdan Nermin’in sesi geldi. Birine bir şey anlatıyordu. “Aksoyların kızı,” diyordu. “Umut’un ablası.”
+
+# Deniz Aksoy, Kaya, Işıl @ Ayvalık
+Kaya Bey’in dükkânı çarşının arkasındaydı. Deniz içeri girdiğinde zil çaldı. Raflarda yüzlerce saat vardı ve hiçbiri aynı zamanı göstermiyordu.
+
+“Hoş geldiniz,” dedi Kaya Bey. Gözlüğünü alnına itti. “Siz Deniz olmalısınız. Umut anlatmıştı.”
+
+“Umut burada mı?”
+
+Kaya Bey elindeki cımbızı bıraktı. “Mart ayında gitti,” dedi. “Bana bir anahtar verdi, bir de mektup. Mektubu sana vermemi istedi. Ama ancak sorarsan.”
+
+Arka odadan genç bir kadın çıktı. Öğretmen Işıl her cumartesi dükkâna yardım ederdi. Işıl, Deniz’e uzun uzun baktı.
+
+“Aynı gözler,” dedi Işıl.
+
+Deniz mektubu aldı ama açmadı. Dışarıda yağmur başlamıştı. Yağmur, teneke çatıya vuruyordu. Kaya Bey çay koydu. Işıl bir sandalye çekti ve karşısına oturdu.
+
+“Ben onu en son iskelede gördüm,” dedi. “İlyas Kaptan’ın teknesine biniyordu. Yanında Yağmur da vardı.”
+
+“Yağmur kim?”
+
+Işıl ile Kaya Bey birbirine baktı. Saatlerden biri çaldı, sonra bir başkası. Cevap veren olmadı.
+
+Ayvalık’ta herkes her şeyi bilirdi, ama kimse ilk söyleyen olmak istemezdi.
+
+# Deniz Aksoy, İlyas @ -
+Balıkçı İlyas ağlarını onarıyordu. Başını kaldırmadı. İskelenin tahtaları ıslaktı, martılar bağırıyordu.
+
+“Ben kimseyi bir yere götürmedim,” dedi İlyas.
+
+Deniz yanına çömeldi. “Sizi gören olmuş.”
+
+“Görenin gözü çıksın.”
+
+Deniz bekledi. Babası da böyle adamlarla konuşurken beklerdi. Sonunda İlyas iğneyi bıraktı ve karşı kıyıya baktı.
+
+“Cunda’ya bıraktım onları,” dedi. “Kızı ve kardeşini. Kız hastaydı. Umut onu kucağında taşıdı.”
+
+Deniz’in kardeşi Umut bir çocuğu bile kucağına almaya korkardı. Deniz bunu söylemedi. İçinde küçük bir umut kıpırdadı, sonra utandı.
+
+“Beni de götürür müsünüz?”
+
+İlyas güldü. Dişlerinden ikisi eksikti. “Bu rüzgârda mı? Kaya bile yerinden oynar bu rüzgârda.” Sonra kızın yüzüne baktı ve gülmeyi bıraktı. “Yarın,” dedi. “Hava açarsa.”
+
+Nermin Hanım akşama balık bekliyordu. Deniz iki kilo istavrit aldı. Kimse fiyatını sormadı.
+
+# Umut Aksoy, Yağmur @ Cunda Adası
+Umut pencereyi kapattı. Cunda Adası’nda elektrik yine kesilmişti. Yağmur battaniyenin altında titriyordu.
+
+“Bugün günlerden ne?” diye sordu Yağmur.
+
+“Perşembe.”
+
+“Ablan gelecek mi?”
+
+Umut cevap vermedi. Sobaya bir odun attı. Deniz’i düşündü; onun İzmir’de, dördüncü kattaki o küçük evde, kahvesini ayakta içtiğini düşündü. Deniz gelmezdi. Deniz giderdi, onun işi buydu.
+
+“Gelmeyecek,” dedi Umut. “Ama mektubu okursa anlar.”
+
+Yağmur güldü. Öksürük onu yarı yolda yakaladı. Umut bardağı uzattı, Yağmur iki eliyle tuttu. Dışarıda yağmur dinmişti. Kaya Bey’in verdiği saat masanın üstünde çalışıyordu, biraz geri kalarak.
+
+“Doktor ne dedi?” diye sordu Yağmur. “Doğruyu söyle.”
+
+“İzmir’e gitmemiz gerektiğini söyledi.”
+
+“İzmir’de kim var ki?”
+
+Umut sustu. İzmir’de bir zamanlar herkes vardı.
+
+# Deniz Aksoy, Umut Aksoy, Yağmur, İlyas @ Cunda Adası
+Hava açtı. İlyas Kaptan sözünü tuttu. Tekne küçük bir koya yanaştı ve Deniz suya atladı, dizlerine kadar ıslandı.
+
+Evin kapısı aralıktı. Umut eşikte duruyordu. Saçları uzamıştı. Deniz bir şey söylemek istedi, kelimeler gelmedi.
+
+“Mektubu okudun mu?” dedi Umut.
+
+“Hayır.”
+
+“O zaman niye geldin?”
+
+Deniz güldü, sonra ağladı. Umut onu kolundan tuttu. İçeriden ince bir ses geldi.
+
+“O mu?” dedi Yağmur.
+
+Cunda Adası’nda rüzgâr durmuştu. İlyas tekneyi bağladı ve sırtını döndü, onlara bakmamak için. Nermin Hanım burada olsa hemen çorba koyardı. Işıl olsa soru sorardı. Kaya Bey olsa saate bakardı.
+
+“İzmir’e gidiyoruz,” dedi Deniz. “Hepimiz. Bugün.”
+
+Umut başını salladı. Barış dedikleri belki de buydu, kimsenin özür dilemediği bir sabah. Güneş denizin üstüne çıktı. Yağmur ayakkabılarını aradı.
+
+# Nermin, Kaya @ Ayvalık
+Nermin Hanım dükkâna girdiğinde Kaya Bey kepengi indirmek üzereydi. Ayvalık’ta akşam erken iniyordu artık. Eylül bitmiş, yazlıkçılar İstanbul’a dönmüştü.
+
+“Gittiler mi?” diye sordu Kaya Bey.
+
+“Sabah otobüsüyle,” dedi Nermin. “Üçü birden. Deniz odanın parasını yastığın altına bırakmış. Sanki ben para istedim.”
+
+Kaya sandalyeyi çekti. Nermin Hanım oturdu, çantasını dizlerinin üstüne koydu. Bir süre saatleri dinlediler. Umut’un tamir ettiği duvar saati hâlâ doğru çalışıyordu.
+
+“Işıl da gitmek istiyormuş,” dedi Nermin. “Ankara’ya tayin istemiş. Çocuklara daha söylememiş.”
+
+“Söylemez. Ağlar çünkü.”
+
+Nermin güldü, sonra mendilini aradı. “Yağmur iyileşir mi dersin?”
+
+Kaya Bey cevap vermeden önce gözlüğünü sildi. Otuz yıl önce kendi karısını da İzmir’e götürmüştü, aynı otobüsle, aynı yoldan. O yolculuktan bir tek bilet kalmıştı elinde.
+
+“İyileşir,” dedi sonunda. “Genç o. Hem yanında iki inatçı var.”

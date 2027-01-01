@@ -115,7 +115,9 @@ impl Edition {
                     fresh = true;
                 }
                 NodeKind::Scene => {
-                    let paras = trimmed(&n.text);
+                    // What an editor has suggested is not part of the book until the author takes it.
+                    let text = n.text.settled(false);
+                    let paras = trimmed(&text);
                     if paras.is_empty() {
                         continue;
                     }

@@ -1,0 +1,101 @@
+who Leyla Demir | Leyla
+who Toprak
+who Hikmet | Hikmet Bey
+who Sevgi | Sevgi Abla
+who Orhan Demir | Orhan
+who Nazlı
+place Sinop
+place Kars
+fact Leyla Demir: age 36
+fact Orhan Demir: occupation denizci
+fact Nazlı: occupation terzi
+kin Leyla Demir: kocası Orhan Demir
+
+# Leyla Demir, Nazlı @ Sinop
+Sinop’ta rüzgâr üç yerden eserdi, derdi annesi: denizden, karadan, bir de komşunun ağzından. Leyla Demir dükkânın kepengini kaldırdı. Otuz altı yaşındaki Leyla on iki yıldır bu kepengi kaldırıyordu ve kepenk on iki yıldır aynı yerde takılıyordu.
+
+Terzi Nazlı içeride, makinenin başındaydı. “Geç kaldın,” dedi Nazlı.
+
+“Rüyamda Orhan’ı gördüm.”
+
+Nazlı ayağını pedaldan çekti. Makine sustu. Leyla’nın kocası Orhan iki yıl önce Kars’a diye çıkmış, bir daha da ses vermemişti. Denizci Orhan ne arardı karın ortasında, onu da kimse anlamamıştı.
+
+“Ne yapıyordu?” diye sordu Nazlı.
+
+“Oturuyordu. Orhan oturdu, ayakkabısını bağladı. Sonra kalktı, kapıyı açtı. O kadar.”
+
+Leyla paltosunu astı. Kumaş toplarının arasında bir kedi uyuyordu. Nazlı iğneyi ağzına aldı, artık konuşamazdı. Bu onun nezaketiydi.
+
+# Hikmet, Toprak @ Kars
+Kars’ta toprak altı ay donar. Hikmet Bey bunu yeni gelenlere söylemeyi severdi. Otelin lobisinde soba yanıyordu, Toprak odunları tek tek taşıyordu.
+
+“Yavaş ol oğlum,” dedi Hikmet Bey. “Orman yakmıyoruz.”
+
+Toprak güldü. On yaşındaydı, ya da on bir; kimse tam bilmiyordu. Hikmet Bey defteri açtı, gözlüğünü taktı. On dört numara yine ödememişti.
+
+“Denizci nerede?” diye sordu Hikmet Bey.
+
+“Gölde,” dedi Toprak. “Balık tutuyor. Buzda delik açmış.”
+
+Hikmet Bey başını iki yana salladı. Orhan geldiği gün bir kelime etmemişti. Orhan parayı masaya koydu, anahtarı aldı, merdiveni çıktı. Hikmet Bey o gün ona acımıştı, şimdi daha çok merak ediyordu.
+
+“Ona çorba götür,” dedi.
+
+Toprak şapkasını taktı ve karın içine koştu.
+
+# Leyla Demir, Sevgi @ -
+Sevgi Abla fincanı çevirdi, içine uzun uzun baktı. “Yol var,” dedi Sevgi Abla. “Beyaz bir yol.”
+
+“Herkese yol çıkıyor sana kalırsa.”
+
+“Sana iki tane çıktı kızım.”
+
+Leyla kalktı, cama gitti. Sokakta çocuklar top oynuyordu. Sevgi onu küçüklüğünden beri tanırdı, annesinden sonra saçını o taramıştı. İçinde eski bir sevgi vardı bu evin, naftalin gibi, her çekmeceden çıkan.
+
+“Giderse kim bakar dükkâna?” dedi Sevgi Abla kendi kendine.
+
+“Nazlı bakar.”
+
+“Nazlı makineden başını kaldırmaz.”
+
+Leyla fincanı aldı, telveye baktı. Kars’ta şimdi eksi yirmi derecedir, diye düşündü. Kars’ta insanın nefesi yere düşer. “Bileti aldım zaten,” dedi Leyla. “Cuma sabahı.”
+
+Sevgi Abla ağlamadı. Çekmeceyi açtı, yün bir atkı çıkardı, uzattı.
+
+# Orhan Demir, Toprak @ -
+Buz inliyordu. Orhan oltayı biraz kaldırdı, biraz indirdi. Çocuk yanında dizlerinin üstüne çökmüştü, çorba tasının kapağını açmıyordu.
+
+“Soğuyacak,” dedi Orhan.
+
+“Sizin için getirdim.”
+
+“Paylaşırız.”
+
+Toprak tası uzattı. İçtiler, sırayla, aynı kaşıkla. Karşı kıyıda dağlar mora dönüyordu. Orhan bir zamanlar denizin hiç donmayacağını sanırdı. Leyla gülerdi buna. Leyla kumu avucuna alır, bak derdi, bu da bir zamanlar taştı.
+
+“Çocuğunuz var mı?” dedi Toprak.
+
+Orhan oltaya baktı. “Yok,” dedi Orhan. “Bir karım var. Vardı. Var.”
+
+Toprak kaşığı yaladı. “Karar verin,” dedi.
+
+İp gerildi. Orhan ayağa fırladı, tas devrildi, ikisi birden ipe asıldılar.
+
+# Leyla Demir, Hikmet, Orhan Demir, Toprak @ Kars
+Tren Kars’a gece girdi. Leyla otelin kapısını omzuyla itti, içeri kar doldu. Hikmet Bey ayağa kalktı, sonra ne yapacağını bilemeyip yine oturdu.
+
+“Oda var mı?” dedi Leyla.
+
+“Var. Kaç gece?”
+
+“Onu birine soracağım.”
+
+Hikmet Bey deftere baktı, kadının yüzüne baktı, defteri kapattı. “On dört numara,” dedi Hikmet Bey yavaşça.
+
+Merdivende ayak sesi duyuldu. Orhan elinde bir balıkla duruyordu, sakalında buz vardı. Leyla atkıyı boynundan çözdü. Sinop’ta olsalar bağırırdı belki. Sinop’ta olsalar bütün sokak duyardı.
+
+“Üşümüşsün,” dedi Leyla.
+
+Orhan balığı Toprak’a verdi. Toprak balığı aldı, ikisine baktı, sonra Hikmet Bey’e döndü.
+
+“Dört tabak,” dedi Toprak. “Değil mi?”

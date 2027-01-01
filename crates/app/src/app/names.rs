@@ -1,5 +1,6 @@
 //! Names and places of book files.
 
+use super::editorial::ENDING;
 pub use crate::folder::show as show_in_folder;
 use crate::{
     i18n::{self, tr},
@@ -42,10 +43,10 @@ pub fn safe_name(title: &str) -> String {
 }
 
 /// The first of "name.loom", "name 2.loom", … that does not exist.
-fn free(folder: &Path, name: &str, from: u32) -> (u32, PathBuf) {
+fn free(folder: &Path, name: &str, end: &str, from: u32) -> (u32, PathBuf) {
     let mut n = from;
     loop {
-        let path = folder.join(if n == 1 { format!("{name}.loom") } else { format!("{name} {n}.loom") });
+        let path = folder.join(if n == 1 { format!("{name}.{end}") } else { format!("{name} {n}.{end}") });
         if fs::symlink_metadata(&path).is_err() {
             return (n, path);
         }
@@ -53,7 +54,7 @@ fn free(folder: &Path, name: &str, from: u32) -> (u32, PathBuf) {
     }
 }
 pub fn free_path(folder: &Path, name: &str) -> PathBuf {
-    free(folder, name, 1).1
+    free(folder, name, "loom", 1).1
 }
 
 /// "2027-03-04 0930": a time that may stand in the name of a file.
@@ -94,9 +95,10 @@ pub fn is_version(name: &str, book: &str) -> bool {
 /// Writes a book to a new file. Never replaces anything: a taken name gets a number.
 pub fn create(folder: &Path, name: &str, book: &mut Book, key: Option<Key>) -> Result<BookFile, StoreError> {
     fs::create_dir_all(folder)?;
+    let end = if book.editorial.is_some() { ENDING } else { "loom" };
     let mut from = 1;
     loop {
-        let (n, path) = free(folder, name, from);
+        let (n, path) = free(folder, name, end, from);
         match BookFile::create(&path, book, key.clone(), false) {
             // Another program was quicker.
             Err(StoreError::Io(e)) if e.kind() == ErrorKind::AlreadyExists => from = n + 1,

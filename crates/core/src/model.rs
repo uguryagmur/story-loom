@@ -83,6 +83,10 @@ pub struct Node {
     /// How things stand before and after the scene.
     pub before: String,
     pub after: String,
+    /// Characters and places the program has put into this scene by itself. It does so only once, so
+    /// that what the author takes out stays out.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub filled: BTreeSet<SheetId>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -105,6 +109,9 @@ pub struct Field {
 pub struct Sheet {
     pub kind: SheetKind,
     pub name: String,
+    /// Other names the text uses: "the Captain", "Lizzy".
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// One line, shown on cards: "Detective, 42".
     pub tagline: String,
     pub color: Rgb,
@@ -200,6 +207,26 @@ pub struct StoryMap {
     pub image: AssetId,
     #[serde(default)]
     pub pins: Vec<Pin>,
+    /// The drawings on it, from the lowest to the highest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<Piece>,
+}
+
+/// A drawing from the collection of the program, such as a mountain or an island.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Piece {
+    pub id: PieceId,
+    /// Its name in the collection: "volcano-3". One that is unknown comes from a newer version.
+    pub drawing: String,
+    /// Its middle, like [`Pin::pos`].
+    pub pos: [f32; 2],
+    /// Its width as a part of the width of the map.
+    pub size: f32,
+    /// Clockwise, in degrees.
+    #[serde(default)]
+    pub turn: f32,
+    #[serde(default)]
+    pub flip: bool,
 }
 
 /// One beat of a story structure. `at` is its place in the book, 0..1.
